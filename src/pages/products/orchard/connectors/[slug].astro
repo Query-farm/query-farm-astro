@@ -14,7 +14,8 @@ import WorkerCredentials from '../../../../components/orchard/WorkerCredentials.
 import CopyFormats from '../../../../components/orchard/CopyFormats.astro';
 import QueryResult from '../../../../components/orchard/QueryResult.astro';
 import { formatExampleSql } from '../../../../data/vgi-workers/format-sql';
-import { FLY_MARKUP, LICENSE_MONTHLY_USD, SIZES, monthlyUsd, usd } from '../../../../lib/orchard/pricing';
+import { usd } from '../../../../lib/orchard/pricing';
+import { HOSTED_FROM_MONTHLY_USD, HOSTED_MARKUP, HOSTED_MONTHLY_MINIMUM_USD, consoleNewHref, hostedWorker } from '../../../../lib/orchard/hostable';
 import { objectAnchor } from '../../../../data/vgi-workers/lazy';
 import { workers, relatedWorkers, platformLabel, platformIcon, platformOrder, VGI_SETUP, exampleObjects, catalogViewSql, normSql, readableQuestions, sampleResult, resultScore, showcaseFor, starterQuery, type Worker } from '../../../../data/vgi-workers';
 
@@ -221,8 +222,13 @@ const facts: [string, string][] = [
   ['Cost', w.offering.pricing === 'open' ? 'Free and open source — you run it yourself' : 'Paid'],
 ];
 
-// "Run this hosted": the console's new-deployment form, worker preselected.
-const hostedHref = `/products/orchard/console/new?worker=${encodeURIComponent(w.slug)}`;
+// "Run this hosted": only for workers the Orchard Provisioner hosts in production
+// (orchard-hostable.json). The real Console's new-deployment entry, keyed by the
+// catalog key; it signs the user in and picks the organization.
+const hosted = hostedWorker(w.repo);
+const hostedHref = hosted ? consoleNewHref(hosted) : '';
+const licenseUsd = hosted ? hosted.license_fee_cents / 100 : 0;
+const hostedPrice = `From ${usd(HOSTED_FROM_MONTHLY_USD)} per instance-month${licenseUsd > 0 ? `, plus a ${usd(licenseUsd, licenseUsd % 1 ? 2 : 0)} monthly license` : ''} (${usd(HOSTED_MONTHLY_MINIMUM_USD, 0)} monthly minimum).`;
 
 // "Runs on" sits after the release/licence facts, before Cost.
 const runsOnAt = facts.findIndex(([k]) => k === 'Cost');
@@ -322,7 +328,7 @@ const H2 = 'text-2xl text-soil-900';
         <h2 class={H2}>Quick start</h2>
         <p class="mt-2 text-soil-700">
           The worker runs locally as a subprocess of DuckDB or <a href={HAYBARN_HREF} class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">Haybarn</a>, with no Query.Farm account needed.
-          Rather not run it yourself? <a href="#hosted" class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">We can host it for you</a>.
+          {hosted && <>Rather not run it yourself? <a href="#hosted" class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">We can host it for you</a>.</>}
           {hasCredentials && <>It calls an outside service, so some functions need your own credentials — see <a href="#credentials" class="text-link underline decoration-link/40 underline-offset-2">step 3</a>.</>}
         </p>
         <h3 class="mt-6 text-[17px] font-semibold text-soil-900">1. Install the vgi extension</h3>
@@ -349,19 +355,25 @@ const H2 = 'text-2xl text-soil-900';
             <CodeBlock code={w.attachSql} lang="sql" title="attach.sql" tryable={false} />
           )}
         </div>
-        <div id="hosted" class="mt-5 flex scroll-mt-32 flex-wrap items-center justify-between gap-4 rounded-xl border border-soil-300 bg-[#fffdf7] p-5">
-          <div class="max-w-[52ch]">
-            <h3 class="text-[17px] font-semibold text-soil-900">Run this hosted</h3>
-            <p class="mt-1 text-[15px] text-soil-700">
-              Query.Farm runs {w.name} on Fly.io for your team: pick a size and how many instances, then attach it with no keys in your SQL.
-              From {usd(monthlyUsd(SIZES[0]))} per instance-month{w.offering.pricing === 'paid' ? `, plus a ${usd(LICENSE_MONTHLY_USD, 0)} monthly license` : ''}.
-            </p>
+        {hosted ? (
+          <div id="hosted" class="mt-5 flex scroll-mt-32 flex-wrap items-center justify-between gap-4 rounded-xl border border-soil-300 bg-[#fffdf7] p-5">
+            <div class="max-w-[52ch]">
+              <h3 class="text-[17px] font-semibold text-soil-900">Run this hosted</h3>
+              <p class="mt-1 text-[15px] text-soil-700">
+                Query.Farm runs {w.name} on Fly.io for your team: pick a size and how many instances, then attach it with no keys in your SQL.
+                {hostedPrice}
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-3">
+              <Button href={hostedHref} variant="primary" size="sm">Run this hosted</Button>
+              <Button href="/products/orchard/hosted" variant="ghost" size="sm">How hosting works</Button>
+            </div>
           </div>
-          <div class="flex flex-wrap gap-3">
-            <Button href={hostedHref} variant="primary" size="sm">Run this hosted</Button>
-            <Button href="/products/orchard/hosted" variant="ghost" size="sm">How hosting works</Button>
-          </div>
-        </div>
+        ) : (
+          <p id="self-run" class="mt-5 rounded-xl border border-soil-200 bg-soil-100/60 px-5 py-4 text-[15px] text-soil-700">
+            Query.Farm doesn't host this worker yet; run it yourself with the instructions above.
+          </p>
+        )}
         {hasCredentials && (
           <>
             <h3 class="mt-7 text-[17px] font-semibold text-soil-900">3. Add your credentials</h3>
@@ -596,10 +608,14 @@ const H2 = 'text-2xl text-soil-900';
               <Icon name="ph:key" class="h-4 w-4" aria-hidden="true" />Credentials setup
             </a>
           )}
-          <div class="mt-4 border-t border-soil-200 pt-3">
-            <p class="text-[13px] text-soil-700">Or let Query.Farm run it: Fly.io cost + {Math.round((FLY_MARKUP - 1) * 100)}%{w.offering.pricing === 'paid' ? ', plus a license' : ''}.</p>
-            <Button href={hostedHref} variant="secondary" size="sm" class="mt-2">Run this hosted</Button>
-          </div>
+          {hosted ? (
+            <div class="mt-4 border-t border-soil-200 pt-3">
+              <p class="text-[13px] text-soil-700">Or let Query.Farm run it: Fly.io cost + {Math.round((HOSTED_MARKUP - 1) * 100)}%{licenseUsd > 0 ? ', plus a license' : ''}.</p>
+              <Button href={hostedHref} variant="secondary" size="sm" class="mt-2">Run this hosted</Button>
+            </div>
+          ) : (
+            <p class="mt-4 border-t border-soil-200 pt-3 text-[13px] text-soil-700">Self-run only: Query.Farm doesn't host this worker yet.</p>
+          )}
           <div class="mt-4 flex flex-col gap-1.5 border-t border-soil-200 pt-3 text-sm">
             <a href={w.repo_url} class="text-link underline decoration-link/40 underline-offset-2">Source on GitHub</a>
             <span class="font-mono text-[12.5px] text-soil-600">{w.repo_url.replace('https://github.com/', '')}</span>

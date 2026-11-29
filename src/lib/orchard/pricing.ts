@@ -15,7 +15,11 @@ export const FLY_HOURS_PER_MONTH = 720;
 /** When the Fly.io prices below were read from https://fly.io/docs/about/pricing/ (iad/ewr, the lowest-priced regions). */
 export const FLY_PRICES_AS_OF = '2026-11-16';
 
-/** Monthly license fee, per hosted deployment of a paid worker, in USD. */
+/**
+ * Monthly license fee in the mock console only (console/*.astro), USD. Real per-worker
+ * fees, the "from" price and which workers are hostable come from the Provisioner's
+ * export: src/lib/orchard/hostable.ts.
+ */
 export const LICENSE_MONTHLY_USD = 49;
 
 /** The most instances a customer can ask for on one deployment. */
