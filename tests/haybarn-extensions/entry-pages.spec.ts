@@ -71,7 +71,7 @@ test('all extension entry pages retain introductions, complete examples, and rel
     await expect(page.locator('[data-entry-example-panel]')).toHaveCount(metadata.quickStart.length);
     await expect(page.locator('#quick-start')).toContainText(`INSTALL ${metadata.name}`);
     const native = compatibility.compatibilityReleases.find((release: any) => release.distribution === 'duckdb');
-    await expect(page.locator('#compatibility').getByText('DuckDB v2.0.0', { exact: true })).toHaveCount(native.platforms.length ? 1 : 0);
+    await expect(page.locator('#compatibility').getByText(`DuckDB v${native.version}`, { exact: true })).toHaveCount(native.platforms.length ? 1 : 0);
     await expect(page.locator('#compatibility')).toContainText(`Browser examples use Haybarn-Wasm ${wasmVersion}`);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), slug).toBeLessThanOrEqual(321);
   }

@@ -15,6 +15,7 @@ export const examples: Record<string, { path?: string; sql: RegExp; result: RegE
   geosilo: { sql: /^SELECT ST_AsText\(\s*geosilo_decode\(geosilo_encode\(ST_GeomFromText\('POLYGON/, result: /│\s*POLYGON\s*\(\(0 0, 10 0, 10 10, 0 10, 0 0\)\)\s*│/ },
   grainlift: { sql: /Calculate units sold and revenue for each product/, result: /│\s*House blend\s*│/ },
   hashfuncs: { sql: /xxh3_64\(user_id, 42\) % 4 AS partition_id/, result: /│\s*carol\s*│\s*3\s*│/ },
+  http_client: { sql: /^SELECT \(http_get\('https:\/\/httpbin\.org\/get'\)->>'status'\)::INT AS status;$/, result: /│\s*200\s*│/ },
   inflector: { sql: /^SELECT inflector_to_camel_case\('hello_world'\);/, result: /│\s*helloWorld\s*│/ },
   json_schema: { sql: /^SELECT json_schema_validate_schema\('\{/, result: /│\s*true\s*│/ },
   jsonata: { sql: /^SELECT jsonata\('Account.Name',/, result: /│\s*"?Firefly"?\s*│/ },
@@ -28,5 +29,7 @@ export const examples: Record<string, { path?: string; sql: RegExp; result: RegE
   textplot: { sql: /^SELECT tp_bar\(0\.5\);$/, result: /🟥🟥🟥🟥🟥⬜⬜⬜⬜⬜/ },
   // This extension documents 32 hex characters, not the JVM TSID encoding.
   tsid: { sql: /^SELECT tsid\(\);$/, result: /│\s*[0-9a-f]{32}\s*│/ },
+  // Pinned to a sql-macros commit so upstream edits cannot change the result.
+  webmacro: { sql: /'a6a929d6d157bf10293dd04bffe606f8fabeda0d'/, result: /│\s*Successfully loaded macro: search_posts\s*│/ },
   vgi: { sql: /^SELECT \* FROM vgi_oauth_tokens\(\);$/, result: /0 rows/ },
 };
