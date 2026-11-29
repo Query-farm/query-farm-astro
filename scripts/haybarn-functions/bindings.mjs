@@ -60,6 +60,14 @@ function parseSignatureBinding(row, diagnostic) {
     for (const part of parts) {
       if (!part || part === '/') continue;
       if (part === '*') { keywordOnly = true; continue; }
+      // 2.0.1 prints an unnamed positional parameter as its type alone, e.g.
+      // add_grammar_extension(VARCHAR); the catalog names it colN.
+      const unnamed = `col${positional.length}`, unnamedIndex = row.parameters.indexOf(unnamed);
+      if (!keywordOnly && unnamedIndex >= 0 && row.parameter_types[unnamedIndex] === part && !seen.has(unnamed)) {
+        seen.add(unnamed);
+        positional.push(unnamed);
+        continue;
+      }
       const parameter = part.match(/^(\*\*|\*)?("(?:[^"]|"")*"|[\w]+) (.+)$/);
       if (!parameter) { valid = false; break; }
       const [, prefix, quotedName, declaration] = parameter;

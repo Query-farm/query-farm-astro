@@ -10,8 +10,9 @@ import snapshot6 from './snapshots/haybarn-1.5.6-rc6.json';
 import snapshot7 from './snapshots/haybarn-2.0.0-rc11.json';
 import snapshot8 from './snapshots/haybarn-2.0.0-rc12.json';
 import snapshot9 from './snapshots/haybarn-2.0.0-rc8.json';
+import snapshot10 from './snapshots/haybarn-2.0.1-rc3.json';
 
-export const snapshotModules = [snapshot0, snapshot1, snapshot2, snapshot3, snapshot4, snapshot5, snapshot6, snapshot7, snapshot8, snapshot9];
+export const snapshotModules = [snapshot0, snapshot1, snapshot2, snapshot3, snapshot4, snapshot5, snapshot6, snapshot7, snapshot8, snapshot9, snapshot10];
 
 /** The snapshots are imported above, so there is nothing to fetch. See snapshots.edge.generated.ts. */
 export async function loadSnapshotData(_fetchJson: (path: string) => Promise<unknown>): Promise<void> {}

@@ -10,5 +10,6 @@ import binding6 from './bindings/haybarn-1.5.6-rc6.json';
 import binding7 from './bindings/haybarn-2.0.0-rc11.json';
 import binding8 from './bindings/haybarn-2.0.0-rc12.json';
 import binding9 from './bindings/haybarn-2.0.0-rc8.json';
+import binding10 from './bindings/haybarn-2.0.1-rc3.json';
 
-export const bindingModules = [binding0, binding1, binding2, binding3, binding4, binding5, binding6, binding7, binding8, binding9];
+export const bindingModules = [binding0, binding1, binding2, binding3, binding4, binding5, binding6, binding7, binding8, binding9, binding10];

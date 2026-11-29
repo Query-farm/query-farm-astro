@@ -494,5 +494,55 @@ export const { snapshotModules, loadSnapshotData } = edgeSnapshotModules([
       "packageVersion": "2.0.0-rc8",
       "bundle": "base"
     }
+  },
+  {
+    "schemaVersion": 1,
+    "id": "haybarn-2.0.1-rc3",
+    "engine": "haybarn",
+    "label": "Haybarn WASM 2.0.1-rc3",
+    "engineVersion": "v2.0.1",
+    "sourceId": "b2aa6ca65b",
+    "source": "https://www.npmjs.com/package/@haybarn/haybarn-wasm/v/2.0.1-rc3",
+    "binarySha256": "b61967c8e7cb91af47ddc694db820426e1c786bc31600ac1f68cb1fa8869f735",
+    "capturedAt": "2026-11-29T17:45:55.654Z",
+    "requestedExtensions": [
+      "core_functions",
+      "icu",
+      "json",
+      "parquet"
+    ],
+    "loadedExtensions": [
+      {
+        "extension_name": "core_functions",
+        "extension_version": "v2.0.1",
+        "installed_from": ""
+      },
+      {
+        "extension_name": "icu",
+        "extension_version": "v2.0.1",
+        "installed_from": ""
+      },
+      {
+        "extension_name": "json",
+        "extension_version": "v2.0.1",
+        "installed_from": ""
+      },
+      {
+        "extension_name": "nanoarrow",
+        "extension_version": "8f9b4434ef",
+        "installed_from": ""
+      },
+      {
+        "extension_name": "parquet",
+        "extension_version": "v2.0.1",
+        "installed_from": ""
+      }
+    ],
+    "scope": "Built-in functions in the main schema captured from the published Haybarn WASM package, with core_functions, ICU, JSON and Parquet loaded.",
+    "runtime": {
+      "engine": "haybarn-wasm",
+      "packageVersion": "2.0.1-rc3",
+      "bundle": "base"
+    }
   }
 ]);

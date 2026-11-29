@@ -102,12 +102,11 @@ tree before every test run.
 
 ## Updating the browser release
 
-The Haybarn 2.0 guide currently captures the published WASM `2.0.0-rc12`
-package, whose underlying engine reports `v2.0.0`. The rc12 function catalog
-and base WASM binary are identical to rc11; the package update changes browser
-startup. Both release snapshots remain available. The comparison catalog also
-includes native DuckDB `2.0.0`, captured from its published CLI, with native/WASM
-scope differences shown by the comparison pages.
+The Haybarn 2.0 guide currently captures the published WASM `2.0.1-rc3`
+package, whose underlying engine reports `v2.0.1`; earlier rc11 and rc12
+(engine `v2.0.0`) snapshots remain available. The comparison catalog also
+includes native DuckDB `2.0.0`, captured from its published CLI, with
+native/WASM scope differences shown by the comparison pages.
 
 The exact `@haybarn/haybarn-wasm` version in `package.json` is the single pin
 for both the function guide and Query Farm's existing browser examples.

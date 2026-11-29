@@ -28,6 +28,11 @@ test('confirmed load failures only restrict the tested engine and exact publishe
   assert.equal(browserSessionIssue(extension, '2.0.0-rc13'), undefined);
   assert.equal(browserSessionIssue({ ...extension, availability: [{ ...extension.availability[0], etag: 'new-build' }] }, '2.0.0-rc11'), undefined);
   assert.equal(browserSessionIssue({ ...extension, name: 'webbed' }, '2.0.0-rc11'), undefined);
+  // A 2.0.0 failure does not carry over to the 2.0.1 runtime, and vice versa.
+  assert.equal(browserSessionIssue(extension, '2.0.1-rc3'), undefined);
+  const rebuilt = { name: 'sitemap', availability: [{ version: '2.0.1', platform: 'wasm_eh', etag: 'W/"21a1bb876089ec2b136fca85d1571800"' }] };
+  assert.match(browserSessionIssue(rebuilt, '2.0.1-rc3'), /cannot load/);
+  assert.equal(browserSessionIssue(rebuilt, '2.0.0-rc12'), undefined);
 });
 
 test('the directory partitions the complete descriptor census by published artifact evidence', () => {

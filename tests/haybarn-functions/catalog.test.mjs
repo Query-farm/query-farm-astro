@@ -55,6 +55,13 @@ test('2.0 signatures preserve positional order, keyword boundaries and nested ty
   const optional = { function_name: 'example', parameters: ['value'], parameter_types: ['VARCHAR'], varargs: null };
   assert.deepEqual(parseBinding(optional, 'Binder Error: No function matches\n\tCandidate functions:\n\texample(*, value VARCHAR := \'a,b\')\n'), { positional: [], named: ['value'] });
   assert.equal(parseBinding(optional, 'Binder Error: No function matches\n\tCandidate functions:\n\texample(value VARCHAR, /)\n\texample(*, value VARCHAR)\n'), null);
+  const unnamed = { function_name: 'kv', parameters: ['col0'], parameter_types: ['VARCHAR'], varargs: null };
+  const overloads = 'Binder Error: No function matches\n\tCandidate functions:\n\tkv(ANY[])\n\tkv(VARCHAR)\n\tkv(STRUCT(ptr POINTER, size UBIGINT)[])\n';
+  assert.deepEqual(parseBinding(unnamed, overloads), { positional: ['col0'], named: [] });
+  assert.deepEqual(parseBinding({ ...unnamed, parameter_types: ['STRUCT(ptr POINTER, size UBIGINT)[]'] }, overloads), { positional: ['col0'], named: [] });
+  assert.equal(parseBinding({ ...unnamed, parameter_types: ['BIGINT'] }, overloads), null);
+  const table = { function_name: 'to_ipc', parameters: ['col0', 'compression'], parameter_types: ['TABLE', 'VARCHAR'], varargs: null };
+  assert.deepEqual(parseBinding(table, 'Binder Error: No function matches\n\tCandidate functions:\n\tto_ipc(TABLE, /, **"options" ANY)\n'), { positional: ['col0'], named: ['compression'] });
 });
 
 test('operator notation distinguishes binary, unary and postfix forms without inventing variadic syntax', () => {

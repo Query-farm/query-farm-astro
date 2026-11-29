@@ -111,7 +111,7 @@ test('agents can discover JSON and Markdown without visible export controls', as
   const index = await (await request.get(snapshot.index)).json();
   const fn = index.functions.find((item: { name: string }) => item.name === 'date_trunc');
   const json = await (await request.get(fn.links.json)).json();
-  expect(json.overloads).toHaveLength(4);
+  expect(json.overloads).toHaveLength(5);
   expect(json.overloads[0].catalog.function_name).toBe('date_trunc');
   expect(json.examples[0].verification).toBeNull();
   const markdown = await request.get(fn.links.markdown);

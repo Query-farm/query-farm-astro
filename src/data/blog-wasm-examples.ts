@@ -1,4 +1,7 @@
 
+import haybarnCatalog from './haybarn-extensions/catalog.generated.json';
+import { supportsBrowserSession } from './haybarn-extensions/browser.mjs';
+
 export interface BlogWasmExamples {
   extensionName: string;
   installSource: string;
@@ -31,6 +34,15 @@ const BLOG_WASM_EXAMPLES: Record<string, BlogWasmExamples> = {
   },
 };
 
+// A community extension with no WASM build for the pinned engine keeps its
+// SQL but loses the Run controls, which could only fail.
+function browserReady({ extensionName, installSource }: BlogWasmExamples): boolean {
+  if (installSource !== 'community') return true;
+  const entry = haybarnCatalog.extensions.find(extension => extension.name === extensionName.toLowerCase());
+  return !!entry && supportsBrowserSession(entry.availability);
+}
+
 export function blogWasmExamples(slug: string): BlogWasmExamples | undefined {
-  return BLOG_WASM_EXAMPLES[slug];
+  const example = BLOG_WASM_EXAMPLES[slug];
+  return example && browserReady(example) ? example : undefined;
 }
