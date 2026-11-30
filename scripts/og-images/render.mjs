@@ -8,9 +8,9 @@
 // there is no reason to carry a Chromium download for it. satori lays out a
 // JSX-like tree with Yoga and emits SVG; @resvg/resvg-js rasterizes that SVG
 // to a PNG buffer. Neither needs a browser or a network request at run time.
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { extname } from 'node:path';
+import { extname, join } from 'node:path';
 import satori from 'satori';
 import { Resvg } from '@resvg/resvg-js';
 
@@ -22,7 +22,17 @@ export function fileDataUri(absolutePath) {
   return `data:${mime};base64,${readFileSync(absolutePath).toString('base64')}`;
 }
 
-const FONT_DIR = fileURLToPath(new URL('./fonts/', import.meta.url));
+// Paths resolve next to this file when it runs as a plain Node script. Bundled
+// into the Astro build (src/pages/og/connectors/[slug].png.ts imports it),
+// import.meta.url points into the build's chunk directory instead, so fall
+// back to the repo root — the build always runs from it, the same assumption
+// BaseLayout's og:image hash makes.
+const fromHere = (rel, repoRel) => {
+  const local = fileURLToPath(new URL(rel, import.meta.url));
+  return existsSync(local) ? local : join(process.cwd(), repoRel);
+};
+
+const FONT_DIR = fromHere('./fonts/', 'scripts/og-images/fonts/') + '/';
 
 const FONT_FILES = {
   'Petrona:600': 'Petrona-600.ttf',
@@ -72,7 +82,7 @@ export function clip(text, max) {
 // The real mark — public/media-kit/logo/mark.svg: a disc clipped into four
 // Strata Sun bands (not a diagonal gradient; that was a stand-in guess that
 // didn't match the actual logo). Same file the media kit hands out.
-const MARK_SVG = fileDataUri(fileURLToPath(new URL('../../public/media-kit/logo/mark.svg', import.meta.url)));
+const MARK_SVG = fileDataUri(fromHere('../../public/media-kit/logo/mark.svg', 'public/media-kit/logo/mark.svg'));
 
 /**
  * The Query.Farm wordmark, top-left of every generated card. Rebuilt from
@@ -83,7 +93,8 @@ const MARK_SVG = fileDataUri(fileURLToPath(new URL('../../public/media-kit/logo/
  * Petrona/Noto Sans files loaded for this render.
  */
 export function wordmark({ size = 'lg' } = {}) {
-  const dims = size === 'lg' ? { mark: 46, fontSize: 38, gap: '16px' } : { mark: 30, fontSize: 22, gap: '12px' };
+  // 'md' matches the hand-made cards in public/og/*.jpg (haybarn.jpg et al.).
+  const dims = size === 'lg' ? { mark: 46, fontSize: 38, gap: '16px' } : size === 'md' ? { mark: 38, fontSize: 27, gap: '13px' } : { mark: 30, fontSize: 22, gap: '12px' };
   const textStyle = { fontFamily: 'Petrona', fontWeight: 700, fontSize: `${dims.fontSize}px` };
   return {
     type: 'div',
