@@ -1,92 +1,124 @@
-// Hosted Orchard pricing — the one place sizes, Fly.io prices and the markup
-// live. The hosted product page, the console and the Stripe meter all read
-// from here, so a price change is one edit (plus the matching Stripe prices:
-// see docs/orchard-hosted.md).
+// Hosted Orchard pricing, for the hosted product page.
 //
-// Pricing formula: Fly.io infrastructure cost + 35%, plus a monthly license
-// fee for workers whose `offering.pricing === 'paid'`.
+// The real price is computed by the Orchard Provisioner (vgi-orchard-provisioner
+// src/pricing.ts) from Fly.io's published price list, per second, times the
+// markup; the Console shows that exact quote before anything is deployed. This
+// file mirrors the inputs the page needs so it can show the same numbers:
+//   - SIZES: the Console's size presets (vgi-orchard-auth src/deploy_form.ts SIZES);
+//   - FLY: the Fly.io price list version the Provisioner bills with
+//     (vgi-orchard-provisioner src/data/fly-prices.json);
+//   - REGIONS: that price list's regions and multipliers, and which of them an
+//     EU or US organization may use (src/residency.ts FLY_REGIONS).
+// tests/orchard-pricing.test.mjs checks the smallest configuration against the
+// generated hostable export (src/data/vgi-workers/orchard-hostable.json), so a
+// new price list or markup that isn't copied here fails the tests.
 
-/** Multiplier applied to Fly.io's list price. */
-export const FLY_MARKUP = 1.35;
+import hostable from '../../data/vgi-workers/orchard-hostable.json';
 
-/** Fly.io bills a started Machine for 30-day months in its price list. */
-export const FLY_HOURS_PER_MONTH = 720;
+/** Multiplier applied to Fly.io's cost (1.35 = cost + 35%). From the Provisioner export. */
+export const FLY_MARKUP: number = hostable.markup;
 
-/** When the Fly.io prices below were read from https://fly.io/docs/about/pricing/ (iad/ewr, the lowest-priced regions). */
-export const FLY_PRICES_AS_OF = '2026-11-16';
+/** The Fly.io price list version these numbers come from (fly-prices.json `version`). */
+export const FLY_PRICES_AS_OF = '2026-11-18';
 
-/** The most instances a customer can ask for on one deployment. */
+/** Fly.io machine pricing (fly-prices.json `machine`), USD. */
+export const FLY = {
+  secondsPerMonth: 2592000,
+  vcpuPerSecond: { shared: 8.465e-7, performance: 1.2732e-5 },
+  includedRamGbPerVcpu: { shared: 0.25, performance: 2 },
+  ramPerGbSecond: 2.316e-6,
+  /** A stopped or suspended machine is billed for its root filesystem only. */
+  stoppedRootfsPerGbMonth: 0.15,
+  /** The Provisioner's quote assumes a 1 GB root filesystem per machine. */
+  assumedRootfsGb: 1,
+  volumePerGbMonth: 0.15,
+  dedicatedIpv4PerMonth: 2,
+  /** Outbound internet traffic per GB, North America and Europe (more elsewhere). */
+  egressPerGbNaEu: 0.02,
+} as const;
+
+/** The most machines one deployment can have (Provisioner MAX_INSTANCES). */
 export const MAX_INSTANCES = 10;
 
-export type SizeId = 's' | 'm' | 'l';
+/** Any month an organization has a deployment, it pays at least this (usage counts toward it). */
+export const MONTHLY_MINIMUM_USD: number = hostable.monthly_minimum_usd;
+
+export type CpuKind = 'shared' | 'performance';
 
 export interface HostedSize {
-  id: SizeId;
+  id: string;
   label: string;
-  /** The Fly Machine preset Rusty passes to `fly deploy --vm-size`. */
-  flyPreset: string;
-  cpus: string;
-  memoryGb: number;
-  /** Fly.io list price for a Machine running all month, USD. */
-  flyMonthlyUsd: number;
-  /** Stripe Billing Meter event name for this size (instance-minutes). */
-  meterEvent: string;
-  /** Env var holding the Stripe metered price for this size. */
-  priceEnv: 'STRIPE_PRICE_S' | 'STRIPE_PRICE_M' | 'STRIPE_PRICE_L';
+  cpuKind: CpuKind;
+  cpus: number;
+  memoryMb: number;
+  /** The Console's one-line description. */
   blurb: string;
 }
 
+/** The Console's presets (Advanced in the Console takes any CPU/memory Fly accepts). */
 export const SIZES: readonly HostedSize[] = [
-  {
-    id: 's', label: 'Small', flyPreset: 'shared-cpu-1x', cpus: '1 shared vCPU', memoryGb: 1, flyMonthlyUsd: 6.70,
-    meterEvent: 'orchard_instance_minutes_s', priceEnv: 'STRIPE_PRICE_S',
-    blurb: 'API connectors and light lookups.',
-  },
-  {
-    id: 'm', label: 'Medium', flyPreset: 'shared-cpu-2x', cpus: '2 shared vCPUs', memoryGb: 2, flyMonthlyUsd: 13.39,
-    meterEvent: 'orchard_instance_minutes_m', priceEnv: 'STRIPE_PRICE_M',
-    blurb: 'File formats, parsing and moderate concurrency.',
-  },
-  {
-    id: 'l', label: 'Large', flyPreset: 'performance-2x', cpus: '2 dedicated vCPUs', memoryGb: 4, flyMonthlyUsd: 66.00,
-    meterEvent: 'orchard_instance_minutes_l', priceEnv: 'STRIPE_PRICE_L',
-    blurb: 'Models, heavy transforms and sustained load.',
-  },
+  { id: 'small', label: 'Small', cpuKind: 'shared', cpus: 1, memoryMb: 512, blurb: 'Trying it out, or a few people.' },
+  { id: 'medium', label: 'Medium', cpuKind: 'shared', cpus: 2, memoryMb: 2048, blurb: 'A team querying through the day.' },
+  { id: 'large', label: 'Large', cpuKind: 'shared', cpus: 4, memoryMb: 4096, blurb: 'Heavy queries or large results.' },
+  { id: 'dedicated', label: 'Dedicated', cpuKind: 'performance', cpus: 2, memoryMb: 4096, blurb: 'Steady speed on CPUs of its own.' },
 ] as const;
 
-/** Regions offered in the console. Prices above are Fly's US-East rates; other regions can cost more and are confirmed before provisioning. */
-export const REGIONS = [
-  { id: 'iad', label: 'Ashburn, Virginia (US)' },
-  { id: 'ord', label: 'Chicago, Illinois (US)' },
-  { id: 'sjc', label: 'San Jose, California (US)' },
-  { id: 'lhr', label: 'London (UK)' },
-  { id: 'fra', label: 'Frankfurt (Germany)' },
-  { id: 'nrt', label: 'Tokyo (Japan)' },
-  { id: 'syd', label: 'Sydney (Australia)' },
+export type DataRegion = 'eu' | 'us';
+
+export interface HostedRegion { id: string; city: string; multiplier: number; dataRegion: DataRegion | null }
+
+/** Fly.io regions in the price list, with Fly's price multiplier (Ashburn = 1). */
+export const REGIONS: readonly HostedRegion[] = [
+  { id: 'iad', city: 'Ashburn, Virginia', multiplier: 1, dataRegion: 'us' },
+  { id: 'ewr', city: 'Secaucus, New Jersey', multiplier: 1, dataRegion: 'us' },
+  { id: 'ord', city: 'Chicago, Illinois', multiplier: 1.25, dataRegion: 'us' },
+  { id: 'dfw', city: 'Dallas, Texas', multiplier: 1.25, dataRegion: 'us' },
+  { id: 'lax', city: 'Los Angeles, California', multiplier: 1.199519231, dataRegion: 'us' },
+  { id: 'sjc', city: 'San Jose, California', multiplier: 1.192307692, dataRegion: 'us' },
+  { id: 'yyz', city: 'Toronto, Canada', multiplier: 1.115384615, dataRegion: null },
+  { id: 'gru', city: 'São Paulo, Brazil', multiplier: 1.615384615, dataRegion: null },
+  { id: 'ams', city: 'Amsterdam, Netherlands', multiplier: 1.038461538, dataRegion: 'eu' },
+  { id: 'arn', city: 'Stockholm, Sweden', multiplier: 1.038461538, dataRegion: 'eu' },
+  { id: 'cdg', city: 'Paris, France', multiplier: 1.134615385, dataRegion: 'eu' },
+  { id: 'fra', city: 'Frankfurt, Germany', multiplier: 1.153846154, dataRegion: 'eu' },
+  { id: 'lhr', city: 'London, United Kingdom', multiplier: 1.134615385, dataRegion: null },
+  { id: 'jnb', city: 'Johannesburg, South Africa', multiplier: 1.302884615, dataRegion: null },
+  { id: 'sin', city: 'Singapore', multiplier: 1.269230769, dataRegion: null },
+  { id: 'nrt', city: 'Tokyo, Japan', multiplier: 1.307692308, dataRegion: null },
+  { id: 'syd', city: 'Sydney, Australia', multiplier: 1.269230769, dataRegion: null },
 ] as const;
 
-export type RegionId = (typeof REGIONS)[number]['id'];
+const regionMultiplier = (region: string) => REGIONS.find(r => r.id === region)?.multiplier ?? 1;
 
-export const sizeById = (id: string): HostedSize | undefined => SIZES.find(s => s.id === id);
-export const isRegion = (id: string): id is RegionId => REGIONS.some(r => r.id === id);
+/** Fly.io's price for one machine running a whole month, USD (Fly's formula, the Provisioner's machinePerSecond). */
+export function flyMonthlyUsd(m: { cpuKind: CpuKind; cpus: number; memoryMb: number }, region = 'iad'): number {
+  const extraGb = m.memoryMb / 1024 - m.cpus * FLY.includedRamGbPerVcpu[m.cpuKind];
+  return (m.cpus * FLY.vcpuPerSecond[m.cpuKind] + extraGb * FLY.ramPerGbSecond) * FLY.secondsPerMonth * regionMultiplier(region);
+}
 
-const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
+/** What Query.Farm charges for one machine running all month, USD, rounded up to the cent as the quote is. */
+export const monthlyUsd = (m: { cpuKind: CpuKind; cpus: number; memoryMb: number }, region = 'iad') =>
+  Math.ceil(flyMonthlyUsd(m, region) * FLY_MARKUP * 100) / 100;
 
-/** What Query.Farm charges per instance-hour, USD. */
-export const hourlyUsd = (size: HostedSize) => (size.flyMonthlyUsd / FLY_HOURS_PER_MONTH) * FLY_MARKUP;
+/** What Query.Farm charges per machine-hour while it runs, USD (billed by the second). */
+export const hourlyUsd = (m: { cpuKind: CpuKind; cpus: number; memoryMb: number }, region = 'iad') =>
+  (flyMonthlyUsd(m, region) / (FLY.secondsPerMonth / 3600)) * FLY_MARKUP;
 
-/** What Query.Farm charges for one instance running a whole month, USD. */
-export const monthlyUsd = (size: HostedSize) => round(size.flyMonthlyUsd * FLY_MARKUP, 2);
+/** What a machine that is stopped (or suspended) all month costs, USD: its root filesystem, with the markup. */
+export const idleMonthlyUsd = () => FLY.assumedRootfsGb * FLY.stoppedRootfsPerGbMonth * FLY_MARKUP;
 
 /**
- * The per-instance-minute unit price in cents, for the Stripe price's
- * `unit_amount_decimal`. Stripe meter values must be whole numbers, so usage is
- * metered in instance-minutes rather than fractional hours.
+ * One machine busy `hours` a day and asleep the rest (stop or suspend), USD a
+ * month: the Provisioner's idle quote for an on-demand machine.
  */
-export const minuteUnitAmountDecimal = (size: HostedSize) => (hourlyUsd(size) * 100 / 60).toFixed(12);
+export const busyMonthlyUsd = (m: { cpuKind: CpuKind; cpus: number; memoryMb: number }, hours: number, region = 'iad') =>
+  Math.ceil((flyMonthlyUsd(m, region) * hours / 24 + FLY.assumedRootfsGb * FLY.stoppedRootfsPerGbMonth * (1 - hours / 24)) * FLY_MARKUP * 100) / 100;
 
-/** The cost of `minutes` instance-minutes at this size, USD. */
-export const minutesCostUsd = (size: HostedSize, minutes: number) => (minutes / 60) * hourlyUsd(size);
+export const cpuText = (m: { cpuKind: CpuKind; cpus: number }) =>
+  `${m.cpus} ${m.cpuKind === 'shared' ? 'shared' : 'dedicated'} vCPU${m.cpus === 1 ? '' : 's'}`;
+export const memText = (mb: number) => (mb < 1024 ? `${mb} MB` : `${mb / 1024} GB`);
+export const flyPreset = (m: { cpuKind: CpuKind; cpus: number; memoryMb: number }) =>
+  `${m.cpuKind === 'shared' ? 'shared-cpu' : 'performance'}-${m.cpus}x/${m.memoryMb}MB`;
 
 export const usd = (n: number, digits = 2) =>
   n.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: digits, maximumFractionDigits: digits });

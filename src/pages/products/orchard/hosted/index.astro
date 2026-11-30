@@ -1,64 +1,167 @@
 ---
-// Hosted Orchard: Query.Farm runs Orchard workers on Fly.io for a team.
-// The size table comes from src/lib/orchard/pricing.ts (Fly list price × FLY_MARKUP);
-// the "from" price, minimum, license fees and which workers we host come from the
-// Provisioner's export (src/lib/orchard/hostable.ts).
+// Hosted Orchard: Query.Farm runs Orchard connectors on Fly.io for an organization.
+// Facts come from the real systems:
+// - which connectors, the "from" price, the minimum and the markup: the Provisioner's
+//   export (src/lib/orchard/hostable.ts, generated);
+// - sizes, Fly.io prices and regions: src/lib/orchard/pricing.ts (mirrors the
+//   Console's presets and the Provisioner's Fly price list; tests pin it to the export);
+// - billing tiers, caps, the card hold and the failed-payment timeline: vgi-orchard-auth
+//   and vgi-orchard-provisioner src/billing.ts (TIER_CAP, TIER_THRESHOLD, DUNNING);
+// - approval rules: vgi-orchard-provisioner src/policy.ts and catalog.json.
+// Keep the legal wording in step with /legal/orchard-terms/.
 import PageLayout from '../../../../layouts/PageLayout.astro';
 import PageHead from '../../../../components/ui/PageHead.astro';
 import Button from '../../../../components/ui/Button.astro';
 import CodeBlock from '../../../../components/ui/CodeBlock.astro';
 import OrchardSubNav from '../../../../components/sections/OrchardSubNav.astro';
+import hostableData from '../../../../data/vgi-workers/orchard-hostable.json';
 import {
-  FLY_PRICES_AS_OF, MAX_INSTANCES, REGIONS, SIZES, hourlyUsd, monthlyUsd, usd,
+  FLY, FLY_PRICES_AS_OF, MAX_INSTANCES, REGIONS, SIZES, busyMonthlyUsd, cpuText, flyPreset, hourlyUsd, idleMonthlyUsd, memText, monthlyUsd, usd,
 } from '../../../../lib/orchard/pricing';
-import { HOSTED_FROM_MONTHLY_USD, HOSTED_MARKUP, HOSTED_MONTHLY_MINIMUM_USD, HOSTED_WORKER_COUNT } from '../../../../lib/orchard/hostable';
+import { CONSOLE_NEW_URL, HOSTED_FROM_MONTHLY_USD, HOSTED_MARKUP, HOSTED_MONTHLY_MINIMUM_USD, HOSTED_WORKER_COUNT } from '../../../../lib/orchard/hostable';
 
 const markupPct = Math.round((HOSTED_MARKUP - 1) * 100);
 const asOf = new Date(`${FLY_PRICES_AS_OF}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const minimum = usd(HOSTED_MONTHLY_MINIMUM_USD, 0);
+const fromPrice = usd(HOSTED_FROM_MONTHLY_USD);
+const licensed = Object.values(hostableData.workers as Record<string, { license_fee_cents: number }>).filter(w => w.license_fee_cents > 0).length;
+const small = SIZES[0];
+const asleep = usd(idleMonthlyUsd());
+const euRegions = REGIONS.filter(r => r.dataRegion === 'eu');
+const usRegions = REGIONS.filter(r => r.dataRegion === 'us');
+
+// Tiers: vgi-orchard-auth src/billing.ts TIER_CAP / TIER_THRESHOLD / PROMOTE_AFTER.
+const tiers = [
+  { name: 'New', billed: 'Every $50 of usage, and at month end', cap: '$100 a month', note: 'Every organization starts here.' },
+  { name: 'Established', billed: 'Monthly', cap: '$500 a month', note: 'After two paid invoices with no failed payments.' },
+  { name: 'Trusted', billed: 'Monthly', cap: 'Agreed with you, or none', note: 'Set by Query.Farm for larger teams.' },
+];
+
+// The failed-payment timeline: DUNNING in both repos' src/billing.ts.
+const dunning = [
+  { day: 'Day 0', title: 'A payment fails', text: 'Admins get an email and a Console banner with the bank\'s reason. Existing deployments keep running; new ones wait.' },
+  { day: 'Day 3', title: 'Reminder', text: 'A second email with the link to pay or replace the card.' },
+  { day: 'Day 6', title: 'Last warning', text: 'An email saying the organization will be suspended tomorrow.' },
+  { day: 'Day 7', title: 'Suspended', text: 'Machines stop and sign-ins are refused. Nothing is deleted. Paying resumes everything automatically.' },
+  { day: 'Day 14', title: 'Deletion warning', text: 'An email saying the deployments will be deleted tomorrow.' },
+  { day: 'Day 15', title: 'Deployments deleted', text: 'Machines and volumes are removed. The organization, its members and its billing history stay.' },
+];
 
 const steps = [
-  { title: 'Sign in and pick a worker', description: 'Create an Orchard account (it comes with your own workspace), then choose any connector, a size, how many instances and a region.' },
-  { title: 'Set up billing once', description: 'Add a card through Stripe Checkout. Usage is billed monthly; invoices and cards live in the Stripe portal.' },
-  { title: 'We run it on Fly.io', description: 'We deploy the verified release and email you when it is live, usually within one business day.' },
-  { title: 'Attach it, sign in from DuckDB', description: 'Paste the ATTACH from the console. No keys in your SQL: the first query asks you to sign in with your Orchard account from DuckDB.' },
+  { title: 'Sign in and choose an organization', description: 'Sign in to the Console with your work email. Deployments belong to an organization: create one (choose its data region) or pick one you are an admin of.' },
+  { title: 'Configure the deployment', description: `Pick a connector and version, a size, how many machines (1 to ${MAX_INSTANCES}), what idle machines do and a region. The deployment gets an address like orchard://acme/calendar.` },
+  { title: 'See the exact price', description: 'The Console quotes the configuration before anything is created: the all-month ceiling, what it costs asleep, and what each idle choice would cost instead.' },
+  { title: 'Add a card', description: 'Through Stripe Checkout. Before your first deployment we place a hold for the first month\'s quote and release it at once: it checks the card and is never charged.' },
+  { title: 'Approval, when needed', description: 'Some connectors and larger configurations wait for a person at Query.Farm to approve them. The Console shows "Waiting for approval" until we decide.' },
+  { title: 'Attach it from SQL', description: 'When it is live, admins get an email and every member gets the ATTACH line. The first query opens your browser to sign in. No API keys or tokens in your SQL.' },
 ];
 
 const exampleAttach = [
-  "ATTACH 'yfinance' AS yfinance (",
+  'INSTALL vgi FROM query_farm;',
+  'LOAD vgi FROM query_farm;',
+  '',
+  "ATTACH 'calendar' AS calendar (",
   '  TYPE vgi,',
-  "  LOCATION 'https://<your-deployment>.fly.dev'",
+  "  LOCATION 'orchard://acme/calendar'",
   ');',
 ].join('\n');
+
+const benefits = [
+  { title: 'No servers to run', text: 'We provision the machines, issue the certificate, verify the release answers and keep it on the version you choose.' },
+  { title: 'Sign-in, not shared keys', text: 'Each person signs in as themselves from DuckDB. Removing someone from the organization ends their access.' },
+  { title: 'Pay for what runs', text: `Fly.io's own price for your machines, measured to the second, plus ${markupPct}%. Machines that sleep when idle cost almost nothing.` },
+  { title: 'Isolated by default', text: 'Every deployment gets its own Fly.io app and its own private network. Another customer\'s machines can\'t reach yours.' },
+  { title: 'EU or US residency', text: 'Choose a data region for the organization and its sign-in records, storage and machines stay inside it.' },
+  { title: 'Run in the Console', text: 'Monitoring, logs, machine status, version changes, idle behaviour, sessions and invoices, all in one place.' },
+];
+
+const idleModes = [
+  {
+    title: 'Sleep until needed', mode: 'stop', default: 'Default for one machine',
+    text: 'Machines stop when nobody is querying and start on the next query, a cold start of a few seconds. Optionally set your own idle timeout (1 to 1,440 minutes).',
+    price: `${usd(busyMonthlyUsd(small, 1))}–${usd(busyMonthlyUsd(small, 8))}`, priceNote: `a ${small.label} machine busy 1 to 8 hours a day`,
+  },
+  {
+    title: 'Suspend', mode: 'suspend', default: 'Machines up to 2 GB of memory',
+    text: 'Like sleeping, but the machine resumes from a memory snapshot, usually faster than a cold start. Billed the same as stopped while suspended.',
+    price: `${usd(busyMonthlyUsd(small, 1))}–${usd(busyMonthlyUsd(small, 8))}`, priceNote: `the same ${small.label} machine, 1 to 8 hours a day`,
+  },
+  {
+    title: 'Always on', mode: 'always_on', default: 'Or keep some warm',
+    text: 'Machines never stop, so there is never a cold start. With several machines you can keep just some of them on and let the rest sleep.',
+    price: usd(monthlyUsd(small)), priceNote: `a ${small.label} machine running all month`,
+  },
+];
+
+const security = [
+  { title: 'A private network per deployment', text: 'Each deployment is its own Fly.io app on its own private network, so machines can only be reached through their public HTTPS address, and only with a valid sign-in.' },
+  { title: 'Members only', text: 'A deployment admits the members of its organization and refuses everyone else. Admins invite people by email and choose who is an admin; removing a member ends their sessions.' },
+  { title: 'Sign-in through WorkOS', text: 'DuckDB opens your browser to sign in. It gets a pass that lasts 15 minutes and is renewed in the background; sign-in tokens are stored only as hashes.' },
+  { title: 'Per-organization sign-in state', text: 'Each organization\'s sign-in records, sessions and activity log live in their own store, created in its data region. Admins can see and revoke any session.' },
+  { title: 'No keys in your SQL', text: 'Orchard sign-in replaces tokens in queries. Credentials for outside services stay in your own DuckDB secrets and are sent with the queries that need them; Orchard doesn\'t keep them.' },
+  { title: 'Data residency', text: `An EU organization runs only in ${euRegions.map(r => r.city.split(',')[0]).join(', ')}; a US one only in ${usRegions.map(r => r.city.split(',')[0]).join(', ')}. Fixed when the organization is created.` },
+];
+
+const ops = [
+  { title: 'Monitoring', text: 'CPU, memory and requests per second for each machine over the last hour, day or week. Every member can see it.' },
+  { title: 'Logs', text: 'Each deployment\'s logs for the last 15 minutes to 24 hours, filtered by machine, level or text. Admins only.' },
+  { title: 'Machine status', text: 'Whether machines are running, starting, asleep or failed, in plain words on the deployments list.' },
+  { title: 'Versions', text: 'Move to a newer release, or back to an older one. If the new release doesn\'t answer, the deployment goes back automatically. The price doesn\'t change.' },
+  { title: 'Idle behaviour', text: 'Change between sleeping, suspending and always on at any time, with the new estimate side by side with the old.' },
+  { title: 'Sessions and activity', text: 'Who signed in to which deployment and when; revoke one session or all of a member\'s. Members can sign their own sessions out.' },
+];
+
+const approvalReasons = [
+  { title: 'Connectors that run code you supply', text: 'Airbyte, CloudQuery, dlt, Docgen, Kubernetes, Singer and Steampipe execute customer-supplied code or plugins, so every deployment of them is reviewed.' },
+  { title: 'Paid or private connectors', text: 'Connectors with a license fee or a private repository are set up with their publisher.' },
+  { title: 'Large configurations', text: 'Dedicated CPUs, more than 4 GB of memory per machine, more than 3 machines, or several machines kept always on.' },
+];
 
 const faq = [
   {
     q: 'What exactly am I paying for?',
-    a: `Fly.io's list price for the machines your deployment runs on, plus ${markupPct}% for running, updating and watching them. Instances are metered by the minute while they run, and nothing is billed while a deployment is stopped. Every organization with a deployment pays at least ${usd(HOSTED_MONTHLY_MINIMUM_USD, 0)} a month. Paid workers add their own monthly license fee per deployment, shown on their connector page.`,
+    a: `Fly.io's list price for what your deployment uses, measured to the second, plus ${markupPct}%. A running machine is billed for its CPU and memory; a stopped or suspended one only for its stored image (about ${asleep} a month with the markup). Volumes, a dedicated IPv4 and outbound traffic are billed at Fly.io's rates plus ${markupPct}% if you use them. Any month your organization has a deployment, it pays at least ${minimum}; usage counts toward it. Tax is added where it applies.`,
+  },
+  {
+    q: 'Is there a platform or seat fee?',
+    a: `No. There is no per-seat or platform fee: invite as many members as you like. You pay for machines, the ${minimum} monthly minimum, and a license fee only for connectors that have one.`,
+  },
+  {
+    q: 'Why is there a card hold before my first deployment?',
+    a: 'To check the card can pay for what you are about to run. We place an authorization hold for the first month\'s quote and release it immediately; it is not a charge. It runs again only when the card changes or the next first deployment is more than 90 days later. If your bank asks for 3D Secure, the Console lets you confirm it.',
   },
   {
     q: 'How do I scale up or down?',
-    a: `Use the + and − buttons in the console (1 to ${MAX_INSTANCES} instances per deployment). Each change is a request we make on Fly.io by hand for now, usually within one business day; billing follows the count actually running.`,
+    a: `From the Console, any time: choose Scale on a live deployment to change the number of machines (1 to ${MAX_INSTANCES}) or the size. You see the new monthly estimate and the difference before you confirm. A new size restarts machines one at a time and rolls back automatically if it can't be used. Scaling down applies at once and is never reviewed; growing into a configuration that needs approval (performance CPUs, more than 4 GB per machine, more than 3 machines, or always-on with more than 1) is reviewed first, and the deployment keeps running as it is until then. Growing needs billing in good standing, and a new or unverified card gets a temporary hold of the new monthly estimate, released at once. Region and volume stay as they are.`,
   },
   {
-    q: 'Who can query my deployment?',
-    a: 'Only the people in your Orchard workspace. DuckDB opens a browser to sign in with your Orchard account on the first query, and the deployment refuses anyone who is not a member.',
+    q: 'How long does it take to go live?',
+    a: 'The Console shows each step as it happens: checking, provisioning, live. Deployments that need approval wait for a person at Query.Farm first. Admins get an email when the deployment is live, or if it fails, with the reason.',
+  },
+  {
+    q: 'What happens if we hit the spending cap?',
+    a: `At 80% of the month's cap, admins get an email and a Console banner. At 100%, new deployments wait. Above 110%, the organization is suspended until the next month starts or the cap is raised. Admins can ask for a higher cap from the Billing page; caps never go below the ${minimum} minimum.`,
   },
   {
     q: 'Do you see my data?',
-    a: 'A connector processes the queries and arguments you send it, and whatever it fetches from the service it connects to, in order to answer them, on machines Fly.io operates for us. Credentials for outside services stay in your own DuckDB secrets and travel with each query.',
+    a: 'Your queries, their arguments and their results pass through your own deployment, on machines Fly.io runs for us. Query.Farm keeps no shared log of queries or results. What a connector writes to its own logs depends on the connector; those logs are visible to your admins in the Console.',
   },
   {
-    q: 'Can I still run it myself?',
-    a: 'Yes. Every open connector stays free to run on your own machine with one ATTACH, exactly as its page shows. Hosting is for teams that would rather not run it.',
+    q: 'Can I still run connectors myself?',
+    a: 'Yes. Every open connector stays free to run on your own machine with one ATTACH, exactly as its page shows. Hosting is for teams who would rather not run it, or who want sign-in, monitoring and one place to manage who has access.',
   },
   {
     q: 'Which regions?',
-    a: `${REGIONS.map(r => r.label).join(', ')}. Prices on this page use Fly's US-East rates (as of ${asOf}); other regions can cost more, and we confirm any difference before provisioning.`,
+    a: `${REGIONS.length} Fly.io regions: ${REGIONS.map(r => r.city).join('; ')}. Prices on this page use Ashburn, the lowest-priced region; other regions cost up to ${Math.round((Math.max(...REGIONS.map(r => r.multiplier)) - 1) * 100)}% more, and the Console's quote always uses the region you pick.`,
+  },
+  {
+    q: 'Where are invoices?',
+    a: `Admins open the Billing page in the Console: current usage against the cap, the card on file, and Stripe's customer portal for invoices and receipts. New organizations are billed whenever usage reaches $50 and at month end; others monthly.`,
   },
 ];
 
 const SITE_ORIGIN = 'https://query.farm';
-const description = `Query.Farm runs Orchard connectors for your team on Fly.io. Pricing is Fly.io infrastructure cost + ${markupPct}%, plus a license fee for paid workers.`;
+const description = `Query.Farm runs ${HOSTED_WORKER_COUNT} Orchard connectors for your team on Fly.io, from ${fromPrice} a machine-month: Fly.io's cost + ${markupPct}%, billed by the second, with sign-in instead of keys and EU or US data residency.`;
 const jsonLd = [
   {
     '@context': 'https://schema.org',
@@ -66,12 +169,22 @@ const jsonLd = [
     name: 'Hosted Orchard',
     description,
     provider: { '@type': 'Organization', name: 'Query.Farm', url: SITE_ORIGIN },
-    url: `${SITE_ORIGIN}/products/orchard/hosted`,
+    url: `${SITE_ORIGIN}/products/orchard/hosted/`,
   },
   {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
     mainEntity: faq.map(f => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: 'Home', item: SITE_ORIGIN + '/' },
+      { '@type': 'ListItem', position: 2, name: 'Products', item: SITE_ORIGIN + '/products/' },
+      { '@type': 'ListItem', position: 3, name: 'Orchard', item: SITE_ORIGIN + '/products/orchard/' },
+      { '@type': 'ListItem', position: 4, name: 'Hosted', item: SITE_ORIGIN + '/products/orchard/hosted/' },
+    ],
   },
 ];
 
@@ -80,83 +193,276 @@ const WRAP = 'mx-auto w-full max-w-[1200px] px-6 sm:px-7';
 const CARD = 'rounded-xl border border-soil-300 bg-[#fffdf7]';
 const EYEBROW = 'qf-eyebrow text-sun-700';
 const LEDE = 'text-[17.5px] leading-relaxed text-soil-700';
+const LINK = 'text-link underline decoration-link/40 underline-offset-2';
 ---
 
 <PageLayout title="Hosted Orchard — Connectors We Run for You" description={description} jsonLd={jsonLd}>
+  <div hidden data-orchard-pageview="orchard_hosted_view"></div>
   <OrchardSubNav breadcrumbs={[{ name: 'Products', href: '/products/' }, { name: 'Orchard', href: '/products/orchard/' }, { name: 'Hosted', href: '/products/orchard/hosted/' }]} />
 
-  <PageHead variant="section" eyebrow="Hosted Orchard" title="Connectors we run for you." hairband>
-    <Fragment slot="lede">Pick any of the {HOSTED_WORKER_COUNT} Orchard connectors marked Hosted and Query.Farm runs it on Fly.io for your team. You choose the size and how many instances, scale from the console, and attach it from DuckDB or Haybarn with no keys in your SQL.</Fragment>
+  <PageHead variant="section" eyebrow="Hosted Orchard" title="Your team's connectors, run for you." hairband>
+    <Fragment slot="lede">Pick any of {HOSTED_WORKER_COUNT} Orchard connectors and Query.Farm runs it on Fly.io for your organization. Everyone attaches it from DuckDB or Haybarn with one line and signs in as themselves: no servers, no shared keys. You pay Fly.io's cost plus {markupPct}%, from {fromPrice} a machine-month.</Fragment>
     <span slot="icon" class="flex h-14 w-14 flex-none items-center justify-center rounded-xl border border-soil-300 bg-soil-100 text-3xl leading-none" aria-hidden="true">☁️</span>
     <div class="mt-6 flex flex-wrap items-center gap-3">
-      <Button href="https://auth.queryfarm.cloud/console/new" variant="primary">Start a deployment</Button>
-      <Button href="#pricing" variant="secondary">See pricing</Button>
+      <span data-orchard-event="orchard_cta_click" data-orchard-cta="console_start" data-orchard-placement="hero"><Button href={CONSOLE_NEW_URL} variant="primary">Start a deployment</Button></span>
+      <span data-orchard-event="orchard_cta_click" data-orchard-cta="pricing" data-orchard-placement="hero"><Button href="#pricing" variant="secondary">See pricing</Button></span>
+      <span data-orchard-event="orchard_cta_click" data-orchard-cta="browse" data-orchard-placement="hero"><Button href="/products/orchard/connectors/" variant="ghost">Browse connectors</Button></span>
     </div>
     <Fragment slot="aside">
-      <div class="qf-figure text-4xl leading-none text-sun-700">+{markupPct}%</div>
-      <div class="mt-1.5 text-[12.5px] font-medium text-soil-700">on Fly.io's list price</div>
+      <div class="qf-figure text-4xl leading-none text-sun-700">{HOSTED_WORKER_COUNT}</div>
+      <div class="mt-1.5 text-[12.5px] font-medium text-soil-700">connectors ready to host</div>
     </Fragment>
   </PageHead>
 
+  <!-- ── Numbers ─────────────────────────────────────────────── -->
+  <section class="pt-10">
+    <div class={WRAP}>
+      <dl class="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <div class={`${CARD} px-5 py-4`}><dt class="text-[12.5px] font-medium text-soil-600">From</dt><dd class="mt-1"><span class="qf-figure text-xl sm:text-2xl text-soil-900">{fromPrice}</span> <span class="text-sm text-soil-600">a machine-month</span></dd></div>
+        <div class={`${CARD} px-5 py-4`}><dt class="text-[12.5px] font-medium text-soil-600">Pricing</dt><dd class="mt-1"><span class="text-xl sm:text-2xl text-soil-900">Fly.io + <span class="qf-figure">{markupPct}%</span></span></dd></div>
+        <div class={`${CARD} px-5 py-4`}><dt class="text-[12.5px] font-medium text-soil-600">Metered</dt><dd class="mt-1"><span class="text-xl sm:text-2xl text-soil-900">By the second</span></dd></div>
+        <div class={`${CARD} px-5 py-4`}><dt class="text-[12.5px] font-medium text-soil-600">Regions</dt><dd class="mt-1"><span class="qf-figure text-xl sm:text-2xl text-soil-900">{REGIONS.length}</span> <span class="text-sm text-soil-600">with EU or US residency</span></dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- ── Why ─────────────────────────────────────────────────── -->
   <section class="py-14">
     <div class={WRAP}>
-      <span class={EYEBROW}>How it works</span>
-      <h2 class="mt-3 text-3xl md:text-4xl text-soil-900">From a connector page to a hosted catalog</h2>
-      <div class="mt-8 grid gap-3.5 md:grid-cols-2 lg:grid-cols-4">
-        {steps.map((step, i) => (
+      <span class={EYEBROW}>Why host it</span>
+      <h2 class="mt-3 text-3xl md:text-4xl text-soil-900">A connector your whole team can query, without a server to look after</h2>
+      <div class="mt-8 grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+        {benefits.map(b => (
           <div class={`${CARD} px-5 py-5`}>
-            <div class="qf-figure text-2xl leading-none text-sun-700">{i + 1}</div>
-            <h3 class="mt-3 text-lg text-soil-900">{step.title}</h3>
-            <p class="mt-2 text-sm leading-relaxed text-soil-700">{step.description}</p>
+            <h3 class="text-lg text-soil-900">{b.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-soil-700">{b.text}</p>
           </div>
         ))}
-      </div>
-      <div class="mt-8 max-w-[720px]">
-        <CodeBlock code={exampleAttach} lang="sql" title="attach.sql" tryable={false} />
-        <p class="mt-3 text-sm text-soil-600">What the console gives you once a deployment is live. Sign-in happens in the browser; no token or secret goes into the query.</p>
       </div>
     </div>
   </section>
 
+  <!-- ── How it works ────────────────────────────────────────── -->
+  <section class="py-14">
+    <div class={WRAP}>
+      <span class={EYEBROW}>How it works</span>
+      <h2 class="mt-3 text-3xl md:text-4xl text-soil-900">From the Console to a catalog in DuckDB</h2>
+      <ol class="mt-8 grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+        {steps.map((step, i) => (
+          <li class={`${CARD} px-5 py-5`}>
+            <div class="qf-figure text-2xl leading-none text-sun-700">{i + 1}</div>
+            <h3 class="mt-3 text-lg text-soil-900">{step.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-soil-700">{step.description}</p>
+          </li>
+        ))}
+      </ol>
+      <div class="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div class="min-w-0">
+          <CodeBlock code={exampleAttach} lang="sql" title="attach.sql" tryable={false} />
+        </div>
+        <div class="max-w-[60ch]">
+          <h3 class="text-xl text-soil-900">What members paste</h3>
+          <p class="mt-2 leading-relaxed text-soil-700">
+            The Console shows each deployment's ATTACH line with its <span class="font-mono text-[14px]">orchard://</span> address. The first query opens a browser to sign in;
+            after that DuckDB renews the sign-in in the background. Nothing secret ever goes into the query, so the same SQL is safe to share, commit or paste into a notebook.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Pricing ─────────────────────────────────────────────── -->
   <section id="pricing" class="scroll-mt-28 py-14">
     <div class={WRAP}>
       <span class={EYEBROW}>Pricing</span>
-      <h2 class="mt-3 text-3xl md:text-4xl text-soil-900">Fly.io infrastructure cost + {markupPct}%, plus a license fee for paid workers</h2>
-      <p class={`mt-3 max-w-[68ch] ${LEDE}`}>
-        No platform fee. Instances are metered by the minute while they run, from {usd(HOSTED_FROM_MONTHLY_USD)} per instance-month for the smallest machine,
-        with a {usd(HOSTED_MONTHLY_MINIMUM_USD, 0)} monthly minimum per organization. Open connectors carry no license;
-        paid workers add their own monthly license fee per deployment, shown on their connector page.
+      <h2 class="mt-3 text-3xl md:text-4xl text-soil-900">Fly.io's cost + {markupPct}%. That's the whole formula.</h2>
+      <p class={`mt-3 max-w-[70ch] ${LEDE}`}>
+        We rebuild your bill from Fly.io's published price list and what your machines actually did, second by second, and add {markupPct}% for running, updating and watching them.
+        No platform fee, no seats. Any month with a deployment costs at least {minimum}, and usage counts toward it.
+        {licensed === 0
+          ? <> Connectors with a license fee show it before you deploy; all {HOSTED_WORKER_COUNT} hostable today are open and carry none.</>
+          : <> {licensed} connectors add a monthly license fee, shown before you deploy.</>}
       </p>
       <div class={`${CARD} mt-8 overflow-x-auto`}>
-        <table class="w-full min-w-[640px] text-left text-sm">
+        <table class="w-full min-w-[700px] text-left text-sm">
+          <caption class="sr-only">Hosted Orchard prices per machine by size</caption>
           <thead class="border-b border-soil-300 text-[12.5px] text-soil-600">
             <tr>
-              <th class="px-5 py-3 font-semibold">Size</th>
-              <th class="px-5 py-3 font-semibold">Machine</th>
-              <th class="px-5 py-3 text-right font-semibold">Fly.io list price</th>
-              <th class="px-5 py-3 text-right font-semibold">Per instance-hour</th>
-              <th class="px-5 py-3 text-right font-semibold">Per instance-month</th>
+              <th scope="col" class="px-5 py-3 font-semibold">Size</th>
+              <th scope="col" class="px-5 py-3 font-semibold">Machine</th>
+              <th scope="col" class="px-5 py-3 text-right font-semibold">Per hour running</th>
+              <th scope="col" class="px-5 py-3 text-right font-semibold">Busy 8 h a day</th>
+              <th scope="col" class="px-5 py-3 text-right font-semibold">Always on, a month</th>
             </tr>
           </thead>
           <tbody>
             {SIZES.map(s => (
               <tr class="border-b border-soil-200 last:border-0">
-                <td class="px-5 py-4"><div class="font-semibold text-soil-900">{s.label}</div><div class="text-[13px] text-soil-600">{s.blurb}</div></td>
-                <td class="px-5 py-4 text-soil-700">{s.cpus}, {s.memoryGb} GB <span class="font-mono text-[12px] text-soil-500">{s.flyPreset}</span></td>
-                <td class="qf-figure px-5 py-4 text-right text-soil-700">{usd(s.flyMonthlyUsd)}/mo</td>
+                <th scope="row" class="px-5 py-4 font-normal"><div class="font-semibold text-soil-900">{s.label}</div><div class="text-[13px] text-soil-600">{s.blurb}</div></th>
+                <td class="px-5 py-4 text-soil-700">{cpuText(s)}, {memText(s.memoryMb)}<div class="font-mono text-[12px] text-soil-500">{flyPreset(s)}</div></td>
                 <td class="qf-figure px-5 py-4 text-right text-soil-900">{usd(hourlyUsd(s), 4)}</td>
+                <td class="qf-figure px-5 py-4 text-right text-soil-900">{usd(busyMonthlyUsd(s, 8))}</td>
                 <td class="qf-figure px-5 py-4 text-right font-semibold text-soil-900">{usd(monthlyUsd(s))}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p class="mt-3 text-[13px] text-soil-600">
-        Fly.io prices for a machine running all month in its lowest-priced US regions, as published on {asOf}. If Fly.io changes its prices, ours follow.
+      <p class="mt-3 max-w-[90ch] text-[13px] leading-relaxed text-soil-600">
+        Per machine, in Ashburn (Fly.io price list of {asOf}, the lowest-priced region), before tax. "Busy 8 h a day" sleeps the rest of the time and pays only for its stored image then ({asleep} a month asleep).
+        The Console also takes any CPU and memory Fly.io offers, from {fromPrice} a month for 1 shared vCPU with 256 MB. Volumes ({usd(FLY.volumePerGbMonth)}/GB-month), a dedicated IPv4 ({usd(FLY.dedicatedIpv4PerMonth, 0)}/month) and outbound traffic ({usd(FLY.egressPerGbNaEu)}/GB in North America and Europe) are optional and billed at Fly.io's price + {markupPct}%.
+        When Fly.io changes its prices, ours follow from the start of the next month; a month already billed is never re-priced.
+      </p>
+
+      <div class="mt-10 grid gap-3.5 lg:grid-cols-3">
+        <div class={`${CARD} p-6`}>
+          <h3 class="text-xl text-soil-900">The quote comes first</h3>
+          <p class="mt-2 text-sm leading-relaxed text-soil-700">Before you create anything, the Console shows the configuration's monthly ceiling (every machine running all month), what it costs asleep, and the same range for every idle choice.</p>
+        </div>
+        <div class={`${CARD} p-6`}>
+          <h3 class="text-xl text-soil-900">Spending caps on by default</h3>
+          <p class="mt-2 text-sm leading-relaxed text-soil-700">Every organization has a monthly cap that is checked every 15 minutes. Admins are emailed at 80%; above 110% machines stop until next month or until the cap is raised. Ask for a higher cap from the Billing page.</p>
+        </div>
+        <div class={`${CARD} p-6`}>
+          <h3 class="text-xl text-soil-900">Invoices through Stripe</h3>
+          <p class="mt-2 text-sm leading-relaxed text-soil-700">Cards, invoices and receipts live in Stripe's customer portal, one click from the Billing page. Tax is calculated by Stripe Tax from your billing address.</p>
+        </div>
+      </div>
+
+      <div class={`${CARD} mt-3.5 overflow-x-auto`}>
+        <table class="w-full min-w-[620px] text-left text-sm">
+          <caption class="px-5 pt-4 text-left text-[15px] font-semibold text-soil-900">Billing and caps grow with your history</caption>
+          <thead class="border-b border-soil-300 text-[12.5px] text-soil-600">
+            <tr>
+              <th scope="col" class="px-5 py-3 font-semibold">Tier</th>
+              <th scope="col" class="px-5 py-3 font-semibold">Billed</th>
+              <th scope="col" class="px-5 py-3 font-semibold">Default monthly cap</th>
+              <th scope="col" class="px-5 py-3 font-semibold">How you get there</th>
+            </tr>
+          </thead>
+          <tbody>
+            {tiers.map(t => (
+              <tr class="border-b border-soil-200 last:border-0">
+                <th scope="row" class="px-5 py-3.5 font-semibold text-soil-900">{t.name}</th>
+                <td class="px-5 py-3.5 text-soil-700">{t.billed}</td>
+                <td class="px-5 py-3.5 text-soil-700">{t.cap}</td>
+                <td class="px-5 py-3.5 text-soil-700">{t.note}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── Idle behaviour ──────────────────────────────────────── -->
+  <section class="py-14">
+    <div class={WRAP}>
+      <span class={EYEBROW}>Idle behaviour</span>
+      <h2 class="mt-3 text-3xl md:text-4xl text-soil-900">Choose what quiet hours cost</h2>
+      <p class={`mt-3 max-w-[68ch] ${LEDE}`}>
+        Most connectors sit idle between queries. You decide what idle machines do, at creation or any time later, and the Console shows the price of each choice side by side.
+      </p>
+      <div class="mt-8 grid gap-3.5 md:grid-cols-3">
+        {idleModes.map(m => (
+          <div class={`${CARD} flex flex-col px-5 py-5`}>
+            <div class="text-[12.5px] font-medium text-soil-600">{m.default}</div>
+            <h3 class="mt-1 text-lg text-soil-900">{m.title}</h3>
+            <p class="mt-2 flex-1 text-sm leading-relaxed text-soil-700">{m.text}</p>
+            <div class="mt-4 border-t border-soil-200 pt-3">
+              <span class="qf-figure text-xl text-soil-900">{m.price}</span><span class="text-sm text-soil-600"> a month</span>
+              <div class="text-[12.5px] text-soil-600">{m.priceNote}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <p class="mt-4 max-w-[90ch] text-[13px] leading-relaxed text-soil-600">
+        Deployments with more than one machine keep every machine warm by default, so a long query is never cut off; choose how many to keep on.
+        The {minimum} monthly minimum still applies, so a single machine that sleeps most of the day usually costs just the minimum.
       </p>
     </div>
   </section>
 
+  <!-- ── Security ────────────────────────────────────────────── -->
+  <section class="py-14">
+    <div class={WRAP}>
+      <span class={EYEBROW}>Security and isolation</span>
+      <h2 class="mt-3 text-3xl md:text-4xl text-soil-900">Only your people, only your machines</h2>
+      <div class="mt-8 grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+        {security.map(s => (
+          <div class={`${CARD} px-5 py-5`}>
+            <h3 class="text-lg text-soil-900">{s.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-soil-700">{s.text}</p>
+          </div>
+        ))}
+      </div>
+      <p class="mt-4 text-sm text-soil-600">
+        Every Console change that matters (invitations, role changes, removals, deployments, billing) asks for a sign-in from the last 10 minutes and is written to the organization's activity log.
+        The providers involved are listed on the <a href="/legal/subprocessors/" class={LINK} data-orchard-event="orchard_cta_click" data-orchard-cta="subprocessors" data-orchard-placement="security">subprocessors page</a>.
+      </p>
+    </div>
+  </section>
+
+  <!-- ── Operations ──────────────────────────────────────────── -->
+  <section class="py-14">
+    <div class={WRAP}>
+      <span class={EYEBROW}>Operations</span>
+      <h2 class="mt-3 text-3xl md:text-4xl text-soil-900">Everything about a deployment, in the Console</h2>
+      <div class="mt-8 grid gap-3.5 md:grid-cols-2 lg:grid-cols-3">
+        {ops.map(o => (
+          <div class={`${CARD} px-5 py-5`}>
+            <h3 class="text-lg text-soil-900">{o.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-soil-700">{o.text}</p>
+          </div>
+        ))}
+      </div>
+      <p class="mt-4 max-w-[90ch] text-sm leading-relaxed text-soil-600">
+        Scale a live deployment yourself from the Console: 1 to {MAX_INSTANCES} machines, in any of the sizes above, with the new monthly estimate shown before you confirm.
+        Size changes roll through one machine at a time and roll back automatically if they fail; scaling down is never reviewed. Need a different region or something custom?
+        <a href="/company/schedule/" class={LINK} data-orchard-event="orchard_cta_click" data-orchard-cta="schedule_call" data-orchard-placement="operations">Talk to us</a>.
+      </p>
+    </div>
+  </section>
+
+  <!-- ── Approval + failed payments ──────────────────────────── -->
+  <section class="py-14">
+    <div class={WRAP}>
+      <div class="grid gap-10 lg:grid-cols-2">
+        <div>
+          <span class={EYEBROW}>Approval</span>
+          <h2 class="mt-3 text-3xl text-soil-900">When a person reviews a deployment</h2>
+          <p class={`mt-3 ${LEDE}`}>
+            Some requests wait for Query.Farm to approve them before anything is created, and the Console shows "Waiting for approval" until we decide. These always get a review:
+          </p>
+          <ul class="mt-6 grid gap-3">
+            {approvalReasons.map(r => (
+              <li class={`${CARD} px-5 py-4`}>
+                <h3 class="text-base font-semibold text-soil-900">{r.title}</h3>
+                <p class="mt-1 text-sm leading-relaxed text-soil-700">{r.text}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div>
+          <span class={EYEBROW}>Failed payments</span>
+          <h2 class="mt-3 text-3xl text-soil-900">If a payment fails, nothing disappears overnight</h2>
+          <p class={`mt-3 ${LEDE}`}>Paying at any point before day 15 brings everything back. Every step is emailed to your admins first.</p>
+          <ol class="mt-6 border-l-2 border-soil-300 pl-5">
+            {dunning.map(d => (
+              <li class="relative pb-5 last:pb-0">
+                <span class="absolute -left-[27px] top-1.5 h-3 w-3 rounded-full border-2 border-sun-700 bg-[#fffdf7]" aria-hidden="true"></span>
+                <div class="text-[12.5px] font-semibold uppercase tracking-wide text-sun-700">{d.day}</div>
+                <h3 class="mt-0.5 text-base font-semibold text-soil-900">{d.title}</h3>
+                <p class="mt-1 text-sm leading-relaxed text-soil-700">{d.text}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── FAQ ─────────────────────────────────────────────────── -->
   <section class="py-14">
     <div class={WRAP}>
       <span class={EYEBROW}>Questions</span>
@@ -169,23 +475,51 @@ const LEDE = 'text-[17.5px] leading-relaxed text-soil-700';
           </details>
         ))}
       </div>
-      <p class="mt-6 text-sm text-soil-600">
-        Using the hosted service means agreeing to the <a href="/legal/terms/#hosted" class="text-link underline decoration-link/40 underline-offset-2">hosted service terms</a>.
-        See the <a href="/legal/privacy/" class="text-link underline decoration-link/40 underline-offset-2">privacy policy</a> for the account and billing data involved.
+      <p class="mt-6 max-w-[860px] text-sm text-soil-600">
+        Using Hosted Orchard means agreeing to the <a href="/legal/orchard-terms/" class={LINK} data-orchard-event="orchard_cta_click" data-orchard-cta="terms" data-orchard-placement="faq">Orchard Terms of Service</a>.
+        The <a href="/legal/orchard-privacy/" class={LINK} data-orchard-event="orchard_cta_click" data-orchard-cta="privacy" data-orchard-placement="faq">Orchard Privacy Policy</a> covers the account, sign-in and billing data involved, and
+        the <a href="/legal/subprocessors/" class={LINK} data-orchard-event="orchard_cta_click" data-orchard-cta="subprocessors" data-orchard-placement="faq">subprocessors page</a> lists the providers.
       </p>
     </div>
   </section>
 
+  <!-- ── Need one that isn't hostable ─────────────────────────── -->
+  <section class="pb-16">
+    <div class={WRAP}>
+      <div class={`${CARD} flex flex-wrap items-center justify-between gap-6 px-8 py-9`}>
+        <div class="max-w-[56ch]">
+          <h2 class="text-2xl md:text-3xl text-soil-900">Need a connector that isn't here yet?</h2>
+          <p class="mt-3 text-[17.5px] leading-relaxed text-soil-700">
+            We build VGI connectors for the systems your team depends on, and can host them for you on Orchard, privately for your organization if you prefer.
+          </p>
+        </div>
+        <div class="flex flex-wrap gap-3">
+          <span data-orchard-event="orchard_cta_click" data-orchard-cta="commission" data-orchard-placement="commission"><Button href="/consulting/" variant="primary">Commission a connector</Button></span>
+          <span data-orchard-event="orchard_cta_click" data-orchard-cta="schedule_call" data-orchard-placement="commission"><Button href="/company/schedule/" variant="secondary">Schedule a call</Button></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── The one dark slab ───────────────────────────────────── -->
   <section class="bg-pipe-6 py-16 text-cream">
     <div class={WRAP}>
       <span class="qf-eyebrow text-sun-400">Get started</span>
       <h2 class="mt-3 text-3xl md:text-4xl text-cream">Run a connector without running a server</h2>
-      <p class="mt-3 max-w-[58ch] text-[17.5px] leading-relaxed text-cream-2">Create an account, choose a worker and we'll do the rest. Nothing is billed until a deployment is running.</p>
+      <p class="mt-3 max-w-[60ch] text-[17.5px] leading-relaxed text-cream-2">
+        Sign in, create your organization and see the exact price before you deploy. Nothing is billed until a deployment exists, and the card hold is released at once.
+      </p>
       <div class="mt-6 flex flex-wrap gap-3">
-        <Button href="https://auth.queryfarm.cloud/console/new" variant="accent" onDark>Start a deployment</Button>
-        <Button href="/products/orchard/connectors/" variant="secondary" onDark>Browse connectors</Button>
-        <Button href="/company/schedule/" variant="ghost" onDark>Talk to us</Button>
+        <span data-orchard-event="orchard_cta_click" data-orchard-cta="console_start" data-orchard-placement="footer"><Button href={CONSOLE_NEW_URL} variant="accent" onDark>Start a deployment</Button></span>
+        <span data-orchard-event="orchard_cta_click" data-orchard-cta="browse" data-orchard-placement="footer"><Button href="/products/orchard/connectors/" variant="secondary" onDark>Browse connectors</Button></span>
+        <span data-orchard-event="orchard_cta_click" data-orchard-cta="schedule_call" data-orchard-placement="footer"><Button href="/company/schedule/" variant="ghost" onDark>Talk to us</Button></span>
       </div>
     </div>
   </section>
 </PageLayout>
+
+<script>
+  import { installOrchardTracking, decorateConsoleLinks } from '../../../../lib/orchard/analytics';
+  installOrchardTracking();
+  decorateConsoleLinks('G-EZ01WJETLF');
+</script>
