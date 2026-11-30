@@ -80,7 +80,7 @@ export function initWorkerDirectory() {
   const chips = Array.from(root.querySelectorAll<HTMLButtonElement>('.ow-chip'));
   chips.forEach(c => c.setAttribute('aria-pressed', 'false'));
 
-  const selected: Record<string, Set<string>> = { language: new Set(), surface: new Set(), platform: new Set(), access: new Set() };
+  const selected: Record<string, Set<string>> = { language: new Set(), surface: new Set(), platform: new Set(), access: new Set(), hosting: new Set() };
 
   // Restore state from the URL so filtered views are shareable.
   const params = new URLSearchParams(location.search);
@@ -100,6 +100,7 @@ export function initWorkerDirectory() {
     const plat = (el.dataset.platform ?? '').split(' ');
     for (const p of selected.platform) if (!plat.includes(p)) return false;
     if (selected.access.has('offline') && el.dataset.access !== 'offline') return false;
+    if (selected.hosting.has('cloudflare') && el.dataset.hosting !== 'cloudflare') return false;
     return true;
   }
 

@@ -13,6 +13,9 @@ import CatalogExplorer from '../../../../components/orchard/CatalogExplorer.astr
 import WorkerCredentials from '../../../../components/orchard/WorkerCredentials.astro';
 import CopyFormats from '../../../../components/orchard/CopyFormats.astro';
 import QueryResult from '../../../../components/orchard/QueryResult.astro';
+import WasmTryIt from '../../../../components/orchard/WasmTryIt.astro';
+import CloudflareBadge from '../../../../components/orchard/CloudflareBadge.astro';
+import { wasmDemoFor } from '../../../../data/vgi-workers/wasm-demos';
 import { formatExampleSql } from '../../../../data/vgi-workers/format-sql';
 import { usd } from '../../../../lib/orchard/pricing';
 import { HOSTED_FROM_MONTHLY_USD, HOSTED_MARKUP, HOSTED_MONTHLY_MINIMUM_USD, consoleNewHref, hostedWorker } from '../../../../lib/orchard/hostable';
@@ -152,7 +155,14 @@ const featured: typeof exampleList = [];
 const moreExamples = exampleList.filter(e => !featured.includes(e) && !inCatalog.has(normSql(e.sql)));
 const inCatalogCount = exampleList.filter(e => !featured.includes(e) && inCatalog.has(normSql(e.sql))).length;
 
-const installTabs = w.installMethods.map(m => ({ id: m.id, label: m.label, icon: m.icon, lang: 'sql', steps: m.steps.map(s => ({ title: s.title, description: s.description, code: s.code, lang: s.lang })) }));
+// Query.Farm runs it on Cloudflare Workers: a Run-in-Haybarn-WASM block replaces "What you
+// get" (same query, same captured result, plus live rows), and the Quick start offers the
+// hosted ATTACH as its own line rather than as an install tab.
+const cloudflare = w.facets.cloudflare;
+const wasmDemo = cloudflare ? wasmDemoFor(w.slug) : undefined;
+const cloudflareAttach = cloudflare ? `ATTACH '${w.catalog}' AS ${w.catalog} (TYPE vgi, LOCATION '${cloudflare}');` : '';
+
+const installTabs = w.installMethods.filter(m => !(cloudflare && m.id === 'hosted')).map(m => ({ id: m.id, label: m.label, icon: m.icon, lang: 'sql', steps: m.steps.map(s => ({ title: s.title, description: s.description, code: s.code, lang: s.lang })) }));
 
 // "For authors": which declared metadata fed which part of this page.
 const coverage = [
@@ -221,6 +231,7 @@ const facts: [string, string][] = [
   ...(w.copyFormats.length
     ? [['COPY formats', w.copyFormats.map(f => `${f.format} (${[f.reads && 'FROM', f.writes && 'TO'].filter(Boolean).join(' / ')})`).join(', ')] as [string, string]]
     : []),
+  ...(cloudflare ? [['Hosted demo', cloudflare.replace('https://', '')] as [string, string]] : []),
   ['Cost', w.offering.pricing === 'open' ? 'Free and open source — you run it yourself' : 'Paid'],
 ];
 
@@ -295,9 +306,11 @@ const H2 = 'text-2xl text-soil-900';
     </a>
     <div slot="badges" class="mt-3 flex flex-wrap items-center gap-1.5">
       {w.release && <span class="inline-flex items-center rounded-full border border-soil-300 bg-soil-100/70 px-2.5 py-0.5 font-mono text-[12px] text-soil-700">{w.release.tag}</span>}
+      <CloudflareBadge cloudflare={Boolean(cloudflare)} demo={w.facets.demo} size="md" />
     </div>
     <div class="mt-5 flex flex-wrap gap-3">
-      <Button href="#quick-start" variant="primary" size="md">Quick start</Button>
+      {wasmDemo && <span data-orchard-event="orchard_cta_click" data-orchard-cta="try_wasm" data-orchard-worker={w.slug} data-orchard-placement="connector_hero"><Button href="#try-it" variant="primary" size="md">Try the hosted demo</Button></span>}
+      <Button href="#quick-start" variant={wasmDemo ? 'secondary' : 'primary'} size="md">Quick start</Button>
       <Button href="#catalog" variant="secondary" size="md">Explore the catalog</Button>
     </div>
   </PageHead>
@@ -314,7 +327,23 @@ const H2 = 'text-2xl text-soil-900';
       )}
 
       <!-- What you get: the showcase query and its captured result, after the Overview, leading into the Quick start -->
-      {showcase && (
+      {wasmDemo && (
+        <section id="try-it" class="qf-try mt-12 scroll-mt-32 rounded-2xl border border-[#f6c7a0] bg-[#fffaf4] p-5 sm:p-6">
+          <div class="flex flex-wrap items-center gap-2">
+            <CloudflareBadge cloudflare size="md" />
+            <span class="text-[12.5px] font-medium text-soil-600">Haybarn WASM · nothing to install</span>
+          </div>
+          <h2 class={`${H2} mt-3`}>Try the hosted demo</h2>
+          <p class="mt-2 text-[16px] leading-relaxed text-soil-700">
+            Query.Farm runs a public demo of {w.name} on Cloudflare Workers, to show a VGI worker on serverless infrastructure. Press Run and <a href={HAYBARN_HREF} class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">Haybarn</a> — DuckDB compiled to WebAssembly — starts in this page, attaches the hosted worker over HTTPS and runs the query{wasmDemo.title && <>: <span class="text-soil-900">{wasmDemo.title.charAt(0).toLowerCase() + wasmDemo.title.slice(1)}</span></>}.
+          </p>
+          {wasmDemo.result && <p class="mt-1 text-[13px] text-soil-500">{resultsNote(wasmDemo.result.capturedAt)} Run it for live rows.</p>}
+          <div class="mt-4">
+            <WasmTryIt demo={wasmDemo} placement="connector_page" />
+          </div>
+        </section>
+      )}
+      {showcase && !wasmDemo && (
         <section id="what-you-get" class="mt-12 scroll-mt-32">
           <h2 class={H2}>What you get</h2>
           {showcase.title && <p class="mt-2 text-[17px] text-soil-700">{showcase.title}</p>}
@@ -351,7 +380,16 @@ const H2 = 'text-2xl text-soil-900';
           />
         </div>
         <h3 class="mt-7 text-[17px] font-semibold text-soil-900">2. Attach the worker</h3>
-        <p class="mt-1 text-[15px] text-soil-700">Pick how you want to run it.</p>
+        {cloudflare && (
+          <div class="mt-3 rounded-xl border border-[#f6c7a0] bg-[#fffaf4] p-4">
+            <p class="flex flex-wrap items-center gap-2 text-[15px] font-medium text-soil-900">
+              <Icon name="ph:lightning-fill" class="h-4 w-4 text-[#a8430b]" aria-hidden="true" />Or attach the hosted demo — nothing to install
+            </p>
+            <p class="mt-1 text-[14px] text-soil-700">A public demo Query.Farm runs on Cloudflare Workers; the vgi extension talks to it over HTTPS. Fine for trying it out; for your own work, run it yourself{hosted ? <> or have Orchard host it for your team</> : null}.</p>
+            <div class="mt-3"><CodeBlock code={cloudflareAttach} lang="sql" title="attach-hosted.sql" tryable={false} /></div>
+          </div>
+        )}
+        <p class="mt-3 text-[15px] text-soil-700">{cloudflare ? 'Or run it yourself:' : 'Pick how you want to run it.'}</p>
         <div class="mt-3">
           {installTabs.length > 0 ? (
             <CodeTabs tabs={installTabs} group="orchard-install" ariaLabel="Choose how to run the worker" />
@@ -380,7 +418,9 @@ const H2 = 'text-2xl text-soil-900';
           </div>
         ) : (
           <p id="self-run" class="mt-5 rounded-xl border border-soil-200 bg-soil-100/60 px-5 py-4 text-[15px] text-soil-700">
-            Query.Farm doesn't host this worker yet; run it yourself with the instructions above.
+            {cloudflare
+              ? <>The hosted demo is shared and public. Query.Farm doesn't offer a private, hosted deployment of this worker for your team yet; for that, run it yourself with the instructions above.</>
+              : <>Query.Farm doesn't host this worker yet; run it yourself with the instructions above.</>}
           </p>
         )}
         {hasCredentials && (
@@ -397,7 +437,7 @@ const H2 = 'text-2xl text-soil-900';
             <h3 class="mt-7 text-[17px] font-semibold text-soil-900">{hasCredentials ? 4 : 3}. Run a query</h3>
             <p class="mt-1 text-[15px] text-soil-700">
               {showcase && normSql(showcase.sql) === normSql(firstQuery)
-                ? <>The query from <a href="#what-you-get" class="text-link underline decoration-link/40 underline-offset-2">What you get</a>; more under <a href="#examples" class="text-link underline decoration-link/40 underline-offset-2">Examples</a>.</>
+                ? <>The query from <a href={wasmDemo ? '#try-it' : '#what-you-get'} class="text-link underline decoration-link/40 underline-offset-2">{wasmDemo ? 'Try the hosted demo' : 'What you get'}</a>; more under <a href="#examples" class="text-link underline decoration-link/40 underline-offset-2">Examples</a>.</>
                 : <>A first query; more under <a href="#examples" class="text-link underline decoration-link/40 underline-offset-2">Examples</a>.</>}
             </p>
             <div class="mt-3">

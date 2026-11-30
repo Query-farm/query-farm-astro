@@ -16,8 +16,9 @@ export const ORCHARD_EVENTS = {
   orchard_hosted_cta_click: '"Run this hosted" was clicked (worker, placement)',
   orchard_hosted_learn_click: '"How hosting works" was clicked (worker, placement)',
   orchard_hosted_view: 'The Hosted Orchard page was opened',
-  orchard_cta_click: 'Another Orchard call to action (cta: browse | publish | commission | schedule_call | hosted_overview | console_start | pricing | terms | privacy | subprocessors, placement)',
+  orchard_cta_click: 'Another Orchard call to action (cta: try_wasm | browse | publish | commission | schedule_call | hosted_overview | console_start | pricing | terms | privacy | subprocessors, placement)',
   orchard_landing_view: 'The Orchard landing page was opened (variant)',
+  orchard_wasm_run: 'A Run in Haybarn WASM finished (worker, outcome: ok | error | fallback, ms, placement)',
 } as const;
 export type OrchardEvent = keyof typeof ORCHARD_EVENTS;
 
