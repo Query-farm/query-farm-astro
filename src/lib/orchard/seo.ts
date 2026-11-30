@@ -97,9 +97,12 @@ export function connectorDescription(w: ConnectorLike): string {
   return base;
 }
 
-export function connectorOgImageAlt(w: ConnectorLike): string {
+/** `headline`: the card's outcome line (outcomeHeadline in ./outcome), read out after the category. */
+export function connectorOgImageAlt(w: ConnectorLike, headline?: string): string {
   const cat = w.primaryCategory?.name;
-  return `${w.name} connector card for Orchard${cat ? `: ${cat}` : ''} — ${w.blurb.trim().replace(/\.$/, '')}`;
+  const lead = `${w.name} connector card for Orchard${cat ? `: ${cat}` : ''}`;
+  const blurb = w.blurb.trim().replace(/\.$/, '');
+  return headline ? `${lead}. ${headline}. ${blurb}` : `${lead} — ${blurb}`;
 }
 
 /** Meta description for a category page: lead phrase + the category's own text, within the max. */

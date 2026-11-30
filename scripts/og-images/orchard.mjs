@@ -119,15 +119,18 @@ function badge({ icon, label, color, bg, border }) {
 
 /**
  * One connector's card.
- * @param {{ name: string, icon: string, tint: string, category?: string, blurb: string, cloudflare: boolean, demo: boolean, hosted: boolean }} c
+ * @param {{ name: string, headline: string, icon: string, tint: string, category?: string, blurb: string, cloudflare: boolean, demo: boolean, hosted: boolean }} c
  */
 export async function connectorCard(c) {
   const tint = TINTS[c.tint] ?? TINTS.slate;
   const treeW = 400;
-  const nameSize = c.name.length > 18 ? 50 : 60;
+  const nameSize = c.name.length > 18 ? 48 : 56;
+  // A headline long enough to wrap takes room from the description below it.
+  const headlineSize = c.headline.length > 40 ? 28 : 31;
+  const headlineWraps = c.headline.length > 46;
   const badges = [
     c.cloudflare && badge({ icon: 'ph:lightning-fill', label: 'Runs on Cloudflare', color: '#a8430b', bg: '#fff3e8', border: '#f6c7a0' }),
-    c.demo && badge({ icon: 'ph:flask', label: 'Demo', color: COLORS.soil700, bg: SOIL_100, border: COLORS.soil300 }),
+    c.demo && badge({ icon: 'ph:play-circle', label: 'Try it in your browser', color: COLORS.soil700, bg: SOIL_100, border: COLORS.soil300 }),
     c.hosted && badge({ icon: 'ph:cloud-check', label: 'Hosting available', color: '#3b5626', bg: '#dee8d1', border: '#b9cca3' }),
   ].filter(Boolean);
   return frame(
@@ -135,27 +138,33 @@ export async function connectorCard(c) {
       img(await tree(treeW), treeW, Math.round(treeW * TREE_ASPECT), { position: 'absolute', right: '22px', bottom: '40px', opacity: 0.95 }),
       el({ position: 'absolute', left: '58px', top: '48px' }, [wordmark({ size: 'md' })]),
       el({ position: 'absolute', right: '58px', top: '52px' }, [eyebrow({ icon: 'ph:tree', label: 'Orchard connector' })]),
-      el({ position: 'absolute', left: '58px', top: '140px', width: '700px', flexDirection: 'column' }, [
-        el({ alignItems: 'center', gap: '22px' }, [
+      el({ position: 'absolute', left: '58px', top: '132px', width: '700px', flexDirection: 'column' }, [
+        el({ alignItems: 'center', gap: '20px' }, [
           el(
-            { width: '96px', height: '96px', borderRadius: '22px', backgroundColor: tint.tile, alignItems: 'center', justifyContent: 'center' },
-            [img(phIcon(c.icon, tint.ink), 58, 58)],
+            { width: '84px', height: '84px', borderRadius: '20px', backgroundColor: tint.tile, alignItems: 'center', justifyContent: 'center' },
+            [img(phIcon(c.icon, tint.ink), 50, 50)],
           ),
           c.category
-            ? el({ fontFamily: 'Noto Sans', fontWeight: 600, fontSize: '22px', color: tint.ink, letterSpacing: '0.04em', textTransform: 'uppercase' }, c.category)
+            ? el({ fontFamily: 'Noto Sans', fontWeight: 600, fontSize: '21px', color: tint.ink, letterSpacing: '0.04em', textTransform: 'uppercase' }, c.category)
             : el({}, []),
         ]),
         el(
-          { marginTop: '24px', fontFamily: 'Petrona', fontWeight: 700, fontSize: `${nameSize}px`, lineHeight: 1.08, color: COLORS.soil900, letterSpacing: '-0.01em' },
+          { marginTop: '20px', fontFamily: 'Petrona', fontWeight: 700, fontSize: `${nameSize}px`, lineHeight: 1.08, color: COLORS.soil900, letterSpacing: '-0.01em' },
           clip(c.name, 40),
         ),
+        // The outcome line: what you get, in one breath (src/lib/orchard/outcome.ts).
         el(
-          { marginTop: '18px', width: '660px', fontFamily: 'Noto Sans', fontWeight: 400, fontSize: '25px', lineHeight: 1.45, color: COLORS.soil700 },
-          clip(c.blurb, 150),
+          { marginTop: '12px', width: '680px', fontFamily: 'Petrona', fontWeight: 600, fontSize: `${headlineSize}px`, lineHeight: 1.2, color: FIELD_700 },
+          clip(c.headline, 80),
         ),
-        badges.length ? el({ marginTop: '26px', gap: '12px' }, badges) : el({}, []),
+        el(
+          { marginTop: '14px', width: '660px', fontFamily: 'Noto Sans', fontWeight: 400, fontSize: '21px', lineHeight: 1.45, color: COLORS.soil700 },
+          clip(c.blurb, headlineWraps ? 70 : 120),
+        ),
+        badges.length ? el({ marginTop: '22px', gap: '12px' }, badges) : el({}, []),
       ]),
     ],
     GLOW,
   );
 }
+
