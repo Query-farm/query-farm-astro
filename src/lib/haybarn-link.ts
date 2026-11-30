@@ -2,7 +2,7 @@
  * Prose that mentions Haybarn links its first mention to the product page. These helpers
  * turn a plain-text string (our own copy, escaped here) into HTML for `set:html`.
  */
-export const HAYBARN_HREF = '/products/haybarn';
+export const HAYBARN_HREF = '/products/haybarn/';
 
 const LINK_CLASS = {
   light: 'text-link underline decoration-link/40 underline-offset-2 hover:decoration-link',

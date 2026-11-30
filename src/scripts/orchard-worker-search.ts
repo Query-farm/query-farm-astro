@@ -194,7 +194,7 @@ export function initWorkerDirectory() {
       .map(([slug, hit]) => {
         const d = docs.get(`w:${slug}`);
         const cats = (d?.category ?? '').split(' ').map(c => categoryNames[c]).filter(Boolean).join(', ');
-        return `<li><a class="group block h-full rounded-lg border border-soil-300 bg-[#fffdf7] p-3 no-underline transition hover:border-sun-400" href="/products/orchard/connectors/${slug}">
+        return `<li><a class="group block h-full rounded-lg border border-soil-300 bg-[#fffdf7] p-3 no-underline transition hover:border-sun-400" href="/products/orchard/connectors/${slug}/">
           <span class="flex flex-wrap items-baseline gap-x-2"><span class="font-semibold text-soil-900 group-hover:text-link">${esc(d?.title ?? slug)}</span>
           <span class="text-[12px] text-sun-700">${esc(cats)}</span></span>
           ${d?.blurb ? `<span class="mt-1 block text-[13px] leading-snug text-soil-600">${esc(d.blurb)}</span>` : ''}
@@ -202,7 +202,7 @@ export function initWorkerDirectory() {
       })
       .join('');
     const total = others.length;
-    allLink.href = `/products/orchard/connectors?q=${encodeURIComponent(q)}`;
+    allLink.href = `/products/orchard/connectors/?q=${encodeURIComponent(q)}`;
     allLink.firstChild!.textContent = total > 6 ? `See all ${total} other matches ` : `Search all connectors for “${q}” `;
   }
 
