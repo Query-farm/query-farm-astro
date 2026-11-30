@@ -24,7 +24,7 @@ test('harvest.py facets stamps cloudflare/demo/slug from the inventory, without 
   const inv = join(dir, 'inventory.toml');
   copyFileSync(inventoryPath, inv);
   writeFileSync(out, JSON.stringify({ generated_at: '', workers: [
-    { repo: 'vgi-earthquakes', slug: 'earthquakes' },
+    { repo: 'vgi-earthquakes', slug: 'earthquakes', run: { location_example: 'https://old.example' } },
     { repo: 'vgi-overture-maps-typescript', slug: 'overture-maps-typescript' },
     { repo: 'vgi-color', slug: 'color', cloudflare: 'https://stale.example' },
   ] }));
@@ -32,6 +32,7 @@ test('harvest.py facets stamps cloudflare/demo/slug from the inventory, without 
   const [eq, ov, color] = JSON.parse(readFileSync(out, 'utf8')).workers;
   assert.equal(eq.cloudflare, 'https://vgi-earthquakes.rusty-bb6.workers.dev');
   assert.equal(eq.demo, true);
+  assert.equal(eq.run.location_example, 'https://vgi-earthquakes.rusty-bb6.workers.dev', 'hosted LOCATION follows the inventory');
   assert.equal(ov.slug, 'overture-maps');
   assert.equal(color.cloudflare, null);
   assert.equal(color.demo, false);

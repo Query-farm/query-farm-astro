@@ -30,7 +30,8 @@ worker directory. Three phases, each runnable on its own:
 
 ``facets``   (pure Python)
     Re-applies the inventory's listing facets (``slug``, ``cloudflare``,
-    ``demo``) to an existing data file in place. ``merge`` applies them too;
+    ``demo``, and ``run.location_example`` from ``location``/``cloudflare``) to
+    an existing data file in place. ``merge`` applies them too;
     this is for changing them without re-harvesting.
 
 ``all`` runs the three phases end to end, executing ``catalog`` over ssh::
@@ -954,13 +955,21 @@ def listing_facets(opts: dict[str, Any]) -> dict[str, Any]:
 
 
 def apply_listing_facets(workers: list[dict[str, Any]], inventory: Path) -> int:
-    """Set slug/cloudflare/demo on each record from inventory.toml; returns how many changed."""
+    """Set slug/cloudflare/demo (and run.location_example for hosted workers) on each record
+    from inventory.toml; returns how many changed."""
     include = load_inventory(inventory)["include"]
     changed = 0
     for w in workers:
         opts = include.get(w["repo"], {})
         new = {**listing_facets(opts), "slug": opts.get("slug") or w["repo"].removeprefix("vgi-")}
-        if any(w.get(k) != v for k, v in new.items()):
+        # The hosted URL lives only in inventory.toml (location, else cloudflare): refresh the
+        # user-facing LOCATION too, so moving a worker to a new domain is one line + `facets`.
+        hosted = opts.get("location") or opts.get("cloudflare")
+        run = w.get("run")
+        if hosted and isinstance(run, dict) and run.get("location_example") != hosted:
+            run["location_example"] = hosted
+            changed += 1
+        elif any(w.get(k) != v for k, v in new.items()):
             changed += 1
         w.update(new)
     return changed
