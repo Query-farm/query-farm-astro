@@ -1,3 +1,4 @@
+import { trackOrchard } from '../lib/orchard/analytics';
 // Orchard worker directory: facet filtering + full-text search over workers and
 // every object in the catalogs they attach. Cards are server-rendered; this only
 // hides, reorders and annotates them. The search index (search.json) is fetched
@@ -181,6 +182,16 @@ export function initWorkerDirectory() {
     empty.classList.toggle('py-6', elsewhereHits);
     count.classList.toggle('hidden', shown === 0 && elsewhereHits);
     count.textContent = shown === items.length ? `${items.length} connectors` : `Showing ${shown} of ${items.length} connectors`;
+    reportSearch(q, shown);
+  }
+
+  // One orchard_search per settled query (after 1.5 s without typing), not per keystroke.
+  let reportTimer: number | undefined;
+  let lastReported = '';
+  function reportSearch(q: string, results: number) {
+    clearTimeout(reportTimer);
+    if (!q || q === lastReported) return;
+    reportTimer = window.setTimeout(() => { lastReported = q; trackOrchard('orchard_search', { search_term: q, results, category: root?.dataset.category || undefined }); }, 1500);
   }
 
   async function renderElsewhere(q: string, ranking: Map<string, { score: number; why: string }> | null) {
@@ -219,6 +230,7 @@ export function initWorkerDirectory() {
       const on = !set.has(v);
       on ? set.add(v) : set.delete(v);
       chip.setAttribute('aria-pressed', String(on));
+      if (on) trackOrchard('orchard_filter', { filter_type: chip.dataset.facet, filter_value: v });
       apply();
     }),
   );

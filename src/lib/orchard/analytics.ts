@@ -38,7 +38,11 @@ export function trackOrchard(event: OrchardEvent, params: Record<string, string 
  * (data-orchard-worker="x" → worker: "x"). Elements with
  * data-orchard-view="<event>" send it once when half visible.
  */
+const installed = new WeakSet<Document>();
 export function installOrchardTracking(root: Document = document): void {
+  // Several components on one page may call this; listen once per document.
+  if (installed.has(root)) return;
+  installed.add(root);
   const paramsOf = (el: HTMLElement) => {
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(el.dataset)) {
