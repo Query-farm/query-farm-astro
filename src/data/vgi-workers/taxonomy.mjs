@@ -46,12 +46,12 @@ export const categories = [
   {
     id: 'geo', group: 'public', name: 'Maps & places', icon: 'ph:map-trifold', tint: 'field',
     description: 'Geocoding, addresses, map services and tiles, coordinate systems, elevation, point clouds and spatial statistics.',
-    members: 'geocode libpostal proj arcgis mvt terrain lidar trajectory ducks pysal',
+    members: 'geocode libpostal proj arcgis mvt overture-maps terrain lidar trajectory ducks pysal',
   },
   {
     id: 'weather', group: 'public', name: 'Weather, ocean & earth', icon: 'ph:cloud-sun', tint: 'moss',
     description: 'Forecasts and observations, ocean buoys and tides, river gauges, satellite imagery and plant hardiness zones.',
-    members: 'open-meteo nws buoys tides hydrology earth-observation us-hardiness',
+    members: 'open-meteo nws buoys tides hydrology earthquakes earth-observation us-hardiness',
   },
   // ── Your systems & SaaS ───────────────────────────────────────────────────
   {
@@ -169,6 +169,8 @@ export function familyFor(slug) {
 
 // Terms people search for that a worker's own metadata may not say.
 export const searchAliases = {
+  earthquakes: ['USGS', 'seismic', 'quakes', 'magnitude'],
+  'overture-maps': ['Overture', 'OpenStreetMap', 'buildings', 'POI', 'places', 'GERS'],
   poi: ['Excel', 'xlsx', 'spreadsheet', 'workbook'],
   tika: ['OCR', 'Word', 'docx', 'extract text'],
   llm: ['OpenAI', 'Claude', 'GPT', 'prompt', 'classify text'],

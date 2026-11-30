@@ -28,6 +28,11 @@ worker directory. Three phases, each runnable on its own:
     Joins ``github.json`` + the per-worker catalog files (+ the fleet lint
     report, if present) into the final data file.
 
+``facets``   (pure Python)
+    Re-applies the inventory's listing facets (``slug``, ``cloudflare``,
+    ``demo``) to an existing data file in place. ``merge`` applies them too;
+    this is for changing them without re-harvesting.
+
 ``all`` runs the three phases end to end, executing ``catalog`` over ssh::
 
     scripts/vgi-workers/harvest.py all --remote ec2-user@HOST \
@@ -149,7 +154,7 @@ def check_inventory(inv: dict[str, Any], repos: list[dict[str, Any]]) -> dict[st
         lang = opts.get("language") or worker_language(repo, r)
         row = {"repo": repo, "language": LANG_NORMAL.get(lang.lower(), lang),
                "catalog": opts.get("catalog") or repo.removeprefix("vgi-").replace("-", "_")}
-        for k in ("script", "run", "location", "execute", "timeout", "fixture_plugin"):
+        for k in ("script", "run", "location", "execute", "timeout", "fixture_plugin", "slug"):
             if k in opts and opts[k] not in (None, ""):
                 row[k] = opts[k]
         listable.append(row)
@@ -877,7 +882,7 @@ def merge_worker(g: dict[str, Any], c: dict[str, Any] | None,
     empty_counts = {"tables": 0, "views": 0, "scalar_functions": 0, "table_functions": 0,
                     "macros": 0}
     return {
-        "slug": repo.removeprefix("vgi-"),
+        "slug": g.get("slug") or repo.removeprefix("vgi-"),
         "repo": repo,
         "repo_url": g.get("html_url") or f"https://github.com/{ORG}/{repo}",
         "catalog": cat.get("catalog") or g["catalog"],
@@ -939,6 +944,37 @@ def secret_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+def listing_facets(opts: dict[str, Any]) -> dict[str, Any]:
+    """Listing facets an inventory entry sets on its record: the Query.Farm-hosted
+    Cloudflare Workers URL (None when it has none) and the serverless-demo flag."""
+    url = opts.get("cloudflare") or None
+    if url is not None and not re.match(r"^https://[\w.-]+(/\S*)?$", str(url)):
+        raise SystemExit(f"inventory: cloudflare must be an https URL, got {url!r}")
+    return {"cloudflare": url, "demo": bool(opts.get("demo", False))}
+
+
+def apply_listing_facets(workers: list[dict[str, Any]], inventory: Path) -> int:
+    """Set slug/cloudflare/demo on each record from inventory.toml; returns how many changed."""
+    include = load_inventory(inventory)["include"]
+    changed = 0
+    for w in workers:
+        opts = include.get(w["repo"], {})
+        new = {**listing_facets(opts), "slug": opts.get("slug") or w["repo"].removeprefix("vgi-")}
+        if any(w.get(k) != v for k, v in new.items()):
+            changed += 1
+        w.update(new)
+    return changed
+
+
+def phase_facets(args: argparse.Namespace) -> None:
+    out = Path(args.out)
+    doc = json.loads(out.read_text())
+    n = apply_listing_facets(doc["workers"], Path(args.inventory))
+    out.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    cf_n = sum(1 for w in doc["workers"] if w.get("cloudflare"))
+    log(f"facets: {n} records changed; {cf_n} run on Cloudflare ({out})")
+
+
 def phase_merge(args: argparse.Namespace) -> None:
     work = Path(args.work)
     github = json.loads((work / "github.json").read_text())
@@ -971,6 +1007,7 @@ def phase_merge(args: argparse.Namespace) -> None:
                     json.loads(sf.read_text())
                 )
         workers.append(merge_worker(g, c, fleet, plan.get(g["repo"], {})))
+    apply_listing_facets(workers, Path(getattr(args, "inventory", None) or DEFAULT_INVENTORY))
     doc = {
         "generated_at": dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat(),
         "workers": workers,
@@ -1138,7 +1175,13 @@ def main() -> None:
     p.add_argument("--out", default=str(DEFAULT_OUT))
     p.add_argument("--secret-types", help="directory of <repo>.json `vgi_secret_types()` rows, "
                    "used when a dump has no secret_type_details")
+    p.add_argument("--inventory", default=str(DEFAULT_INVENTORY))
     p.set_defaults(fn=phase_merge)
+
+    p = sub.add_parser("facets", help="re-apply inventory.toml's slug/cloudflare/demo to the data file")
+    p.add_argument("--inventory", default=str(DEFAULT_INVENTORY))
+    p.add_argument("--out", default=str(DEFAULT_OUT))
+    p.set_defaults(fn=phase_facets)
 
     p = sub.add_parser("manifest", help="write a `vgi-lint fleet dump` manifest that attaches each "
                        "worker the way its README tells users to")

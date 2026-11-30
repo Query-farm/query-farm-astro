@@ -178,6 +178,10 @@ export interface Worker extends WorkerRecord {
     credentialsOptional: boolean;
     secretTypes: string[];
     indexed: boolean;
+    /** HTTPS URL of the Query.Farm-hosted Cloudflare Workers deployment; null when there is none. */
+    cloudflare: string | null;
+    /** A serverless demo worker (inventory.toml `demo = true`). */
+    demo: boolean;
   };
   /** Full secret-type declarations; empty when the worker needs none or none were harvested. */
   credentials: Credential[];
@@ -219,7 +223,7 @@ export const LANGUAGE_ICON: Record<string, string> = {
 // Readable worker names: "Trading calendar", not "vgi-trading-calendar" (the repo keeps that).
 // Sentence case; acronyms and product names as their owners write them.
 const NAME_OVERRIDES: Record<string, string> = {
-  asn1: 'ASN.1', bgp: 'BGP', bson: 'BSON', cbor: 'CBOR', cve: 'CVE', disasm: 'Disassembler',
+  'overture-maps': 'Overture Maps', asn1: 'ASN.1', bgp: 'BGP', bson: 'BSON', cbor: 'CBOR', cve: 'CVE', disasm: 'Disassembler',
   evtx: 'Windows event logs (EVTX)', fhir: 'FHIR', fixedformat: 'Fixed-width files', hl7: 'HL7', ical: 'iCalendar',
   ioc: 'Indicators of compromise', iso20022: 'ISO 20022', libpostal: 'libpostal', llm: 'LLM', mft: 'NTFS MFT',
   netflow: 'NetFlow', nlp: 'NLP', odata: 'OData', ortools: 'OR-Tools', pdf: 'PDF', pe: 'PE executables',
@@ -499,6 +503,31 @@ function attachSql(w: WorkerRecord, location: string, comment?: string) {
 // `oci://` runs the signed image, and a uvx command builds a Python worker
 // from its tag. Java workers ship only a jar (no per-platform archive), which
 // `github-auto://` can't launch, so their pages lead with the image instead.
+// ── Listing facets from inventory.toml ──────────────────────────────────────
+// The harvest stamps `cloudflare` / `demo` (and a custom `slug`) on each record; the
+// inventory is read here too so an edit there shows up before the next harvest/facets run.
+type InventoryEntry = { repo: string; slug: string; catalog: string; cloudflare: string | null; demo: boolean };
+const inventoryEntries: InventoryEntry[] = [
+  ...(inventoryToml.split(/^\[exclude\]/m)[0].split(/^\[include\]/m)[1] ?? '').matchAll(/^(vgi-[\w.-]+)\s*=\s*(.*)$/gm),
+].map(([, repo, opts]) => ({
+  repo,
+  slug: opts.match(/\bslug\s*=\s*"([^"]+)"/)?.[1] ?? repo.replace(/^vgi-/, ''),
+  catalog: opts.match(/\bcatalog\s*=\s*"([^"]+)"/)?.[1] ?? repo.replace(/^vgi-/, '').replace(/-/g, '_'),
+  cloudflare: opts.match(/\bcloudflare\s*=\s*"(https:\/\/[^"]+)"/)?.[1] ?? null,
+  demo: /\bdemo\s*=\s*true\b/.test(opts),
+}));
+const inventoryByRepo = new Map(inventoryEntries.map(e => [e.repo, e]));
+
+/** Cloudflare URL + demo flag for a record: inventory.toml first, then the harvested fields. */
+export function hostingFor(w: Pick<WorkerRecord, 'repo' | 'cloudflare' | 'demo'>): { cloudflare: string | null; demo: boolean } {
+  const inv = inventoryByRepo.get(w.repo);
+  return { cloudflare: inv ? inv.cloudflare : (w.cloudflare ?? null), demo: inv ? inv.demo : Boolean(w.demo) };
+}
+
+/** Every inventory worker Query.Farm runs on Cloudflare, listed in the directory or not yet
+ *  (a worker appears here as soon as inventory.toml names its URL; its page once harvested). */
+export const cloudflareInventory = inventoryEntries.filter((e): e is InventoryEntry & { cloudflare: string } => Boolean(e.cloudflare));
+
 function installMethods(w: WorkerRecord): InstallMethod[] {
   const out: InstallMethod[] = [];
   const assets = w.release?.assets ?? [];
@@ -507,16 +536,20 @@ function installMethods(w: WorkerRecord): InstallMethod[] {
 
   // A worker verified against an HTTP(S) endpoint (e.g. a hosted Cloudflare Worker):
   // nothing to install, so it leads.
-  const hosted = w.verification?.location;
+  // Query.Farm's Cloudflare deployment (inventory.toml) wins over a verified HTTP LOCATION.
+  const cloudflare = hostingFor(w).cloudflare;
+  const hosted = cloudflare ?? w.verification?.location;
   if (hosted && /^https?:\/\//.test(hosted))
     out.push({
       id: 'hosted',
-      label: 'Hosted',
-      icon: 'ph:cloud',
+      label: cloudflare ? 'Hosted demo' : 'Hosted',
+      icon: cloudflare ? 'ph:lightning' : 'ph:cloud',
       steps: [
         {
-          title: 'Attach the hosted endpoint',
-          description: 'Nothing to install: the vgi extension talks to the worker over HTTPS.',
+          title: cloudflare ? 'Attach the hosted demo on Cloudflare' : 'Attach the hosted endpoint',
+          description: cloudflare
+            ? 'Nothing to install: Query.Farm runs a public demo of this worker on Cloudflare Workers and the vgi extension talks to it over HTTPS.'
+            : 'Nothing to install: the vgi extension talks to the worker over HTTPS.',
           lang: 'sql',
           code: attachSql(w, hosted),
         },
@@ -630,6 +663,8 @@ function cleanBlurb(slug: string, text: string): string {
 }
 
 function enrich(w: WorkerRecord): Worker {
+  // inventory.toml's slug (page URL) wins, so a rename needs no re-harvest.
+  w = { ...w, slug: inventoryByRepo.get(w.repo)?.slug ?? w.slug };
   const tag = splitTagline(w.tagline ?? '');
   const cats = categoriesFor(w.slug);
   const primary = cats[0];
@@ -696,7 +731,7 @@ function enrich(w: WorkerRecord): Worker {
     attachSql: preferred?.steps.at(-1)?.code ?? attachSql(w, uvxLocation(w)),
     objects,
     totals: { tables, functions, tableFunctions, macros },
-    facets: { surfaces, needsCredentials, credentialsOptional, secretTypes: secretTypes.map(t => t.name), indexed: w.harvest?.status === 'ok' },
+    facets: { surfaces, needsCredentials, credentialsOptional, secretTypes: secretTypes.map(t => t.name), indexed: w.harvest?.status === 'ok', ...hostingFor(w) },
     credentials: credentialsFor(w),
     copyFormats,
   };
@@ -722,9 +757,7 @@ if (unclassified.length) {
 // so adding a repo there without classifying it fails the build instead of shipping an
 // unclassified card after the next harvest.
 /** Every worker inventory.toml includes: built, whether or not it's listed yet. */
-const inventorySlugs = [
-  ...(inventoryToml.split(/^\[exclude\]/m)[0].split(/^\[include\]/m)[1] ?? '').matchAll(/^vgi-([\w.-]+)\s*=/gm),
-].map(m => m[1]);
+const inventorySlugs = inventoryEntries.map(e => e.slug);
 /** "Workers built" figure for marketing copy (/vgi), so it tracks the inventory instead of drifting. */
 export const builtWorkerCount = inventorySlugs.length;
 {
@@ -751,8 +784,8 @@ type ExampleLike = { sql?: string | null; title?: string | null; description?: s
 /** The worker's "what you get" query: the hand-picked one in showcase.json if its result
  *  was captured, else the first example whose captured result is a real table (2+ rows,
  *  2+ columns). Undefined when nothing has a result to show. */
-export function showcaseFor(w: { repo: string; example_queries: ExampleLike[] }): { title: string | null; sql: string; result: SampleResult } | undefined {
-  const pick = SHOWCASE[w.repo.replace(/^vgi-/, '')];
+export function showcaseFor(w: { repo: string; slug?: string; example_queries: ExampleLike[] }): { title: string | null; sql: string; result: SampleResult } | undefined {
+  const pick = SHOWCASE[w.slug ?? w.repo.replace(/^vgi-/, '')];
   if (pick && typeof pick === 'object') {
     const result = sampleResult(w, pick.sql);
     if (result) return { title: pick.title, sql: pick.sql, result };
@@ -763,6 +796,12 @@ export function showcaseFor(w: { repo: string; example_queries: ExampleLike[] })
     if (result && result.rows.length >= 2 && result.columns.length >= 2) return { title: e.title || e.description || null, sql: e.sql, result };
   }
   return undefined;
+}
+
+/** The hand-picked showcase query for a slug (showcase.json), whether or not its result was captured. */
+export function showcaseQuery(slug: string): { title: string; sql: string } | undefined {
+  const pick = SHOWCASE[slug];
+  return pick && typeof pick === 'object' ? pick : undefined;
 }
 
 /** The query shown under the ATTACH: the showcase if there is one, else the first example. */
@@ -801,7 +840,7 @@ export function searchDocuments() {
       title: workerName(w.slug),
       text: [w.repo, w.displayTitle, w.blurb, w.summary].filter(Boolean).join(' — '),
       blurb: w.blurb,
-      keywords: [...w.keywords, ...w.topics, ...w.categories, ...(searchAliases[w.slug as keyof typeof searchAliases] ?? [])].join(' '),
+      keywords: [...w.keywords, ...w.topics, ...w.categories, ...(searchAliases[w.slug as keyof typeof searchAliases] ?? []), ...(w.facets.cloudflare ? ['Cloudflare', 'serverless', 'hosted', 'WASM', 'browser'] : []), ...(w.facets.demo ? ['demo'] : [])].join(' '),
       category: w.categoryIds.join(' '),
       language: w.language,
     });

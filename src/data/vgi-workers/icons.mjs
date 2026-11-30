@@ -39,7 +39,7 @@ export const workerIcons = {
   bluesky: 'ph:at',
   // Maps, places, weather & earth
   geocode: 'ph:map-pin', libpostal: 'ph:envelope-simple', proj: 'ph:globe-simple',
-  arcgis: 'ph:map-trifold', mvt: 'ph:squares-four', 'open-meteo': 'ph:cloud-sun',
+  arcgis: 'ph:map-trifold', mvt: 'ph:squares-four', 'open-meteo': 'ph:cloud-sun', 'overture-maps': 'ph:map-pin-area', earthquakes: 'ph:wave-sine',
   // Azure, SaaS & APIs
   'azure-directory': 'ph:address-book', 'azure-signins': 'ph:sign-in', 'azure-defender': 'ph:shield-warning',
   'azure-risk': 'ph:warning-diamond', 'azure-loganalytics': 'ph:list-magnifying-glass',

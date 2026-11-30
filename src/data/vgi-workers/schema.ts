@@ -189,6 +189,10 @@ export const workerRecordSchema = z.object({
     })
     .nullable()
     .optional(),
+  // Listing facets from inventory.toml (harvest.py merge / facets): the Query.Farm-hosted
+  // Cloudflare Workers deployment, and whether the worker is a serverless demo.
+  cloudflare: z.url().nullable().optional(),
+  demo: z.boolean().optional(),
   // Commercial model. Every harvested public worker is open and self-run; paid
   // and managed listings (the Orchard connectors) share the same record shape.
   offering: z

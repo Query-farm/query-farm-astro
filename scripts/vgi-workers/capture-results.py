@@ -71,7 +71,7 @@ def phase_plan(args: argparse.Namespace) -> None:
             print(f"skip {w['repo']}: examples need credentials", file=sys.stderr)
             continue
         sqls = [e["sql"] for e in (w.get("example_queries") or []) if e.get("sql")][:MAX_EXAMPLES]
-        show = (showcase.get(w["repo"].removeprefix("vgi-")) or {}).get("sql")
+        show = (showcase.get(w.get("slug") or w["repo"].removeprefix("vgi-")) or {}).get("sql")
         if show:
             sqls = [show, *sqls]  # the page's showcase query, always captured
         jobs.append({"repo": w["repo"], "catalog": w["catalog"], "location": v["location"], "sql": sqls})
