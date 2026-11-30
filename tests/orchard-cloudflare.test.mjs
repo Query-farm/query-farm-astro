@@ -12,10 +12,10 @@ const harvest = new URL('../scripts/vgi-workers/harvest.py', import.meta.url).pa
 const inventory = readFileSync(inventoryPath, 'utf8');
 const include = inventory.split(/^\[exclude\]/m)[0].split(/^\[include\]/m)[1];
 
-test('every cloudflare URL in inventory.toml is a workers.dev https endpoint', () => {
+test('every cloudflare URL in inventory.toml is an https *.vgi.query.farm demo address', () => {
   const urls = [...include.matchAll(/\bcloudflare\s*=\s*"([^"]+)"/g)].map(m => m[1]);
   assert.ok(urls.length >= 2, 'expected the Cloudflare-hosted workers to be marked');
-  for (const u of urls) assert.match(u, /^https:\/\/[\w.-]+\.workers\.dev$/);
+  for (const u of urls) assert.match(u, /^https:\/\/[\w-]+\.vgi\.query\.farm$/);
 });
 
 test('harvest.py facets stamps cloudflare/demo/slug from the inventory, without re-harvesting', () => {
@@ -30,9 +30,9 @@ test('harvest.py facets stamps cloudflare/demo/slug from the inventory, without 
   ] }));
   execFileSync('python3', [harvest, 'facets', '--inventory', inv, '--out', out], { stdio: 'pipe' });
   const [eq, ov, color] = JSON.parse(readFileSync(out, 'utf8')).workers;
-  assert.equal(eq.cloudflare, 'https://vgi-earthquakes.rusty-bb6.workers.dev');
+  assert.equal(eq.cloudflare, 'https://earthquakes.vgi.query.farm');
   assert.equal(eq.demo, true);
-  assert.equal(eq.run.location_example, 'https://vgi-earthquakes.rusty-bb6.workers.dev', 'hosted LOCATION follows the inventory');
+  assert.equal(eq.run.location_example, 'https://earthquakes.vgi.query.farm', 'hosted LOCATION follows the inventory');
   assert.equal(ov.slug, 'overture-maps');
   assert.equal(color.cloudflare, null);
   assert.equal(color.demo, false);

@@ -241,7 +241,7 @@ Click **Try it in your browser** to run this example in [Haybarn WASM](/products
 LOAD httpfs;
 ATTACH 'yfinance' AS yf (
     TYPE vgi,
-    LOCATION 'https://vgi-yfinance.rusty-bb6.workers.dev'
+    LOCATION 'https://yfinance.vgi.query.farm'
 );
 
 CREATE OR REPLACE TEMP TABLE watchlist AS

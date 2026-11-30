@@ -29,7 +29,7 @@ const BLOG_WASM_EXAMPLES: Record<string, BlogWasmExamples> = {
     extensionName: 'VGI',
     installSource: 'community',
     setupSql:
-      "ATTACH 'open_meteo' AS m (TYPE vgi, LOCATION 'https://vgi-open-meteo.rusty-bb6.workers.dev');",
+      "ATTACH 'open_meteo' AS m (TYPE vgi, LOCATION 'https://open-meteo.vgi.query.farm');",
     controls: 'below',
   },
 };

@@ -30,7 +30,7 @@ export const CUPOLA_DEMOS = [
     id: 'earthquakes',
     label: 'Earthquakes',
     source: 'USGS',
-    service: 'https://vgi-earthquakes.rusty-bb6.workers.dev',
+    service: 'https://earthquakes.vgi.query.farm',
     shape: '2 tables · 30 documented columns',
     blurb:
       'Every earthquake on Earth in the last 30 days, plus the full historical catalog going back over a century — the same live feed seismologists watch, as two ordinary tables.',
@@ -39,7 +39,7 @@ export const CUPOLA_DEMOS = [
     id: 'weather',
     label: 'Weather',
     source: 'Open-Meteo',
-    service: 'https://vgi-open-meteo.rusty-bb6.workers.dev',
+    service: 'https://open-meteo.vgi.query.farm',
     shape: 'Forecast, air quality, geocoding',
     blurb:
       'Forecasts, air quality, marine and climate data, plus geocoding and elevation — a whole weather API exposed as SQL table functions you can join against.',
@@ -48,7 +48,7 @@ export const CUPOLA_DEMOS = [
     id: 'trains',
     label: 'Dutch railways',
     source: 'NS (Nederlandse Spoorwegen)',
-    service: 'https://vgi-trains-ts.rusty-bb6.workers.dev',
+    service: 'https://trains.vgi.query.farm',
     shape: '3 tables · 2 functions',
     blurb:
       'Live departure boards from every Dutch station — the same real-time data shown on the platform displays at Amsterdam Centraal, as a table you can query.',
