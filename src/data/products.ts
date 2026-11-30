@@ -33,7 +33,7 @@ export const platformComponents: ProductTile[] = [
     description: 'The marketplace for VGI workers and connectors — find a connector, subscribe, and attach it from DuckDB or Haybarn with one line of SQL.',
     href: '/products/orchard/',
     cta: 'Visit the Orchard',
-    status: 'preview',
+    status: 'available',
   },
   {
     img: '/vgi/vgi-logo.png',
