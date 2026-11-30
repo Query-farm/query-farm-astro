@@ -25,6 +25,28 @@ type RawResult = { columns: string[]; types: string[]; rows: unknown[][]; more: 
 const rawResults = (resultFiles['./results.generated.json'] ?? { workers: {} }) as {
   workers: Record<string, { captured_at: string; results: Record<string, RawResult> }>;
 };
+
+/**
+ * Connectors that declare a secret but whose main data works without one; a key
+ * only raises rate limits or unlocks private or extra data. The harvested
+ * catalog can't say this (every secret parameter is marked not required and
+ * `required_by` is often empty even when a key is mandatory), so it is curated
+ * here from each connector's own secret description. Keys are slugs.
+ */
+export const OPTIONAL_CREDENTIALS: Record<string, string> = {
+  github: 'Works anonymously (60 requests an hour); a token raises the limit and reaches private repositories.',
+  kalshi: 'Market data is public; credentials are only for your own account (positions, balance).',
+  bls: 'Works without a key; a free registration key raises limits and adds catalog features.',
+  news: 'The default GDELT provider needs no key; a NewsAPI key adds that provider.',
+  arcgis: 'Public ArcGIS services need no credentials; add them only for token-secured services.',
+  ckan: 'Public portals need no credentials; a token is only for private datasets.',
+  opendatasoft: 'Public portals need no credentials; a key is only for private datasets.',
+  socrata: 'Works without a token; an app token raises the portal\'s rate limits.',
+  llm: 'Local embeddings and Ollama need no key; add provider keys for hosted models.',
+  un: 'Most tables need no key; only the UN Population Division API needs a token.',
+  'us-elections': 'Election results need no key; the FEC campaign-finance tables need a free api.data.gov key.',
+};
+
 export type SampleResult = RawResult & { capturedAt: string };
 
 // COPY ... FROM / COPY ... TO formats each worker registers (scripts/vgi-workers/copy-formats.py,
@@ -152,6 +174,8 @@ export interface Worker extends WorkerRecord {
   facets: {
     surfaces: string[];
     needsCredentials: boolean;
+    /** Declares credentials, but its main data works without them (OPTIONAL_CREDENTIALS). */
+    credentialsOptional: boolean;
     secretTypes: string[];
     indexed: boolean;
   };
@@ -643,8 +667,11 @@ function enrich(w: WorkerRecord): Worker {
   const copyFormats = copyFormatsFor(w.repo, w.catalog);
   if (copyFormats.length) surfaces.push('copy formats');
   // Declared, not guessed: a secret type or a required/secret ATTACH option.
+  // Some connectors declare a secret but work without it (OPTIONAL_CREDENTIALS).
   const secretTypes = w.secret_types ?? [];
-  const needsCredentials = secretTypes.length > 0 || w.attach_options.some(o => o.required || (o as { secret?: boolean }).secret);
+  const declaresCredentials = secretTypes.length > 0 || w.attach_options.some(o => o.required || (o as { secret?: boolean }).secret);
+  const credentialsOptional = declaresCredentials && w.slug in OPTIONAL_CREDENTIALS;
+  const needsCredentials = declaresCredentials && !credentialsOptional;
   const platforms = Array.from(
     new Set((w.release?.assets ?? []).map(a => a.platform).filter(p => p in PLATFORM_LABEL)),
   ) as Platform[];
@@ -669,7 +696,7 @@ function enrich(w: WorkerRecord): Worker {
     attachSql: preferred?.steps.at(-1)?.code ?? attachSql(w, uvxLocation(w)),
     objects,
     totals: { tables, functions, tableFunctions, macros },
-    facets: { surfaces, needsCredentials, secretTypes: secretTypes.map(t => t.name), indexed: w.harvest?.status === 'ok' },
+    facets: { surfaces, needsCredentials, credentialsOptional, secretTypes: secretTypes.map(t => t.name), indexed: w.harvest?.status === 'ok' },
     credentials: credentialsFor(w),
     copyFormats,
   };
