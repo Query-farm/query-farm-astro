@@ -101,18 +101,10 @@ export const onRequest = defineRouteMiddleware((context) => {
         tag.content = tag.content.replace(/VGI Documentation$/, siteTitle);
       } else if (tag.tag === 'meta' && tag.attrs?.property === 'og:site_name') {
         tag.attrs.content = siteTitle;
-      } else if (
-        tag.tag === 'meta' &&
-        tag.attrs?.property === 'og:title' &&
-        typeof tag.attrs.content === 'string'
-      ) {
-        // Starlight's default og:title is the bare frontmatter title with no
-        // site-name suffix at all — unlike <title>, there's no existing
-        // "VGI Documentation" to find-and-replace — so append the same
-        // per-section suffix directly to keep the social-preview title from
-        // being identical across every language's copy of a shared page.
-        tag.attrs.content = `${tag.attrs.content} | ${siteTitle}`;
       }
+      // og:title stays Starlight's bare page title: og:site_name (set above to
+      // the section, e.g. "VGI Go") already tells each language's copy apart,
+      // and repeating it in the title just stutters on the card.
     }
   }
 
@@ -123,11 +115,15 @@ export const onRequest = defineRouteMiddleware((context) => {
   // the landing page and bare Concepts pages get the Concepts card.
   const ogImageSlug = section && section.slug !== CONCEPTS.slug ? section.slug : CONCEPTS.slug;
   const ogImageUrl = `${SITE_ORIGIN}/og/vgi-docs/${ogImageSlug}.png`;
+  const ogImageName = section && section.slug !== CONCEPTS.slug ? section.name : CONCEPTS.name;
+  const ogImageAlt = `VGI Documentation card for ${ogImageName}, with the Vector Gateway Interface badge: a red barn with a satellite dish wired to a cloud.`;
   route.head.push(
     { tag: 'meta', attrs: { property: 'og:image', content: ogImageUrl } },
     { tag: 'meta', attrs: { property: 'og:image:width', content: '1200' } },
     { tag: 'meta', attrs: { property: 'og:image:height', content: '630' } },
-    { tag: 'meta', attrs: { name: 'twitter:image', content: ogImageUrl } }
+    { tag: 'meta', attrs: { property: 'og:image:alt', content: ogImageAlt } },
+    { tag: 'meta', attrs: { name: 'twitter:image', content: ogImageUrl } },
+    { tag: 'meta', attrs: { name: 'twitter:image:alt', content: ogImageAlt } }
   );
 
   // Re-derive pagination from what the reader can actually see.

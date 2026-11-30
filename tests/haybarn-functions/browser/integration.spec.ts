@@ -73,7 +73,8 @@ test('function pages use Query Farm sharing metadata and namespaced exports', as
   await page.goto(`${guide}strftime/?shared=1`);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://query.farm${guide}strftime/`);
   await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute('content', 'Query.Farm');
-  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', await page.title());
+  // og:title drops the " | Query.Farm" suffix: og:site_name already names the site.
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', (await page.title()).replace(/ \| Query\.Farm$/, ''));
   await expect(page.locator('meta[property="twitter:card"]')).toHaveAttribute('content', 'summary_large_image');
   const image = new URL((await page.locator('meta[property="og:image"]').getAttribute('content'))!);
   expect(image.pathname).toBe(`${guide}social.png`);
