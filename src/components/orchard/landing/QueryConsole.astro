@@ -1,0 +1,180 @@
+---
+// "Try a connector": one tabbed console. The vgi extension setup is shown once for the
+// section; each tab shows only its ATTACH and query.
+// - Demo connectors Query.Farm runs on Cloudflare (inventory.toml `cloudflare` + `demo`)
+//   come first: Run executes the query live in Haybarn WASM in the page, Open in SQL shell
+//   opens the interactive shell with the worker attached (wasm-demos.ts is the single
+//   source for their ATTACH and query; src/scripts/orchard-wasm-run.ts runs them).
+// - A few self-run connectors follow for breadth, with their captured sample result.
+// Panels share one grid cell, so switching tabs never changes the console's height.
+import { Icon } from 'astro-icon/components';
+import StaticSql from './StaticSql.astro';
+import ExampleResult from '../ExampleResult.astro';
+import CloudflareBadge from '../CloudflareBadge.astro';
+import Button from '../../ui/Button.astro';
+import WasmShellLauncher from '../WasmShellLauncher.tsx';
+import { VGI_SETUP, getWorker, showcaseFor, type SampleResult, type Worker } from '../../../data/vgi-workers';
+import { formatExampleSql } from '../../../data/vgi-workers/format-sql';
+import { wasmDemoFor } from '../../../data/vgi-workers/wasm-demos';
+import { workerHref } from './landing-data';
+
+const DEMOS = ['yfinance', 'open-meteo', 'earthquakes', 'overture-maps'];
+const BREADTH = ['nba', 'sigma', 'f1'];
+
+const semi = (s: string) => (/;\s*$/.test(s) ? s.trim() : `${s.trim()};`);
+const capturedOn = (iso?: string) => iso && new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+type Tab = {
+  w: Worker;
+  title: string | null;
+  code: string;
+  result?: SampleResult;
+  wasm?: { location: string; statements: string[]; script: string };
+};
+const demoTabs: Tab[] = DEMOS.flatMap(slug => {
+  const d = wasmDemoFor(slug);
+  if (!d?.worker) return [];
+  // Shown: setup (if any) + ATTACH + the formatted query; Run executes d.statements.
+  const shown = d.statements.slice(0, -1).map(semi).join('\n');
+  return [{
+    w: d.worker,
+    title: d.title,
+    code: `${shown}\n\n${semi(formatExampleSql(d.sql))}`,
+    result: d.result,
+    wasm: { location: d.location, statements: d.statements, script: d.script },
+  }];
+});
+const breadthTabs: Tab[] = BREADTH.flatMap(slug => {
+  const w = getWorker(slug);
+  const show = w && showcaseFor(w);
+  if (!w || !show) return [];
+  return [{ w, title: show.title, code: `${w.attachSql}\n\n${semi(formatExampleSql(show.sql))}`, result: show.result }];
+});
+const tabs = [...demoTabs, ...breadthTabs];
+const WRAP = 'mx-auto w-full max-w-[1200px] px-6 sm:px-7';
+---
+
+{tabs.length > 0 && (
+  <section class="py-14" aria-labelledby="lp-console-h">
+    <div class={WRAP}>
+      <span class="qf-eyebrow text-sun-700">See it work</span>
+      <h2 id="lp-console-h" class="mt-3 text-3xl text-soil-900 md:text-4xl">Try a connector</h2>
+      <p class="mt-3 max-w-[66ch] text-[17.5px] leading-relaxed text-soil-700">
+        We run a few demo connectors on Cloudflare Workers, so there's nothing to install: press Run to query them live in
+        Haybarn WASM, right in this page, or open the SQL shell and keep going. Every other connector is one <code>ATTACH</code> away in your own DuckDB.
+      </p>
+
+      <div class="mt-6">
+        <p class="mb-2 text-[13.5px] font-medium text-soil-700">Once per machine: install the <code>vgi</code> extension from Query.Farm's repository</p>
+        <StaticSql code={VGI_SETUP.duckdb} title="setup.sql" worker="vgi" snippet="landing_console_setup" />
+        <p class="mt-2 text-[13px] text-soil-500">
+          On Haybarn it's in the community channel: <code>INSTALL vgi FROM community; LOAD vgi;</code> The in-page demos load it for you.
+        </p>
+      </div>
+
+      <div class="lp-console mt-6 rounded-2xl border border-soil-300 bg-[#fffdf7] p-2 sm:p-3">
+        <div role="tablist" aria-label="Example connectors" class="lp-console__tabs flex gap-1 overflow-x-auto pb-2">
+          {tabs.map((t, i) => (
+            <button
+              type="button"
+              role="tab"
+              id={`lp-tab-${t.w.slug}`}
+              aria-controls={`lp-panel-${t.w.slug}`}
+              aria-selected={i === 0 ? 'true' : 'false'}
+              tabindex={i === 0 ? 0 : -1}
+              data-orchard-event="orchard_tab_select"
+              data-orchard-worker={t.w.slug}
+              data-orchard-tab="landing_console"
+              class="lp-tab inline-flex flex-none items-center gap-2 whitespace-nowrap rounded-lg border border-transparent px-3 py-2 text-[14px] font-medium text-soil-700 transition hover:bg-soil-100 hover:text-soil-900"
+            >
+              <Icon name={t.w.icon} class="h-4 w-4" aria-hidden="true" />{t.w.name}
+              {t.wasm && <span class="inline-flex items-center gap-0.5 rounded-full bg-[#fff3e8] px-1.5 py-px text-[10.5px] font-semibold text-[#a8430b]"><Icon name="ph:lightning-fill" class="h-2.5 w-2.5" aria-hidden="true" />Live</span>}
+            </button>
+          ))}
+        </div>
+        <div class="lp-panels">
+          {tabs.map((t, i) => (
+            <div
+              role="tabpanel"
+              id={`lp-panel-${t.w.slug}`}
+              aria-labelledby={`lp-tab-${t.w.slug}`}
+              tabindex="0"
+              hidden={i !== 0}
+              class="lp-panel"
+              data-wasm-run={t.wasm ? '' : undefined}
+              data-statements={t.wasm ? JSON.stringify(t.wasm.statements) : undefined}
+              data-worker={t.w.slug}
+              data-placement="landing_console"
+            >
+              <div class="mb-2 flex flex-wrap items-center gap-2 px-1">
+                {t.wasm && <CloudflareBadge cloudflare demo={t.w.facets.demo} />}
+                {t.title && <p class="text-[14px] font-medium text-soil-800">{t.title}</p>}
+              </div>
+              <div class="lp-joined">
+                <StaticSql code={t.code} title={`${t.w.catalog}.sql`} worker={t.w.slug} snippet="landing_console" />
+                {t.result
+                  ? <div class="wr-captured"><ExampleResult result={t.result} /><p class="mt-1.5 px-1 text-[12.5px] text-soil-500">Sample result (captured {capturedOn(t.result.capturedAt)}){t.wasm && ' · press Run for live rows'}</p></div>
+                  : t.wasm && <div class="wr-captured rounded-b-xl border border-t-0 border-soil-300 bg-soil-100/70 px-4 py-3 text-[13.5px] text-soil-600">Press Run to fetch live rows from Cloudflare.</div>}
+                {t.wasm && <div class="wr-live" hidden aria-live="polite"></div>}
+              </div>
+              <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
+                {t.wasm && (
+                  <button
+                    type="button"
+                    class="wr-btn inline-flex items-center gap-2 rounded-full bg-field-700 px-4 py-2 text-[14px] font-semibold text-white transition hover:bg-field-800 disabled:cursor-wait disabled:opacity-70"
+                    data-orchard-event="orchard_cta_click"
+                    data-orchard-cta="try_wasm"
+                    data-orchard-worker={t.w.slug}
+                    data-orchard-placement="landing_console"
+                  >
+                    <Icon name="ph:play-fill" class="h-4 w-4" aria-hidden="true" /><span class="wr-label">Run it live in Haybarn WASM</span>
+                  </button>
+                )}
+                {t.wasm && <WasmShellLauncher client:idle sql={t.wasm.script} worker={t.w.slug} placement="landing_console" />}
+                <span data-orchard-event="orchard_connector_click" data-orchard-worker={t.w.slug} data-orchard-list-name="landing_console" data-orchard-position={i + 1}>
+                  <Button href={workerHref(t.w.slug)} variant="secondary" size="sm">Explore everything in {t.w.name}</Button>
+                </span>
+              </div>
+              {t.wasm && (
+                <p class="wr-status mt-2 px-1 text-[13px] text-soil-600" aria-live="polite">
+                  Runs in your browser and attaches the public demo Query.Farm hosts on Cloudflare (<code>{t.wasm.location.replace('https://', '')}</code>). The first run downloads the engine; the SQL shell keeps it attached for your own queries.
+                </p>
+              )}
+              {t.wasm && <div class="wr-shell mt-4 px-1" hidden></div>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  </section>
+)}
+
+<style>
+  .lp-tab[aria-selected='true'] {
+    background: #fff;
+    border-color: var(--color-soil-300);
+    color: var(--color-soil-900);
+    box-shadow: 0 6px 16px -12px rgba(33, 26, 18, 0.5);
+  }
+  .lp-tab:focus-visible { outline: 2px solid var(--color-link); outline-offset: 2px; }
+  .lp-panel:focus-visible { outline: 2px solid var(--color-link); outline-offset: 4px; border-radius: 0.75rem; }
+  /* Stable height: every panel sits in the same grid cell; inactive ones keep their space
+     but are invisible (and out of the accessibility tree). */
+  .lp-panels { display: grid; }
+  .lp-panel { grid-area: 1 / 1; min-width: 0; }
+  .lp-panel[hidden] { display: block; visibility: hidden; pointer-events: none; }
+  /* The light result hangs directly off the dark query (as QueryResult does). */
+  .lp-joined > :global(.lp-sql) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  .lp-joined :global(.ow-result > div:first-child),
+  .lp-joined :global(.wr-live > div:first-child) {
+    margin-top: 0;
+    border-top-width: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+</style>
+
+<script>
+  import { wireWasmRuns } from '../../../scripts/orchard-wasm-run';
+  wireWasmRuns();
+</script>
