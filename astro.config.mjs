@@ -2,6 +2,7 @@
 import { defineConfig } from 'astro/config';
 import { searchDevPlugin } from './scripts/search-dev.mjs';
 import { articleSitemapMetadata } from './scripts/article-sitemap.mjs';
+import { withOrchardLastmod } from './scripts/orchard-sitemap.mjs';
 import { satteri } from '@astrojs/markdown-satteri';
 import { tableBars } from './scripts/table-bars.mjs';
 import { defaultSnapshotId } from './src/haybarn-functions/data/haybarn-release.mjs';
@@ -491,7 +492,7 @@ export default defineConfig({
     // these are reachable through on-page navigation anyway, so nothing
     // depends on them being listed here.
     sitemap({
-      serialize: articleSitemap.serialize,
+      serialize: withOrchardLastmod(articleSitemap.serialize),
       filter: page => {
         const { pathname } = new URL(page);
         // The report's original preview URL redirects to its published blog post.
