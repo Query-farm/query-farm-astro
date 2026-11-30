@@ -1,6 +1,7 @@
 // Orchard Open Graph cards: the section card (public/og/orchard.jpg, written by
-// scripts/generate-orchard-og-image.mjs) and one card per connector, rendered at
-// build time by src/pages/og/connectors/[slug].png.ts. Both share the look of the
+// scripts/generate-orchard-og-image.mjs), one card per connector and one per
+// category, rendered at build time by src/pages/og/connectors/[slug].jpg.ts and
+// src/pages/og/categories/[category].jpg.ts. All share the look of the
 // hand-made cards in public/og/*.jpg: paper ground, the Query.Farm wordmark
 // top-left, an eyebrow chip, a Petrona headline and the five-band strip along
 // the bottom edge. Everything here is local files — no network at build time.
@@ -168,3 +169,43 @@ export async function connectorCard(c) {
   );
 }
 
+/** A connector named on a category card: white pill, the connector's glyph in the category ink. */
+function connectorPill({ name, icon }, ink) {
+  return el(
+    { alignItems: 'center', gap: '8px', padding: '7px 15px 7px 11px', borderRadius: '9999px', backgroundColor: '#fffdf8', border: `1.5px solid ${COLORS.soil200}`, fontFamily: 'Noto Sans', fontWeight: 600, fontSize: '19px', color: COLORS.soil900 },
+    [img(phIcon(icon, ink), 21, 21), clip(name, 28)],
+  );
+}
+
+/**
+ * One category page's card (src/pages/og/categories/[category].jpg.ts). No counts:
+ * a few connector names show what is inside instead.
+ * @param {{ name: string, icon: string, tint: string, connectors: { name: string, icon: string }[] }} c
+ */
+export async function categoryCard(c) {
+  const tint = TINTS[c.tint] ?? TINTS.slate;
+  const treeW = 400;
+  const headline = `${c.name} connectors for DuckDB`;
+  const size = headline.length > 34 ? 50 : 58;
+  return frame(
+    [
+      img(await tree(treeW), treeW, Math.round(treeW * TREE_ASPECT), { position: 'absolute', right: '22px', bottom: '40px', opacity: 0.95 }),
+      el({ position: 'absolute', left: '58px', top: '48px' }, [wordmark({ size: 'md' })]),
+      el({ position: 'absolute', right: '58px', top: '52px' }, [eyebrow({ icon: 'ph:tree', label: 'Orchard' })]),
+      el({ position: 'absolute', left: '58px', top: '140px', width: '700px', flexDirection: 'column' }, [
+        el(
+          { width: '96px', height: '96px', borderRadius: '22px', backgroundColor: tint.tile, alignItems: 'center', justifyContent: 'center' },
+          [img(phIcon(c.icon, tint.ink), 58, 58)],
+        ),
+        el(
+          { marginTop: '26px', width: '680px', fontFamily: 'Petrona', fontWeight: 700, fontSize: `${size}px`, lineHeight: 1.1, color: COLORS.soil900, letterSpacing: '-0.01em' },
+          clip(headline, 70),
+        ),
+        c.connectors.length
+          ? el({ marginTop: '30px', width: '700px', flexWrap: 'wrap', gap: '10px' }, c.connectors.map(x => connectorPill(x, tint.ink)))
+          : el({}, []),
+      ]),
+    ],
+    GLOW,
+  );
+}

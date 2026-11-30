@@ -16,3 +16,8 @@ export const OG_IMAGE_ALTS: Record<string, string> = {
 export function ogImageAltFor(image: string, explicit: string | undefined, pageTitle: string): string {
   return explicit ?? OG_IMAGE_ALTS[image] ?? `Query.Farm card for ${pageTitle}`;
 }
+
+/** Alt for an Orchard category card (src/pages/og/categories/[category].jpg.ts): the category and the connectors it names. */
+export function categoryOgImageAlt(categoryName: string, connectorNames: string[]): string {
+  return `${categoryName} connectors card for Orchard${connectorNames.length ? `: ${connectorNames.join(', ')}` : ''}`;
+}

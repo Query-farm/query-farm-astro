@@ -71,6 +71,13 @@ export const GROUPS = [
   { id: 'files', name: 'Files, Formats & SQL Toolkit', icon: 'ph:file-code', categories: ['formats', 'documents', 'quality', 'devtools'], pitch: 'Parse documents and binary formats; validate, convert and clean values.', examples: ['tika', 'pdf', 'conform', 'units', 'color'] },
 ] as const;
 
+/**
+ * The best-known connectors, most recognisable first: the group tiles' examples, then
+ * both marquee rows. Category share cards (src/lib/orchard/og.ts) take their named
+ * connectors from this order.
+ */
+export const RECOGNISABLE_CONNECTORS: string[] = [...new Set([...GROUPS.flatMap(g => g.examples), ...MARQUEE_A, ...MARQUEE_B])];
+
 {
   const mapped = GROUPS.flatMap(g => g.categories as readonly string[]);
   const missing = categories.filter(cat => !mapped.includes(cat.id)).map(cat => cat.id);
@@ -87,6 +94,7 @@ export const groupTiles = GROUPS.map(g => {
     .filter(cat => cat.count > 0);
   // The tile's own link: the group's largest category (the directory filters one category at a time).
   const lead = [...cats].sort((a, b) => b.count - a.count)[0];
+
   return { ...g, count: members.size, cats, href: lead ? categoryHref(lead.id) : DIR, examples: pick([...g.examples]) };
 });
 
