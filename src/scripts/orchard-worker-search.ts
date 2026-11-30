@@ -224,6 +224,8 @@ export function initWorkerDirectory() {
     t = window.setTimeout(apply, 120);
   });
   input.addEventListener('focus', () => void loadIndex(), { once: true });
+  // The Search button (results update as you type; this runs it now and keeps focus in the box).
+  root.querySelector<HTMLFormElement>('.ow-searchform')?.addEventListener('submit', e => { e.preventDefault(); clearTimeout(t); void apply(); input.focus(); });
   chips.forEach(chip =>
     chip.addEventListener('click', () => {
       const set = selected[chip.dataset.facet!];
