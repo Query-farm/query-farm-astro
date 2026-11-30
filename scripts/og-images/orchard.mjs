@@ -128,7 +128,7 @@ export async function connectorCard(c) {
   const badges = [
     c.cloudflare && badge({ icon: 'ph:lightning-fill', label: 'Runs on Cloudflare', color: '#a8430b', bg: '#fff3e8', border: '#f6c7a0' }),
     c.demo && badge({ icon: 'ph:flask', label: 'Demo', color: COLORS.soil700, bg: SOIL_100, border: COLORS.soil300 }),
-    c.hosted && badge({ icon: 'ph:cloud-check', label: 'Hosted', color: '#3b5626', bg: '#dee8d1', border: '#b9cca3' }),
+    c.hosted && badge({ icon: 'ph:cloud-check', label: 'Hosting available', color: '#3b5626', bg: '#dee8d1', border: '#b9cca3' }),
   ].filter(Boolean);
   return frame(
     [
