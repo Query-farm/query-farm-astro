@@ -8,7 +8,8 @@ export function supportsBrowserSession(availability, runtimeVersion = wasmVersio
 }
 
 // Reproduced by real browser LOAD checks: rc11 and rc12 on 2026-11-06 (both
-// packages contain the same base WASM binary), 2.0.1-rc3 on 2026-11-29.
+// packages contain the same base WASM binary), 2.0.1-rc3 on 2026-11-29
+// (anofox_similarity rechecked after its 2026-11-30 rebuild).
 // Scope these to the tested engines and artifact ETag so refreshed builds
 // are checked again. anofox_similarity fails during telemetry initialization;
 // sitemap fails dynamic linking; stats_duck imports a function with an
@@ -20,7 +21,7 @@ const failedBuilds = [
     stats_duck: 'W/"4b40e8283b9b37da911903451f1c7c53"',
   } },
   { runtimes: ['2.0.1-rc3'], version: '2.0.1', etags: {
-    anofox_similarity: 'W/"9ea04fb11cf451d45048b534bc9262b3"',
+    anofox_similarity: 'W/"04274467bed98815e3e659198b62e09a"',
     sitemap: 'W/"21a1bb876089ec2b136fca85d1571800"',
     stats_duck: 'W/"2ab983ef5d07108d1382d88453910875"',
   } },
