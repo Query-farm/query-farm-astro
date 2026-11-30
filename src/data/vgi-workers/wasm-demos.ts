@@ -45,6 +45,16 @@ export interface WasmDemo {
   result?: SampleResult;
 }
 
+/** The ATTACH for a Cloudflare-hosted demo worker (inventory.toml URL), or undefined. */
+export function hostedAttach(slug: string): string | undefined {
+  const inv = cloudflareInventory.find(e => e.slug === slug);
+  if (!inv) return undefined;
+  const catalog = getWorker(slug)?.catalog ?? inv.catalog;
+  return `ATTACH '${catalog}' AS ${catalog} (TYPE vgi, LOCATION '${inv.cloudflare}')`;
+}
+/** Setup statements a demo's queries need before the ATTACH (e.g. Overture's S3 region). */
+export const setupFor = (slug: string): string[] => SETUP[slug] ?? [];
+
 const semi = (s: string) => (/;\s*$/.test(s) ? s.trim() : `${s.trim()};`);
 const bare = (s: string) => s.trim().replace(/;\s*$/, '');
 
@@ -56,7 +66,7 @@ export function wasmDemoFor(slug: string): WasmDemo | undefined {
   const sql = show?.sql ?? (worker && starterQuery(worker));
   if (!sql) return undefined;
   const catalog = worker?.catalog ?? inv.catalog;
-  const attach = `ATTACH '${catalog}' AS ${catalog} (TYPE vgi, LOCATION '${inv.cloudflare}')`;
+  const attach = hostedAttach(slug)!;
   const setup = SETUP[slug] ?? [];
   return {
     slug,
