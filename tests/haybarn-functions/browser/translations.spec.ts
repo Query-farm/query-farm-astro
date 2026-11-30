@@ -27,14 +27,14 @@ test('other-engine examples extend beyond strftime and are discoverable by the s
   await page.goto(`/products/haybarn/functions/catalog/?q=json_object_agg`);
   await expect(page.locator('[data-function-row]:visible[data-name="json_group_object"]')).toBeVisible();
 
-  await page.goto('/products/haybarn/functions/releases/duckdb-1.5.5/date_diff/');
+  await page.goto('/products/haybarn/functions/date_diff/');
   await expect(page.locator('#other-engines h3')).toHaveCount(6);
   await expect(page.locator('#other-engines')).toContainText('Snowflake');
   // BigQuery also calls this DATE_DIFF, but changes its arguments in DuckDB.
   const dateDiff = page.locator('#other-engines .translation').filter({ hasText: 'BigQuery' });
   await expect(dateDiff.getByText('Same function', { exact: true })).toHaveCount(0);
   await expect(dateDiff.locator('pre')).toHaveCount(2);
-  await expect(page.locator('#other-engines .translation-label').first()).toHaveText('In DuckDB');
+  await expect(page.locator('#other-engines .translation-label').first()).toHaveText('In Haybarn');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#other-engines').scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

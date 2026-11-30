@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { wasmVersion, defaultSnapshotId } from '../../../src/haybarn-functions/data/haybarn-release.mjs';
+import { wasmVersion } from '../../../src/haybarn-functions/data/haybarn-release.mjs';
 
 const guide = '/products/haybarn/functions/';
 
@@ -83,6 +83,6 @@ test('function pages use Query Farm sharing metadata and namespaced exports', as
   expect(info.wasmVersion).toBe(wasmVersion);
   expect(info.wasm.every((asset: { path: string }) => asset.path.startsWith(`https://unpkg.com/@haybarn/haybarn-wasm@${wasmVersion}/`))).toBe(true);
   expect(await (await request.get('/llms.txt')).text()).toContain(`${guide}llms.txt`);
-  await page.goto(`${guide}releases/${defaultSnapshotId}/strftime/`);
+  await page.goto(`${guide}strftime/`);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', `https://query.farm${guide}strftime/`);
 });

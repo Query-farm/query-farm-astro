@@ -87,7 +87,9 @@ function search(url: URL) {
     if (record.description.toLocaleLowerCase('en-US').includes(normalized)) score += 25;
     if (record.content.includes(normalized)) score += 15;
     return [{ record, score }];
-  }).sort((a, b) => b.score - a.score || a.record.name.localeCompare(b.record.name) || a.record.snapshotId.localeCompare(b.record.snapshotId));
+  }).sort((a, b) => b.score - a.score || a.record.name.localeCompare(b.record.name) || a.record.snapshotId.localeCompare(b.record.snapshotId))
+    // Every release's record for a function points at the same page; list it once.
+    .filter(function (this: Set<string>, hit) { return !this.has(hit.record.url) && !!this.add(hit.record.url); }, new Set<string>());
 
   const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
   return json({

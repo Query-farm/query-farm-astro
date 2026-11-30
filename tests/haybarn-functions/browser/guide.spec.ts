@@ -93,7 +93,7 @@ test('all overloads are visible, directly linked, and retained across releases',
   await expect(page.getByRole('heading', { name: 'Across the releases.' })).toHaveCount(0);
   await expect(page.locator('.release-badges').getByRole('link', { name: 'DuckDB 1.4' })).toHaveAttribute('title', 'Observed in DuckDB 1.4.4');
   await page.locator('.release-badges').getByRole('link', { name: 'DuckDB 1.4' }).click();
-  await expect(page).toHaveURL(/duckdb-1.4.4\/regexp_extract/);
+  await expect(page).toHaveURL(/\/functions\/releases\/duckdb-1.4.4\/$/);
   await page.screenshot({ path: 'test-results/function-desktop.png', fullPage: true });
 });
 

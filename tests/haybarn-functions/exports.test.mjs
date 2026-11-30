@@ -74,11 +74,14 @@ test('every exported function validates and preserves every captured overload ex
       const markdown = readText(fn.links.markdown);
       assert.deepEqual(doc.editorial.argumentNotes, [], 'Argument guidance must come from captured descriptions');
       const descriptions = [...new Set(doc.overloads.map(overload => overload.catalog.description).filter(Boolean))];
-      assert.equal((html.match(/data-catalog-description/g) ?? []).length, descriptions.length, 'Display every distinct engine description once');
+      if (snapshot.id === manifest.defaultSnapshot) // the HTML page renders the current release
+        assert.equal((html.match(/data-catalog-description/g) ?? []).length, descriptions.length, 'Display every distinct engine description once');
       for (const overload of doc.overloads) {
         assert.deepEqual(overload.catalog, raw.get(signatureKey(overload.catalog)));
         assert.equal(overload.id, overloadId(overload.catalog));
-        assert.ok(html.includes(`id="${overload.id}"`), `Missing HTML anchor: ${overload.url}`);
+        // One HTML page per function: an older release's overload that isn't on it links to that release's Markdown.
+        if (overload.url.startsWith(fn.links.html)) assert.ok(html.includes(`id="${overload.id}"`), `Missing HTML anchor: ${overload.url}`);
+        else assert.equal(overload.url, fn.links.markdown);
         assert.ok(markdown.includes(overload.id), `Missing Markdown overload: ${fn.links.markdown}`);
       }
       total++;

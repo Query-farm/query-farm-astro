@@ -16,10 +16,8 @@ test('rendered canonicals and sitemap agree for equivalent and distinct releases
     const archive = `/products/haybarn/functions/releases/${snapshot.id}/`;
     const doc = html(archive);
     assert.ok(doc.includes(`rel="canonical" href="https://query.farm${catalogUrl(canonical)}"`), archive);
-    const fn = getFunction(snapshot, 'strftime');
-    // A function that still exists consolidates on the current page from every release.
-    assert.ok(html(functionUrl(snapshot, fn, true)).includes(`rel="canonical" href="https://query.farm${functionUrl(defaultSnapshot, fn)}"`));
-    assert.ok(!sitemap.includes(`<loc>https://query.farm${functionUrl(snapshot, fn, true)}</loc>`), `${snapshot.id} strftime archive is not listed`);
+    // Release catalogs link to the one page per function, not per-release copies.
+    assert.ok(doc.includes(`href="${functionUrl(defaultSnapshot, getFunction(snapshot, 'strftime'))}"`), archive);
     assert.equal(sitemap.includes(`<loc>https://query.farm${archive}`), canonical !== defaultSnapshot, archive);
     titles.add(doc.match(/<title>(.*?)<\/title>/s)[1]);
     assert.ok(!doc.includes('name="robots" content="noindex'));
@@ -28,16 +26,24 @@ test('rendered canonicals and sitemap agree for equivalent and distinct releases
   assert.ok(sitemap.includes(`<loc>https://query.farm${catalogUrl()}</loc>`));
 });
 
-test('functions removed from the current release keep an indexable archive page', () => {
+test('functions removed from the current release keep one indexable page', () => {
   const current = new Set(getFunctions(defaultSnapshot).map(fn => fn.slug));
-  const removed = snapshots.filter(snapshot => canonicalSnapshot(snapshot) !== defaultSnapshot)
-    .flatMap(snapshot => getFunctions(snapshot).filter(fn => !current.has(fn.slug)).map(fn => ({ snapshot, fn })));
+  const removed = snapshots.flatMap(snapshot => getFunctions(snapshot).filter(fn => !current.has(fn.slug)).map(fn => ({ snapshot, fn })));
   assert.ok(removed.length > 0, 'Expected at least one function that exists only in an older release');
   for (const { snapshot, fn } of removed.slice(0, 20)) {
-    const path = functionUrl(snapshot, fn, true);
+    const path = functionUrl(snapshot, fn);
+    assert.equal(path, `/products/haybarn/functions/${fn.slug}/`);
     assert.ok(html(path).includes(`rel="canonical" href="https://query.farm${path}"`), path);
     assert.ok(sitemap.includes(`<loc>https://query.farm${path}</loc>`), path);
   }
+});
+
+test('no per-release function copies are built; old URLs redirect', () => {
+  for (const snapshot of snapshots) {
+    const dirs = readdirSync(`dist/products/haybarn/functions/releases/${snapshot.id}`, { withFileTypes: true }).filter(d => d.isDirectory());
+    assert.deepEqual(dirs.map(d => d.name), [], snapshot.id);
+  }
+  assert.match(readFileSync('dist/_redirects', 'utf8'), /^\/products\/haybarn\/functions\/releases\/:release\/:fn\/\s+\/products\/haybarn\/functions\/:fn\/\s+301$/m);
 });
 
 test('category guides are indexable, complete, and link to existing function references', () => {

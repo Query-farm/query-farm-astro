@@ -34,7 +34,7 @@ test('function changes filter by name, type and category, preserve links and rec
   await expect(page.getByLabel('Find a function')).toHaveValue('struct_keys');
   await expect(page.getByRole('combobox', { name: 'Category', exact: true })).toHaveValue('nested');
   await row.getByRole('link', { name: 'Examples' }).click();
-  await expect(page).toHaveURL('/products/haybarn/functions/releases/duckdb-1.5.5/struct_keys/#examples');
+  await expect(page).toHaveURL('/products/haybarn/functions/struct_keys/#examples');
   await expect(page.locator('#examples')).toBeVisible();
   await page.goBack();
   await page.getByLabel('Find a function').fill('nothing_matches_this_function');
@@ -82,6 +82,6 @@ test('comparison content and reference links remain available without JavaScript
   await expect(page.locator('[data-name="list_intersect"] .before .signature-box')).toBeVisible();
   await expect(page.locator('[data-name="list_intersect"] .after .signature-box')).toBeVisible();
   await page.locator('[data-name="struct_keys"] h3 a').click();
-  await expect(page).toHaveURL('/products/haybarn/functions/releases/duckdb-1.5.5/struct_keys/');
+  await expect(page).toHaveURL('/products/haybarn/functions/struct_keys/');
   await context.close();
 });

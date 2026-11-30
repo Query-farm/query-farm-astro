@@ -43,9 +43,10 @@ test('full-text search finds arguments, example SQL and guide content with relea
 
   await input.fill('regexp_extract');
   await dialog.getByLabel('Include other releases').check();
-  await expect(dialog.locator('a[href="/products/haybarn/functions/releases/duckdb-1.3.2/regexp_extract/"]')).toBeVisible();
+  // Every release's regexp_extract is the same page: listed once.
+  await expect(dialog.locator('a[href="/products/haybarn/functions/regexp_extract/"]')).toHaveCount(1);
   await dialog.getByLabel('Include other releases').uncheck();
-  await expect(dialog.locator('a[href="/products/haybarn/functions/releases/duckdb-1.3.2/regexp_extract/"]')).toHaveCount(0);
+  await expect(dialog.locator('a[href="/products/haybarn/functions/regexp_extract/"]')).toHaveCount(1);
 
   await dialog.getByRole('button', { name: 'Guides', exact: true }).click();
   await input.fill('Fetch a function index');
@@ -68,12 +69,12 @@ test('full-text search finds arguments, example SQL and guide content with relea
 
 test('search works on mobile, keeps focus inside the dialog and opens results with the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/products/haybarn/functions/releases/duckdb-1.4.4/date_trunc/');
+  await page.goto('/products/haybarn/functions/date_trunc/');
   await page.locator('.header-search').click();
   const dialog = page.getByRole('dialog', { name: 'Search functions', exact: true });
   const input = dialog.getByRole('searchbox');
   await input.fill('regexp_extract');
-  await expect(dialog.locator('a[href="/products/haybarn/functions/releases/duckdb-1.4.4/regexp_extract/"]')).toBeVisible();
+  await expect(dialog.locator('a[href="/products/haybarn/functions/regexp_extract/"]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Shift+Tab');
@@ -82,7 +83,7 @@ test('search works on mobile, keeps focus inside the dialog and opens results wi
   await page.keyboard.press('ArrowDown');
   await expect(dialog.locator('#haybarn-search-results a').first()).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/\/products\/haybarn\/functions\/releases\/duckdb-1.4.4\/regexp_extract\//);
+  await expect(page).toHaveURL(/\/products\/haybarn\/functions\/regexp_extract\//);
 });
 
 test('search reports index failures and can retry without navigating away', async ({ page }) => {

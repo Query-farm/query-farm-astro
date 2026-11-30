@@ -11,7 +11,8 @@ import { usageFor } from './usage-guides';
 
 export const apiVersion = 1;
 export function functionJsonUrl(snapshot: Snapshot, fn: { slug: string }) { return `/products/haybarn/functions/api/v1/${snapshot.id}/functions/${fn.slug}.json`; }
-export function functionMarkdownUrl(snapshot: Snapshot, fn: { slug: string }) { return `${functionUrl(snapshot, fn, true)}index.md`; }
+// Per-release Markdown stays: Pages Functions render it on request (no static files).
+export function functionMarkdownUrl(snapshot: Snapshot, fn: { slug: string }) { return `/products/haybarn/functions/releases/${snapshot.id}/${fn.slug}/index.md`; }
 export function indexJsonUrl(snapshot: Snapshot) { return `/products/haybarn/functions/api/v1/${snapshot.id}/functions.json`; }
 export function indexMarkdownUrl(snapshot: Snapshot) { return `/products/haybarn/functions/releases/${snapshot.id}/index.md`; }
 export function comparisonJsonUrl(from: Snapshot, to: Snapshot) { return `/products/haybarn/functions/api/v1/compare/${from.id}/${to.id}.json`; }
@@ -55,9 +56,22 @@ export function exportIndex(snapshot: Snapshot) {
   };
 }
 
+// Overload anchors on the one HTML page per function. That page renders the
+// current release, or for a function no longer in it, the newest release that
+// has it ([slug].astro), so an older release's overload may not be on it.
+const pageAnchors = new Map<string, Set<string>>();
+function onPage(slug: string, id: string) {
+  if (!pageAnchors.has(slug)) {
+    const page = snapshots.map(s => getFunctions(s).find(f => f.slug === slug)).find(Boolean);
+    pageAnchors.set(slug, new Set(page?.overloads.map(overloadId) ?? []));
+  }
+  return pageAnchors.get(slug)!.has(id);
+}
+
 function exportOverload(row: Overload, snapshot: Snapshot, fn: { slug: string }) {
   const layout = argumentLayout(row, snapshot);
-  return { id: overloadId(row), url: `${functionUrl(snapshot, fn, true)}#${overloadId(row)}`,
+  const id = overloadId(row);
+  return { id, url: onPage(fn.slug, id) ? `${functionUrl(snapshot, fn)}#${id}` : functionMarkdownUrl(snapshot, fn),
     signature: formatSignature(row, snapshot),
     parameterOrder: row.function_type === 'table' ? 'alphabetical-not-call-order' : 'catalog-order',
     callingConvention: { ...layout, positional: layout.source ? layout.positional : null, named: layout.source ? layout.named : null },
