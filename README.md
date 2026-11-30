@@ -53,6 +53,20 @@ resulting snapshot changes separately from application changes. Individual
 refresh commands are `fetch:versions`, `snapshot:usage`, and
 `snapshot:binary-sizes`.
 
+Orchard connector pages show "Run this hosted" only for workers the Orchard
+Provisioner hosts in production. That list, with each worker's catalog key and
+license fee and the "from" price, is `src/data/vgi-workers/orchard-hostable.json`,
+exported from the Provisioner's catalog and pricing code (vgi-orchard-provisioner
+`scripts/export-site-catalog.ts`). Regenerate it after a catalog or price change
+(the Provisioner checkout defaults to `../vgi-orchard-provisioner`):
+
+```sh
+npm run generate:orchard-hostable
+# or: ORCHARD_PROVISIONER=/path/to/vgi-orchard-provisioner npm run generate:orchard-hostable
+```
+
+Workers missing from the file stay listed with their self-run instructions.
+
 ## Project map
 
 - `src/pages/` — Astro routes and static endpoints

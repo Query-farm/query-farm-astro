@@ -1,257 +1,652 @@
 ---
-import { organization } from '../../../../lib/organization';
+import { linkHaybarn, HAYBARN_HREF } from '../../../../lib/haybarn-link';
+import { marked } from 'marked';
+import { Icon } from 'astro-icon/components';
 import PageLayout from '../../../../layouts/PageLayout.astro';
-import OrchardSubNav from '../../../../components/sections/OrchardSubNav.astro';
-import Button from '../../../../components/ui/Button.astro';
 import PageHead from '../../../../components/ui/PageHead.astro';
+import Button from '../../../../components/ui/Button.astro';
 import CodeBlock from '../../../../components/ui/CodeBlock.astro';
-import ConnectorCard from '../../../../components/products/ConnectorCard.astro';
-import { connectors, getConnector, statusLabel } from '../../../../data/connectors';
+import CodeTabs from '../../../../components/ui/CodeTabs.astro';
+import OrchardSubNav from '../../../../components/sections/OrchardSubNav.astro';
+import WorkerCard from '../../../../components/orchard/WorkerCard.astro';
+import CatalogExplorer from '../../../../components/orchard/CatalogExplorer.astro';
+import WorkerCredentials from '../../../../components/orchard/WorkerCredentials.astro';
+import CopyFormats from '../../../../components/orchard/CopyFormats.astro';
+import QueryResult from '../../../../components/orchard/QueryResult.astro';
+import { formatExampleSql } from '../../../../data/vgi-workers/format-sql';
+import { usd } from '../../../../lib/orchard/pricing';
+import { HOSTED_FROM_MONTHLY_USD, HOSTED_MARKUP, HOSTED_MONTHLY_MINIMUM_USD, consoleNewHref, hostedWorker } from '../../../../lib/orchard/hostable';
+import { objectAnchor } from '../../../../data/vgi-workers/lazy';
+import { workers, relatedWorkers, platformLabel, platformIcon, platformOrder, VGI_SETUP, exampleObjects, catalogViewSql, normSql, readableQuestions, sampleResult, resultScore, showcaseFor, starterQuery, type Worker } from '../../../../data/vgi-workers';
 
 export function getStaticPaths() {
-  return connectors.map((c) => ({ params: { slug: c.id }, props: { id: c.id } }));
+  return workers.map(w => ({ params: { slug: w.slug }, props: { worker: w } }));
 }
+const { worker: w } = Astro.props as { worker: Worker };
+const related = relatedWorkers(w);
+const SITE = 'https://query.farm';
+const url = `${SITE}/products/orchard/connectors/${w.slug}`;
+const cat = w.primaryCategory;
 
-interface Props {
-  id: string;
+// The worker's long-form docs (vgi.doc_md) are written as a standalone page:
+// drop a leading H1 (it repeats the page title) and demote the remaining
+// headings below this page's own h2 sections.
+function renderDoc(src: string): string {
+  const body = src.replace(/^\s*#\s+[^\n]*\n+/, '');
+  const demoted = body.replace(/^(#{1,4})(\s)/gm, (_m, h: string, sp: string) => '#'.repeat(Math.min(h.length + 2, 6)) + sp);
+  const html = marked.parse(demoted) as string;
+  // Fenced blocks: CodeBlock's own frame (dark, rounded, farm-theme highlighting) and
+  // `not-prose`, so the prose inline-code chip doesn't paint a light box inside them.
+  return html.replace(
+    /<pre><code(?: class="language-([\w-]+)")?>([\s\S]*?)<\/code><\/pre>/g,
+    (_m, lang: string | undefined, code: string) => {
+      const l = lang ?? 'text';
+      return `<div class="not-prose my-4 code-block-wrapper relative overflow-hidden rounded-xl border border-rock-800 bg-rock-900"><pre class="overflow-x-auto p-5 language-${l} farm-theme text-[14px] leading-relaxed"><code class="language-${l}">${code.replace(/\n$/, '')}</code></pre></div>`;
+    },
+  );
 }
-
-const { id } = Astro.props;
-const connector = getConnector(id);
-if (!connector) return Astro.redirect('/products/orchard');
-const c = connector;
-
-const related = connectors.filter((x) => x.id !== c.id).slice(0, 3);
-
-const offerKindLabel: Record<string, string> = {
-  table: 'Table',
-  function: 'Function',
-  macro: 'Macro',
-  secret: 'Secret',
+// Link the worker's own objects where its docs name them, so "use alfred_observations
+// for a snapshot" jumps to that function in the catalog explorer below. Inline code that
+// names an object is linked; a bare word only when it has an underscore, since plain
+// names like `series` or `sources` are ordinary English. Code blocks and existing links
+// are left alone. When a name exists in several schemas, the default schema wins.
+const objectAnchors = (() => {
+  const m = new Map<string, string>();
+  const schemas = [...w.schemas].sort((a, b) => Number(b.name === 'main') - Number(a.name === 'main'));
+  for (const s of schemas) {
+    for (const o of [...s.tables, ...s.functions]) {
+      const key = o.name.toLowerCase();
+      const anchor = objectAnchor(s.name, o.name);
+      if (!m.has(key)) m.set(key, anchor);
+      m.set(`${s.name}.${o.name}`.toLowerCase(), anchor);
+      m.set(`${w.catalog}.${s.name}.${o.name}`.toLowerCase(), anchor);
+    }
+  }
+  return m;
+})();
+function linkObjects(html: string): string {
+  const resolve = (t: string) => objectAnchors.get(t.trim().replace(/\(.*\)$/, '').toLowerCase());
+  const parts = html.split(/(<[^>]+>)/);
+  let inA = 0;
+  let inPre = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.startsWith('<')) {
+      if (/^<a[\s>]/i.test(p)) inA++;
+      else if (/^<\/a>/i.test(p)) inA = Math.max(0, inA - 1);
+      else if (/^<pre[\s>]/i.test(p)) inPre++;
+      else if (/^<\/pre>/i.test(p)) inPre = Math.max(0, inPre - 1);
+      else if (/^<code>$/i.test(p) && !inA && !inPre && parts[i + 2] === '</code>') {
+        const anchor = resolve(parts[i + 1]);
+        if (anchor) {
+          parts[i] = `<a href="#${anchor}" class="doc-objlink"><code>`;
+          parts[i + 2] = '</code></a>';
+          i += 2;
+        }
+      }
+      continue;
+    }
+    if (inA || inPre || (i > 0 && /^<code/i.test(parts[i - 1]))) continue;
+    parts[i] = p.replace(/\b([a-z][a-z0-9]*_[a-z0-9_]*)\b/gi, (word: string) => {
+      const anchor = resolve(word);
+      return anchor ? `<a href="#${anchor}" class="doc-objlink"><code>${word}</code></a>` : word;
+    });
+  }
+  return parts.join('');
+}
+// The catalog comment is meant as a one-paragraph summary, but some workers put their
+// whole markdown doc there (often the same text as vgi.doc_md). Show it as the plain
+// lede only when it is plain prose that the doc doesn't already open with; markdown
+// with no doc behind it is rendered as the doc instead.
+const looksMarkdown = (s: string) => /^#{1,6}\s|\n\s*\n|\*\*|`|^\s*[-*]\s/m.test(s);
+const norm = (s: string) => s.replace(/[#*`_>\-]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+const summaryText = w.summary?.trim() ?? '';
+const summaryInDoc = Boolean(summaryText && w.doc_md && norm(w.doc_md).includes(norm(summaryText).slice(0, 120)));
+const summaryIsMd = looksMarkdown(summaryText);
+const docSource = w.doc_md || (summaryIsMd ? summaryText : '');
+const showSummary = Boolean(summaryText) && summaryText !== w.blurb && !summaryIsMd && !summaryInDoc;
+const docHtml = docSource ? linkObjects(renderDoc(docSource)) : '';
+const examples = w.example_queries.length
+  ? w.example_queries
+  : w.readme_sql
+    ? [{ title: 'From the README', description: null, sql: w.readme_sql.replace(/^```sql\n?|```$/g, '').trim() }]
+    : [];
+const questions = readableQuestions(w.agent_tasks);
+// Workers that fetch from an outside service: a captured result is a sample, not what you'll get.
+const liveData = w.primaryCategory?.group === 'sources';
+const showcase = showcaseFor(w);
+// The Quick start's last step: the showcase query when there is one, else the first example.
+const firstQuery = starterQuery(w);
+// Said once per section rather than under every table.
+const capturedOn = (iso?: string) => iso && new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const resultsNote = (iso?: string) => {
+  const date = capturedOn(iso);
+  if (!date) return '';
+  return `Results captured ${date} from ${w.release?.tag ?? 'the release'}${liveData ? ' — live data, so yours will differ' : ''}.`;
 };
-// Offer kinds on the farm palette: neutral / gold / field / warn (brief §3).
-const offerKindClass: Record<string, string> = {
-  table: 'border-soil-300 text-soil-700',
-  function: 'border-sun-400 bg-sun-400/12 text-sun-700',
-  macro: 'border-field-600/45 bg-field-600/10 text-field-700',
-  secret: 'border-[#a8412a]/40 bg-[#a8412a]/8 text-[#a8412a]',
-};
+const anyExampleResult = examples.map(e => sampleResult(w, e.sql)).find(Boolean);
+const exampleList = examples
+  .filter(e => !showcase || normSql(e.sql) !== normSql(showcase.sql))
+  .map(e => ({ ...e, uses: exampleObjects(w, e.sql) }));
+// "Try these queries" is the visible taster, not a second copy of the Catalog explorer:
+// up to six examples spread across different objects (described ones first), then only
+// the examples the explorer has nowhere to show (catalog-level, cross-object queries).
+const EXAMPLES_SHOWN = 6;
+const inCatalog = catalogViewSql(w);
+const featured: typeof exampleList = [];
+{
+  const seenObj = new Set<string>();
+  // Captured results first (a real table beats a true/false check), then described ones.
+  const score = (e: (typeof exampleList)[number]) => resultScore(sampleResult(w, e.sql)) * 2 + Number(Boolean(e.title || e.description));
+  const ranked = [...exampleList].sort((a, b) => score(b) - score(a));
+  for (const e of ranked) {
+    if (featured.length >= EXAMPLES_SHOWN) break;
+    const key = e.uses[0]?.anchor ?? `sql:${normSql(e.sql)}`;
+    if (seenObj.has(key)) continue;
+    seenObj.add(key);
+    featured.push(e);
+  }
+  for (const e of ranked) if (featured.length < EXAMPLES_SHOWN && !featured.includes(e)) featured.push(e);
+  featured.sort((a, b) => score(b) - score(a) || exampleList.indexOf(a) - exampleList.indexOf(b));
+}
+const moreExamples = exampleList.filter(e => !featured.includes(e) && !inCatalog.has(normSql(e.sql)));
+const inCatalogCount = exampleList.filter(e => !featured.includes(e) && inCatalog.has(normSql(e.sql))).length;
 
-const statusClass: Record<string, string> = {
-  stable: 'border-field-600/45 bg-field-600/10 text-field-700',
-  beta: 'border-sun-400 bg-sun-400/12 text-sun-700',
-  preview: 'border-sun-400 bg-sun-400/12 text-sun-700',
-};
+const installTabs = w.installMethods.map(m => ({ id: m.id, label: m.label, icon: m.icon, lang: 'sql', steps: m.steps.map(s => ({ title: s.title, description: s.description, code: s.code, lang: s.lang })) }));
 
-const subscribeCtaLabel = 'Contact us';
+// "For authors": which declared metadata fed which part of this page.
+const coverage = [
+  { label: 'Title (vgi.title)', ok: Boolean(w.title) },
+  { label: 'Catalog description', ok: Boolean(w.summary) },
+  { label: 'Long-form docs (vgi.doc_md)', ok: Boolean(w.doc_md) },
+  { label: 'Keywords (vgi.keywords)', ok: w.keywords.length > 0 },
+  { label: 'Example queries', ok: w.example_queries.length > 0 },
+  { label: 'Agent test tasks', ok: w.agent_tasks.length > 0 },
+  { label: 'Licence (vgi.license)', ok: Boolean(w.license) },
+  {
+    label: 'Every object documented',
+    ok: w.objects.length > 0 && w.objects.every(o => o.comment),
+  },
+  ...(w.credentials.length
+    ? [
+        { label: 'Secret keys documented (vgi_doc)', ok: w.credentials.every(c => c.params.every(p => p.description)) },
+        { label: 'Required keys marked (vgi_required)', ok: w.credentials.some(c => c.params.some(p => p.required)) },
+        { label: 'Credentials link (vgi_doc_url)', ok: w.credentials.every(c => c.docUrl) },
+      ]
+    : []),
+];
+const hasCredentials = w.credentials.length > 0;
+const secretList = w.credentials.map(c => c.type);
 
-const SITE_ORIGIN = 'https://query.farm';
-const pageUrl = `${SITE_ORIGIN}/products/orchard/connectors/${c.id}`;
+const runsOn: { label: string; icon: string }[] = [
+  // One row per OS: Linux's two architectures share a line ("Linux x86-64 · ARM64").
+  ...Object.values(
+    w.platforms
+      .filter(p => p !== 'wasm')
+      .sort(platformOrder)
+      .reduce<Record<string, { label: string; icon: string }>>((rows, p) => {
+        const icon = platformIcon(p);
+        const label = platformLabel(p);
+        const os = label.split(' ')[0];
+        rows[icon] = rows[icon] ? { icon, label: `${rows[icon].label} · ${label.slice(os.length + 1)}` } : { icon, label };
+        return rows;
+      }, {}),
+  ),
+  ...(w.language === 'Python' ? [{ label: 'Any OS (uv)', icon: 'simple-icons:python' }] : []),
+  ...(w.language === 'Java' ? [{ label: 'Any OS (Docker)', icon: 'simple-icons:docker' }] : []),
+];
+
+// SET statements for the Settings section, each at its harvested default.
+const sqlLit = (type: string | null | undefined, v: unknown) =>
+  /^(BIGINT|INTEGER|SMALLINT|TINYINT|UBIGINT|UINTEGER|DOUBLE|FLOAT|REAL|DECIMAL|HUGEINT|BOOLEAN)/i.test(type ?? '') && v != null && String(v) !== ''
+    ? String(v)
+    : `'${String(v ?? '').replace(/'/g, "''")}'`;
+const settingsSql = [...w.settings]
+  .sort((a, b) => a.name.localeCompare(b.name))
+  .map(st => `SET ${st.name} = ${sqlLit(st.type, st.value)};`)
+  .concat(w.settings.length ? [`SELECT current_setting('${[...w.settings].sort((a, b) => a.name.localeCompare(b.name))[0].name}');`] : [])
+  .join('\n');
+
+const facts: [string, string][] = [
+  ['Catalog', w.catalog],
+  ['Language', w.language],
+  ...(w.builtOn.length ? [['Built on', w.builtOn.join(', ')] as [string, string]] : []),
+  ...(w.release ? [['Release', w.release.tag] as [string, string]] : []),
+  ...(w.license ? [['Licence', w.license] as [string, string]] : []),
+  ...(w.settings.length
+    ? [['Settings', w.settings.map(st => st.name).sort().join(', ')] as [string, string]]
+    : []),
+  ...(w.copyFormats.length
+    ? [['COPY formats', w.copyFormats.map(f => `${f.format} (${[f.reads && 'FROM', f.writes && 'TO'].filter(Boolean).join(' / ')})`).join(', ')] as [string, string]]
+    : []),
+  ['Cost', w.offering.pricing === 'open' ? 'Free and open source — you run it yourself' : 'Paid'],
+];
+
+// "Run this hosted": only for workers the Orchard Provisioner hosts in production
+// (orchard-hostable.json). The real Console's new-deployment entry, keyed by the
+// catalog key; it signs the user in and picks the organization.
+const hosted = hostedWorker(w.repo);
+const hostedHref = hosted ? consoleNewHref(hosted) : '';
+const licenseUsd = hosted ? hosted.license_fee_cents / 100 : 0;
+const hostedPrice = `From ${usd(HOSTED_FROM_MONTHLY_USD)} per instance-month${licenseUsd > 0 ? `, plus a ${usd(licenseUsd, licenseUsd % 1 ? 2 : 0)} monthly license` : ''} (${usd(HOSTED_MONTHLY_MINIMUM_USD, 0)} monthly minimum).`;
+
+// "Runs on" sits after the release/licence facts, before Cost.
+const runsOnAt = facts.findIndex(([k]) => k === 'Cost');
+
 const jsonLd = [
   {
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
-    name: `${c.name} connector`,
-    description: c.summary,
-    url: pageUrl,
+    name: w.name,
+    alternateName: w.repo,
+    description: w.blurb,
     applicationCategory: 'DeveloperApplication',
-    applicationSubCategory: 'VGI connector',
-    operatingSystem: 'Linux, macOS, Windows',
-    publisher: c.provider === organization.name
-      ? organization
-      : { '@type': 'Organization', name: c.provider, url: SITE_ORIGIN },
-    offers: {
-      '@type': 'Offer',
-      priceCurrency: 'USD',
-      availability: 'https://schema.org/InStock',
-    },
-  },
-  {
-    '@context': 'https://schema.org',
-    '@type': 'BreadcrumbList',
-    itemListElement: [
-      { '@type': 'ListItem', position: 1, name: 'Home', item: SITE_ORIGIN + '/' },
-      { '@type': 'ListItem', position: 2, name: 'Products', item: SITE_ORIGIN + '/products' },
-      { '@type': 'ListItem', position: 3, name: 'Orchard', item: SITE_ORIGIN + '/products/orchard' },
-      { '@type': 'ListItem', position: 4, name: c.name, item: pageUrl },
-    ],
+    operatingSystem: 'macOS, Linux, Windows',
+    url,
+    codeRepository: w.repo_url,
+    softwareVersion: w.release?.tag,
+    license: w.license ?? undefined,
+    offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+    publisher: { '@type': 'Organization', name: 'Query.Farm', url: SITE },
   },
 ];
-
-// ── Shared shape vocabulary (brief §10) ──
-const WRAP_WIDE = 'mx-auto w-full max-w-[1360px] px-6 sm:px-7';
-const CARD = 'rounded-xl border border-soil-300 bg-[#fffdf7]';
-const EYEBROW = 'qf-eyebrow text-sun-700';
-const PILL = 'inline-block rounded-full border px-2.5 py-0.5 text-[12.5px] font-medium';
-const H2 = 'mt-11 scroll-mt-32 border-t border-soil-300 pt-6 text-2xl md:text-3xl text-soil-900';
+const H2 = 'text-2xl text-soil-900';
 ---
 
-<PageLayout
-  title={`${c.name} — Orchard Connector`}
-  description={c.summary}
-  jsonLd={jsonLd}
->
+<PageLayout title={`${w.name} — ${w.displayTitle} | Orchard`} description={w.blurb} ogImage="/og/orchard.jpg" jsonLd={jsonLd}>
   <OrchardSubNav
     breadcrumbs={[
-      { name: 'Products', href: '/products/' },
-      { name: 'Orchard', href: '/products/orchard/' },
-      { name: c.name, href: pageUrl },
+      { name: 'Products', href: '/products' },
+      { name: 'Orchard', href: '/products/orchard' },
+      { name: 'Connectors', href: '/products/orchard/connectors' },
+      { name: w.name, href: `/products/orchard/connectors/${w.slug}` },
+    ]}
+    trail={[
+      { name: 'All connectors', href: '/products/orchard/connectors' },
+      ...(cat ? [{ name: cat.name, href: `/products/orchard/connectors/category/${cat.id}` }] : []),
+      { name: w.name, href: `/products/orchard/connectors/${w.slug}` },
     ]}
   />
 
-  <!-- ── Early-preview strip (gold callout, not a band) ───────── -->
-  <div class="border-b border-soil-300 bg-sun-400/12">
-    <div class={`${WRAP_WIDE} py-2 text-center text-[13px] font-medium text-sun-700`}>
-      Orchard is an early preview — connector details below are illustrative while we iterate.
+  <PageHead variant="section" eyebrow={cat ? cat.name : 'Connectors'} lede={w.blurb} hairband>
+    <span slot="title">{w.name}</span>
+    <span slot="icon" class={`flex h-14 w-14 flex-none items-center justify-center rounded-xl border border-soil-300 ${w.tint.tile} ${w.tint.ink}`} aria-hidden="true">
+      <Icon name={w.icon} class="h-7 w-7" />
+    </span>
+    <a
+      slot="aside"
+      href="/vgi"
+      class="group flex flex-col items-center gap-2 rounded-xl px-3 py-2 text-center no-underline"
+      aria-label="A VGI worker — learn about the Vector Gateway Interface"
+    >
+      <img
+        src="/vgi/vgi-logo-transparent.webp"
+        alt=""
+        width="480"
+        height="353"
+        class="h-auto w-[168px] transition-transform duration-200 group-hover:-translate-y-0.5"
+      />
+      <span class="text-[13px] text-soil-600">
+        A <span class="font-semibold text-soil-900">VGI</span> worker ·
+        <span class="text-link underline decoration-link/40 underline-offset-2 group-hover:decoration-link">What's VGI?</span>
+      </span>
+    </a>
+    <div slot="badges" class="mt-3 flex flex-wrap items-center gap-1.5">
+      {w.release && <span class="inline-flex items-center rounded-full border border-soil-300 bg-soil-100/70 px-2.5 py-0.5 font-mono text-[12px] text-soil-700">{w.release.tag}</span>}
     </div>
-  </div>
-
-  <!-- ── Page header (family C: no hairband, no slab) ─────────── -->
-  <PageHead
-    variant="section"
-    wide
-    eyebrow={c.category}
-    title={c.name}
-    ledeClass="mt-3.5 max-w-[62ch] text-[17.5px] leading-relaxed text-soil-700"
-    lede={c.summary}
-  >
-    <span
-      slot="icon"
-      class="flex h-14 w-14 flex-none items-center justify-center rounded-xl border border-soil-300 bg-soil-100 text-3xl"
-      aria-hidden="true"
-    >{c.icon}</span>
-
-    <div class="mt-5 flex flex-wrap items-center gap-2">
-      <span class={`${PILL} ${statusClass[c.status] ?? 'border-soil-300 text-soil-700'}`}>{statusLabel[c.status]}</span>
-      <span class={`${PILL} border-soil-300 text-soil-700`}>By {c.provider}</span>
-      <span class={`${PILL} border-soil-300 text-soil-700`}>{c.language} worker</span>
+    <div class="mt-5 flex flex-wrap gap-3">
+      <Button href="#quick-start" variant="primary" size="md">Quick start</Button>
+      <Button href="#catalog" variant="secondary" size="md">Explore the catalog</Button>
     </div>
-
-    <Fragment slot="aside">
-      <div class="text-2xl leading-tight text-sun-700">{c.priceNote}</div>
-      <div class="mt-1.5 text-[12.5px] font-medium text-soil-700">
-        Pricing
-      </div>
-    </Fragment>
   </PageHead>
 
-  <!-- ── Docs grid: prose + sticky rail ──────────────────────── -->
-  <div class={`${WRAP_WIDE} grid gap-10 py-10 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-11`}>
-    <!-- Not a landmark element: BaseLayout already renders the page's single main. -->
+  <div class="mx-auto w-full max-w-[1200px] px-6 py-10 sm:px-7 lg:grid lg:grid-cols-[1fr_18rem] lg:gap-10">
     <div class="min-w-0">
-      <section aria-labelledby="overview">
-        <h2 id="overview" class="scroll-mt-32 text-2xl md:text-3xl text-soil-900">What {c.name} does</h2>
-        <div class="mt-4 flex flex-col gap-4">
-          {c.description.map((p) => (
-            <p class="leading-relaxed text-soil-700">{p}</p>
-          ))}
-        </div>
-      </section>
+      <!-- Overview -->
+      {(showSummary || docHtml) && (
+        <section>
+          <h2 class={H2}>Overview</h2>
+          {showSummary && <p class="mt-3 text-[17px] leading-relaxed text-soil-700">{w.summary}</p>}
+          {docHtml && <div class="prose mt-3 max-w-none [&_code]:[overflow-wrap:anywhere] text-[15.5px] prose-headings:text-soil-900 prose-p:text-soil-700 prose-li:text-soil-700 prose-a:text-link prose-strong:text-soil-900 prose-code:text-soil-900 prose-code:bg-soil-100 prose-code:font-medium prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-[14px] prose-code:font-mono prose-code:before:content-none prose-code:after:content-none prose-pre:bg-rock-900 prose-pre:text-[#e9e1d3]" set:html={docHtml} />}
+        </section>
+      )}
 
-      <section aria-labelledby="highlights">
-        <h2 id="highlights" class={H2}>Highlights</h2>
-        <ul class="mt-4 flex flex-col gap-3">
-          {c.features.map((f) => (
-            <li class="flex items-start gap-2.5">
-              <span class="mt-[3px] flex-none text-sm text-field-700" aria-hidden="true">✓</span>
-              <span class="leading-relaxed text-soil-700">{f}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <!-- What you get: the showcase query and its captured result, after the Overview, leading into the Quick start -->
+      {showcase && (
+        <section id="what-you-get" class="mt-12 scroll-mt-32">
+          <h2 class={H2}>What you get</h2>
+          {showcase.title && <p class="mt-2 text-[17px] text-soil-700">{showcase.title}</p>}
+          <p class="mt-1 text-[13px] text-soil-500">{resultsNote(showcase.result.capturedAt)}</p>
+          <div class="mt-4">
+            <QueryResult code={formatExampleSql(showcase.sql)} result={showcase.result} />
+          </div>
+        </section>
+      )}
 
-      <section aria-labelledby="offers">
-        <h2 id="offers" class={H2}>Tables &amp; functions it exposes</h2>
-        <p class="mt-3 leading-relaxed text-soil-700">
-          Once attached, the connector adds these objects to your SQL session.
+      <!-- Quick start -->
+      <section id="quick-start" class="mt-12 scroll-mt-32">
+        <h2 class={H2}>Quick start</h2>
+        <p class="mt-2 text-soil-700">
+          The worker runs locally as a subprocess of DuckDB or <a href={HAYBARN_HREF} class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">Haybarn</a>, with no Query.Farm account needed.
+          {hosted && <>Rather not run it yourself? <a href="#hosted" class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">We can host it for you</a>.</>}
+          {hasCredentials && <>It calls an outside service, so some functions need your own credentials — see <a href="#credentials" class="text-link underline decoration-link/40 underline-offset-2">step 3</a>.</>}
         </p>
-        <dl class={`${CARD} mt-5 overflow-hidden`}>
-          {c.offers.map((o) => (
-            <div class="flex flex-col gap-2 border-b border-soil-200 px-5 py-4 last:border-0 sm:flex-row sm:items-start sm:gap-5">
-              <dt class="flex flex-none items-center gap-3 sm:w-[19rem]">
-                <span class={`${PILL} ${offerKindClass[o.kind] ?? 'border-soil-300 text-soil-700'} flex-none`}>
-                  {offerKindLabel[o.kind]}
-                </span>
-                <code class="min-w-0 break-words font-mono text-sm text-soil-900">{o.name}</code>
-              </dt>
-              <dd class="min-w-0 text-sm leading-relaxed text-soil-700">{o.description}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <section aria-labelledby="usecases">
-        <h2 id="usecases" class={H2}>What teams build with {c.name}</h2>
-        <div class="mt-5 grid gap-3.5 md:grid-cols-3">
-          {c.useCases.map((u) => (
-            <div class={`${CARD} p-5`}>
-              <p class="text-sm leading-relaxed text-soil-700">{u}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section aria-labelledby="cta">
-        <h2 id="cta" class={H2}>Ready to attach {c.name}?</h2>
-        <p class="mt-3 max-w-[62ch] leading-relaxed text-soil-700">
-          Contact us for pricing and to get started, or talk to us about a custom connector for your stack.
+        <h3 class="mt-6 text-[17px] font-semibold text-soil-900">1. Install the vgi extension</h3>
+        <p class="mt-1 text-[15px] text-soil-700">
+          Once per machine. On DuckDB, keep <code class="rounded bg-soil-100 px-1.5 py-0.5 font-mono text-[14px] text-soil-900">FROM query_farm</code> on
+          the <code class="rounded bg-soil-100 px-1.5 py-0.5 font-mono text-[14px] text-soil-900">LOAD</code> in later sessions.
         </p>
-        <div class="mt-5 flex flex-wrap gap-3">
-          <Button href="/products/orchard/subscribe/" variant="primary" size="md">{subscribeCtaLabel}</Button>
-          <Button href="/company/schedule/" variant="secondary" size="md">Talk with us</Button>
+        <div class="mt-3">
+          <CodeTabs
+            tabs={[
+              { id: 'duckdb', label: 'DuckDB 2.0', icon: 'simple-icons:duckdb', lang: 'sql', title: 'setup.sql', code: VGI_SETUP.duckdb },
+              { id: 'haybarn', label: 'Haybarn', icon: 'ph:barn', lang: 'sql', title: 'setup.sql', code: VGI_SETUP.haybarn },
+            ]}
+            group="orchard-engine"
+            ariaLabel="Choose your engine"
+          />
+        </div>
+        <h3 class="mt-7 text-[17px] font-semibold text-soil-900">2. Attach the worker</h3>
+        <p class="mt-1 text-[15px] text-soil-700">Pick how you want to run it.</p>
+        <div class="mt-3">
+          {installTabs.length > 0 ? (
+            <CodeTabs tabs={installTabs} group="orchard-install" ariaLabel="Choose how to run the worker" />
+          ) : (
+            <CodeBlock code={w.attachSql} lang="sql" title="attach.sql" tryable={false} />
+          )}
+        </div>
+        {hosted ? (
+          <div id="hosted" class="mt-5 flex scroll-mt-32 flex-wrap items-center justify-between gap-4 rounded-xl border border-soil-300 bg-[#fffdf7] p-5">
+            <div class="max-w-[52ch]">
+              <h3 class="text-[17px] font-semibold text-soil-900">Run this hosted</h3>
+              <p class="mt-1 text-[15px] text-soil-700">
+                Query.Farm runs {w.name} on Fly.io for your team: pick a size and how many instances, then attach it with no keys in your SQL.
+                {hostedPrice}
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-3">
+              <Button href={hostedHref} variant="primary" size="sm">Run this hosted</Button>
+              <Button href="/products/orchard/hosted" variant="ghost" size="sm">How hosting works</Button>
+            </div>
+          </div>
+        ) : (
+          <p id="self-run" class="mt-5 rounded-xl border border-soil-200 bg-soil-100/60 px-5 py-4 text-[15px] text-soil-700">
+            Query.Farm doesn't host this worker yet; run it yourself with the instructions above.
+          </p>
+        )}
+        {hasCredentials && (
+          <>
+            <h3 class="mt-7 text-[17px] font-semibold text-soil-900">3. Add your credentials</h3>
+            <p class="mt-1 text-[15px] text-soil-700">
+              Create a DuckDB secret of type {secretList.map((t, i) => <>{i > 0 && (i === secretList.length - 1 ? ' or ' : ', ')}<a href={`#secret-${t}`} class="font-mono text-link underline decoration-link/40 underline-offset-2">{t}</a></>)} — the keys and a ready-to-fill
+              <code class="rounded bg-soil-100 px-1.5 py-0.5 font-mono text-[14px] text-soil-900">CREATE SECRET</code> are under <a href="#credentials" class="text-link underline decoration-link/40 underline-offset-2">Credentials</a>.
+            </p>
+          </>
+        )}
+        {firstQuery && (
+          <>
+            <h3 class="mt-7 text-[17px] font-semibold text-soil-900">{hasCredentials ? 4 : 3}. Run a query</h3>
+            <p class="mt-1 text-[15px] text-soil-700">
+              {showcase && normSql(showcase.sql) === normSql(firstQuery)
+                ? <>The query from <a href="#what-you-get" class="text-link underline decoration-link/40 underline-offset-2">What you get</a>; more under <a href="#examples" class="text-link underline decoration-link/40 underline-offset-2">Examples</a>.</>
+                : <>A first query; more under <a href="#examples" class="text-link underline decoration-link/40 underline-offset-2">Examples</a>.</>}
+            </p>
+            <div class="mt-3">
+              <CodeBlock code={formatExampleSql(firstQuery)} lang="sql" title="query.sql" tryable={false} />
+            </div>
+          </>
+        )}
+        {w.attach_options.length > 0 && (
+          <div class="mt-5 rounded-xl border border-soil-300 bg-[#fffdf7] p-4">
+            <h3 class="text-[15px] font-semibold text-soil-900">ATTACH options</h3>
+            <dl class="mt-2 grid grid-cols-1 gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[auto_1fr] [&>dd]:min-w-0 [&>dd]:[overflow-wrap:anywhere] [&>dd]:mb-1.5 sm:[&>dd]:mb-0">
+              {w.attach_options.map(o => (
+                <>
+                  <dt class="font-mono text-soil-900">{o.name}{o.required && <span class="ml-1 text-[11px] font-sans text-sun-700">required</span>}</dt>
+                  <dd class="text-soil-700">{o.description}{o.type && <span class="ml-1 font-mono text-[12px] text-soil-500">{o.type}</span>}</dd>
+                </>
+              ))}
+            </dl>
+          </div>
+        )}
+      </section>
+
+      <!-- Catalog explorer -->
+      <section id="catalog" class="mt-12 scroll-mt-32">
+        <h2 class={H2}>Catalog</h2>
+        <p class="mt-2 text-soil-700">
+          Everything <code class="font-mono">{w.catalog}</code> exposes once attached — read straight from the worker's
+          released build.
+        </p>
+        <div class="mt-5">
+          <CatalogExplorer worker={w} />
         </div>
       </section>
+
+      <!-- COPY formats (vgi_copy_formats) -->
+      {w.copyFormats.length > 0 && (
+        <section id="copy-formats" class="mt-12 scroll-mt-32">
+          <h2 class={H2}>COPY formats</h2>
+          <p class="mt-2 text-soil-700">
+            Attaching <code class="font-mono">{w.catalog}</code> also registers {w.copyFormats.length === 1 ? 'a file format' : `${w.copyFormats.length} file formats`} for
+            DuckDB's own <code class="font-mono">COPY</code> statement, so you can {[
+              w.copyFormats.some(f => f.reads) && 'load files into local tables',
+              w.copyFormats.some(f => f.writes) && 'write query results out to files',
+            ].filter(Boolean).join(' and ')} without a function call. The <code class="font-mono">FORMAT</code> name
+            starts with the ATTACH alias — <code class="font-mono">{w.catalog}</code> with the Quick start above; use yours if you attach it under another name.
+          </p>
+          <div class="mt-5">
+            <CopyFormats formats={w.copyFormats} />
+          </div>
+        </section>
+      )}
+
+      <!-- Credentials -->
+      {hasCredentials && (
+        <section id="credentials" class="mt-12 scroll-mt-32">
+          <h2 class={H2}>Credentials</h2>
+          <p class="mt-2 text-soil-700">
+            {w.credentials.length === 1 ? 'The secret type' : `The ${w.credentials.length} secret types`} <code class="font-mono">{w.catalog}</code> declares, as reported by the worker itself.
+          </p>
+          <div class="mt-5">
+            <WorkerCredentials credentials={w.credentials} catalog={w.catalog} />
+          </div>
+        </section>
+      )}
+
+      <!-- Settings the catalog registers on ATTACH (duckdb_settings) -->
+      {w.settings.length > 0 && (
+        <section id="settings" class="mt-12 scroll-mt-32">
+          <h2 class={H2}>Settings</h2>
+          <p class="mt-2 text-soil-700">
+            Attaching <code class="font-mono">{w.catalog}</code> registers {w.settings.length === 1 ? 'a DuckDB setting' : `${w.settings.length} DuckDB settings`}.
+            Change one with <code class="font-mono">SET</code> for the session (or <code class="font-mono">SET GLOBAL</code>), read it back with
+            <code class="font-mono">current_setting('…')</code>, and the worker's functions pick the new value up on the next query.
+          </p>
+          <div class="mt-5 rounded-xl border border-soil-300 bg-[#fffdf7] p-4">
+            <dl class="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_1fr] [&>dd]:min-w-0 [&>dd]:[overflow-wrap:anywhere] [&>dd]:mb-2 sm:[&>dd]:mb-0">
+              {[...w.settings].sort((a, b) => a.name.localeCompare(b.name)).map(st => (
+                <>
+                  <dt id={`setting-${st.name}`} class="scroll-mt-32 font-mono text-soil-900">{st.name}{st.type && <span class="ml-1.5 text-[12px] text-soil-500">{st.type}</span>}</dt>
+                  <dd class="text-soil-700">
+                    {st.description}
+                    {st.value != null && String(st.value) !== '' && <span class="ml-1 font-mono text-[12px] text-soil-500">default {String(st.value)}</span>}
+                  </dd>
+                </>
+              ))}
+            </dl>
+          </div>
+          <div class="mt-4">
+            <CodeBlock code={settingsSql} lang="sql" title="settings.sql" tryable={false} />
+          </div>
+        </section>
+      )}
+
+      <!-- Examples -->
+      {examples.length > 0 && (
+        <section id="examples" class="mt-12 scroll-mt-32">
+          <h2 class={H2}>Try these queries</h2>
+          {anyExampleResult && <p class="mt-1 text-[13px] text-soil-500">{resultsNote(anyExampleResult.capturedAt)}</p>}
+          <div class="mt-4 flex flex-col gap-4">
+            {[featured, moreExamples].map((list, i) =>
+              list.length === 0 ? null : i === 0 ? (
+                list.map(e => (
+                  <div>
+                    {(e.title || e.description) && (
+                      <p class="mb-1.5 text-sm text-soil-700">
+                        {e.title && <strong class="font-semibold text-soil-900">{e.title}</strong>}
+                        {e.title && e.description && ' — '}
+                        {e.description}
+                      </p>
+                    )}
+                    <QueryResult code={formatExampleSql(e.sql)} result={sampleResult(w, e.sql)} />
+                    {e.uses.length > 0 && (
+                      <p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-soil-500">
+                        Uses
+                        {e.uses.map(u => <a href={`#${u.anchor}`} class="rounded-md border border-soil-300 bg-soil-100/60 px-1.5 py-0.5 font-mono text-[12px] text-link hover:border-sun-400">{u.name}</a>)}
+                      </p>
+                    )}
+                  </div>
+                ))
+              ) : (
+                <details class="group">
+                  <summary class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-soil-300 bg-[#fffdf7] px-3 py-1.5 text-sm font-medium text-soil-800 hover:border-sun-400">
+                    <span class="group-open:hidden">{list.length} more {list.length === 1 ? 'example' : 'examples'}</span>
+                    <span class="hidden group-open:inline">Hide {list.length} more</span>
+                  </summary>
+                  <div class="mt-4 flex flex-col gap-4">
+                    {list.map(e => (
+                      <div>
+                        {(e.title || e.description) && (
+                          <p class="mb-1.5 text-sm text-soil-700">
+                            {e.title && <strong class="font-semibold text-soil-900">{e.title}</strong>}
+                            {e.title && e.description && ' — '}
+                            {e.description}
+                          </p>
+                        )}
+                        <QueryResult code={formatExampleSql(e.sql)} result={sampleResult(w, e.sql)} />
+                        {e.uses.length > 0 && (
+                          <p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-soil-500">
+                            Uses
+                            {e.uses.map(u => <a href={`#${u.anchor}`} class="rounded-md border border-soil-300 bg-soil-100/60 px-1.5 py-0.5 font-mono text-[12px] text-link hover:border-sun-400">{u.name}</a>)}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              ),
+            )}
+            {inCatalogCount > 0 && (
+              <p class="text-sm text-soil-700">
+                <a href="#catalog" class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">{inCatalogCount} more {inCatalogCount === 1 ? 'example' : 'examples'} in the Catalog</a>, each listed under the table or function it uses.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
+      <!-- Agent tasks -->
+      {questions.length >= 2 && (
+        <section id="ask" class="mt-12 scroll-mt-32">
+          <h2 class={H2}>Questions it can answer</h2>
+          <p class="mt-2 text-soil-700">Plain-English questions from the worker's agent test tasks. An AI agent with this catalog attached should answer each one with SQL.</p>
+          <ul class="mt-4 flex flex-col divide-y divide-soil-200 rounded-xl border border-soil-300 bg-[#fffdf7]">
+            {questions.map(q => (
+              <li class="flex items-start gap-3 px-4 py-3">
+                <Icon name="ph:chat-circle-text" class="mt-0.5 h-4 w-4 flex-none text-soil-500" aria-hidden="true" />
+                <span class="line-clamp-2 text-[15px] leading-relaxed text-soil-800" title={q}>{q}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <!-- Trademark disclaimer: names a third-party service or project, so say we're independent -->
+      <p class="mt-14 border-t border-soil-200 pt-4 text-[12.5px] leading-relaxed text-soil-500">
+        {w.name} is an independent open-source connector from Query.Farm. It is not affiliated with, endorsed by or
+        sponsored by the services, projects or organisations it works with. Product names, logos and trademarks
+        belong to their respective owners.
+      </p>
     </div>
 
-    <aside class="min-w-0 lg:sticky lg:top-24 lg:self-start">
-      <div class={`${CARD} p-5`}>
-        <div class="text-[12.5px] font-medium text-soil-700">Pricing</div>
-        <p class="mt-2 text-2xl leading-tight text-soil-900">{c.priceNote}</p>
-        <Button href="/products/orchard/subscribe/" variant="primary" size="md" class="mt-5 w-full">
-          {subscribeCtaLabel}
-        </Button>
-        <a
-          href="/products/orchard/"
-          class="mt-3 block text-center text-[13px] font-medium text-link no-underline hover:underline"
-        >← Back to the Orchard</a>
-      </div>
+    <!-- Sidebar -->
+    <aside class="mt-12 lg:mt-0">
+      <div class="flex flex-col gap-4 lg:sticky lg:top-28">
+        <div class="rounded-xl border border-soil-300 bg-[#fffdf7] p-5">
+          <h2 class="text-[15px] font-semibold text-soil-900">At a glance</h2>
+          <dl class="mt-3 flex flex-col gap-2 text-sm">
+            {facts.slice(0, runsOnAt).map(([k, v]) => (
+              <div>
+                <dt class="text-[12px] font-semibold text-soil-500">{k}</dt>
+                <dd class="text-soil-800">{v}</dd>
+              </div>
+            ))}
+            <div>
+              <dt class="text-[12px] font-semibold text-soil-500">Runs on</dt>
+              <dd class="text-soil-800">
+                {runsOn.length ? (
+                  <ul class="mt-1 flex flex-col gap-1">
+                    {runsOn.map(r => (
+                      <li class="flex items-center gap-2">
+                        <Icon name={r.icon} class="h-4 w-4 flex-none text-cat-field-ink" aria-hidden="true" />
+                        {r.label}
+                      </li>
+                    ))}
+                  </ul>
+                ) : '—'}
+              </dd>
+            </div>
+            {facts.slice(runsOnAt).map(([k, v]) => (
+              <div>
+                <dt class="text-[12px] font-semibold text-soil-500">{k}</dt>
+                <dd class="text-soil-800" set:html={linkHaybarn(v)} />
+              </div>
+            ))}
+          </dl>
+          {hasCredentials && (
+            <a href="#credentials" class="mt-3 inline-flex items-center gap-1.5 text-sm text-link underline decoration-link/40 underline-offset-2">
+              <Icon name="ph:key" class="h-4 w-4" aria-hidden="true" />Credentials setup
+            </a>
+          )}
+          {hosted ? (
+            <div class="mt-4 border-t border-soil-200 pt-3">
+              <p class="text-[13px] text-soil-700">Or let Query.Farm run it: Fly.io cost + {Math.round((HOSTED_MARKUP - 1) * 100)}%{licenseUsd > 0 ? ', plus a license' : ''}.</p>
+              <Button href={hostedHref} variant="secondary" size="sm" class="mt-2">Run this hosted</Button>
+            </div>
+          ) : (
+            <p class="mt-4 border-t border-soil-200 pt-3 text-[13px] text-soil-700">Self-run only: Query.Farm doesn't host this worker yet.</p>
+          )}
+          <div class="mt-4 flex flex-col gap-1.5 border-t border-soil-200 pt-3 text-sm">
+            <a href={w.repo_url} class="text-link underline decoration-link/40 underline-offset-2">Source on GitHub</a>
+            <span class="font-mono text-[12.5px] text-soil-600">{w.repo_url.replace('https://github.com/', '')}</span>
+          </div>
+        </div>
 
-      <div class="mt-6 min-w-0">
-        <div class="mb-2.5 text-[12.5px] font-medium text-soil-500">Attach &amp; query</div>
-        <CodeBlock code={c.exampleSql} lang="sql" title={`${c.id}.sql`} tryable={false} />
-        <p class="mt-3 text-xs leading-relaxed text-soil-500">
-          Requires the
-          <a
-            href="/vgi/"
-            class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link"
-          >VGI</a>
-          extension. Set <code class="rounded bg-soil-100 px-1.5 py-0.5 font-mono text-[0.88em] text-soil-900">ORCHARD_TOKEN</code>
-          after subscribing.
-        </p>
+        <details class="rounded-xl border border-soil-300 bg-[#fffdf7] p-5">
+          <summary class="cursor-pointer text-[15px] font-semibold text-soil-900">For worker authors</summary>
+          <p class="mt-2 text-[13px] leading-relaxed text-soil-700">This page is generated from the metadata the worker declares in its catalog. What it found:</p>
+          <ul class="mt-2 flex flex-col gap-1 text-[13px]">
+            {coverage.map(c => (
+              <li class="flex items-center gap-2">
+                <Icon name={c.ok ? 'ph:check-circle-fill' : 'ph:circle-dashed'} class:list={['h-4 w-4 flex-none', c.ok ? 'text-field-600' : 'text-soil-400']} aria-hidden="true" />
+                <span class={c.ok ? 'text-soil-800' : 'text-soil-500'}>{c.label}</span>
+              </li>
+            ))}
+          </ul>
+          <a href="/vgi/docs/" class="mt-3 inline-block text-[13px] text-link underline decoration-link/40 underline-offset-2">Metadata tags reference →</a>
+        </details>
       </div>
     </aside>
   </div>
 
-  <!-- ── Related connectors ──────────────────────────────────── -->
-  <section class="border-t border-soil-300 py-14">
-    <div class={WRAP_WIDE}>
-      <span class={EYEBROW}>Keep exploring</span>
-      <h2 class="mt-3 text-2xl md:text-3xl text-soil-900">Other connectors</h2>
-      <div class="mt-7 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-        {related.map((r) => (
-          <ConnectorCard connector={r} />
-        ))}
+  {related.length > 0 && (
+    <section class="border-t border-soil-300 bg-soil-100 py-12">
+      <div class="mx-auto w-full max-w-[1200px] px-6 sm:px-7">
+        <h2 class={H2}>Related workers</h2>
+        <div class="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {related.map(r => <WorkerCard worker={r} />)}
+        </div>
       </div>
-    </div>
-  </section>
-
-  <!-- Record this visit for the "Recently viewed" list in the Products nav. -->
-  <script is:inline define:vars={{ connId: c.id, connName: c.name }}>
-    try {
-      const key = 'qf:recentConnectors';
-      const prev = JSON.parse(localStorage.getItem(key) || '[]').filter((e) => e && e.id !== connId);
-      prev.unshift({ id: connId, name: connName });
-      localStorage.setItem(key, JSON.stringify(prev.slice(0, 8)));
-    } catch (e) { /* ignore storage errors */ }
-  </script>
+    </section>
+  )}
 </PageLayout>

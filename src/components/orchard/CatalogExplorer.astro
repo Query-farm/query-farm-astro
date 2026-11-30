@@ -1,0 +1,343 @@
+---
+// Everything a worker's catalog exposes, as the tree the VGI SDK's own worker
+// landing page draws (vgi-python vgi/http/landing.html): catalog → schema →
+// kind group (Tables, Views, Scalar functions, Table functions, Aggregates,
+// Table in-out, Macros) → object rows that expand to columns or arguments.
+// Same Phosphor duotone icons and per-kind colours, so a worker's page here and
+// the page the worker serves itself read as one system.
+//
+// Supports several catalogs and several schemas per catalog; a single-schema
+// worker opens its schema by default. Every object keeps a stable anchor —
+// search results deep-link here and the row (and its schema) opens on arrival.
+//
+// A very large catalog (vgi-github: ~800 REST functions) would put megabytes of
+// argument docs into the page, so past LAZY_OVER objects each row's body is a
+// placeholder that fetches its own static fragment on first open.
+import { marked } from 'marked';
+import { Icon } from 'astro-icon/components';
+import { groupOverloads, objectExamples, type Worker } from '../../data/vgi-workers';
+import ObjectExamples from './ObjectExamples.astro';
+import CatalogObjectBody from './CatalogObjectBody.astro';
+import { lazyCatalog, objectFragmentUrl } from '../../data/vgi-workers/lazy';
+import { typeLabel } from '../../data/vgi-workers/types';
+import type { WorkerSchema } from '../../data/vgi-workers/schema';
+
+interface Props {
+  worker: Worker;
+}
+const { worker: w } = Astro.props;
+
+interface CatalogView {
+  name: string;
+  comment?: string | null;
+  schemas: WorkerSchema[];
+}
+// One catalog today; a worker that attaches several (attach_catalogs) can pass
+// `catalogs` in its record and this renders each as its own root.
+const catalogs: CatalogView[] = ((w as unknown as { catalogs?: CatalogView[] }).catalogs ?? [
+  { name: w.catalog, comment: null, schemas: w.schemas },
+]).map(c => ({ ...c, schemas: c.schemas.filter(s => s.tables.length || s.functions.length) }));
+
+const anchor = (schema: string, name: string) => `obj-${schema}-${name}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+const qualify = (cat: string, schema: string, name: string) => (schema === 'main' ? `${cat}.${name}` : `${cat}.${schema}.${name}`);
+const md = (s?: string | null) => (s ? (marked.parse(s) as string) : '');
+
+// Kind groups in the landing page's order, with its icon and colour class.
+const FN_GROUPS: { kinds: string[]; label: string; icon: string; cls: string }[] = [
+  { kinds: ['scalar'], label: 'Scalar functions', icon: 'ph:function-duotone', cls: 'k-scalar' },
+  { kinds: ['table'], label: 'Table functions', icon: 'ph:function-duotone', cls: 'k-tablefn' },
+  { kinds: ['aggregate'], label: 'Aggregate functions', icon: 'ph:sigma-duotone', cls: 'k-agg' },
+  { kinds: ['table_in_out'], label: 'Table in-out functions', icon: 'ph:funnel-duotone', cls: 'k-tio' },
+  { kinds: ['macro'], label: 'Scalar macros', icon: 'ph:brackets-curly-duotone', cls: 'k-macro' },
+  { kinds: ['table_macro'], label: 'Table macros', icon: 'ph:brackets-curly-duotone', cls: 'k-macro' },
+  { kinds: ['other'], label: 'Other functions', icon: 'ph:function-duotone', cls: 'k-scalar' },
+];
+
+const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
+function schemaSummary(s: WorkerSchema) {
+  const tables = s.tables.filter(t => t.kind !== 'view').length;
+  const views = s.tables.length - tables;
+  const groups = [...groupOverloads(s.functions).values()];
+  const macros = groups.filter(g => g[0].kind === 'macro' || g[0].kind === 'table_macro').length;
+  return [tables && plural(tables, 'table'), views && plural(views, 'view'), groups.length - macros && plural(groups.length - macros, 'function'), macros && plural(macros, 'macro')]
+    .filter(Boolean)
+    .join(' · ');
+}
+const total = catalogs.reduce((n, c) => n + c.schemas.reduce((m, s) => m + s.tables.length + groupOverloads(s.functions).size, 0), 0);
+const singleSchema = catalogs.length === 1 && catalogs[0].schemas.length === 1;
+const lazy = lazyCatalog(w);
+---
+
+{total === 0 ? (
+  <div class="rounded-xl border border-dashed border-soil-300 bg-[#fffdf7] p-6 text-sm text-soil-700">
+    This worker's catalog hasn't been indexed yet{w.harvest?.error ? ` (${w.harvest.error})` : ''}. Attach it and run
+    <code class="font-mono">SELECT * FROM duckdb_functions() WHERE database_name = '{w.catalog}'</code> to explore it locally.
+  </div>
+) : (
+  <div class="vtree" data-vtree data-lazy={lazy ? '1' : undefined}>
+    <div class="vtree-head">
+      <label class="vtree-filter">
+        <Icon name="ph:magnifying-glass" class="vtree-filter-ic" aria-hidden="true" />
+        <span class="sr-only">Filter catalog objects</span>
+        <input type="search" data-vtree-filter placeholder={`Filter ${total} objects…`} autocomplete="off" />
+        <span class="vtree-count" data-vtree-count></span>
+      </label>
+      <button type="button" class="vtree-bulk" data-vtree-expand>Expand all</button>
+      <button type="button" class="vtree-bulk" data-vtree-collapse>Collapse all</button>
+    </div>
+
+    {catalogs.map(c => (
+      <section class="vcat">
+        <div class="vcat-head">
+          <Icon name="ph:database-duotone" class="vcat-ic" aria-hidden="true" />
+          <span class="vcat-name">{c.name}</span>
+          <span class="vcat-sub">{plural(c.schemas.length, 'schema')}</span>
+        </div>
+
+        {c.schemas.map(s => {
+          // Alphabetical within each kind group, so a catalog reads the same way
+          // whatever order the worker happens to declare its objects in.
+          const byName = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+          const tables = s.tables.filter(t => t.kind !== 'view').sort((a, b) => byName(a.name, b.name));
+          const views = s.tables.filter(t => t.kind === 'view').sort((a, b) => byName(a.name, b.name));
+          const fnGroups = [...groupOverloads(s.functions)].sort(([a], [b]) => byName(a, b));
+          return (
+            <details class="vschema" data-name={s.name.toLowerCase()} open={singleSchema || undefined}>
+              <summary>
+                <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
+                <Icon name="ph:folder-duotone" class="vschema-ic" aria-hidden="true" />
+                <span class="vschema-name">{s.name}</span>
+                <span class="vschema-sub">{schemaSummary(s)}</span>
+              </summary>
+              {s.comment && <div class="vdesc vschema-desc prose-vgi" set:html={md(s.comment)} />}
+              {objectExamples([s], { requireMention: false }).length > 0 && (
+                <details class="vschema-ex">
+                  <summary><Icon name="ph:caret-right" class="tri" aria-hidden="true" />Schema examples ({objectExamples([s], { requireMention: false }).length})</summary>
+                  <div class="vschema-ex-body"><ObjectExamples examples={objectExamples([s], { requireMention: false })} limit={4} repo={w.repo} /></div>
+                </details>
+              )}
+
+              {[
+                { list: tables, label: 'Tables', icon: 'ph:table-duotone', cls: 'k-table' },
+                { list: views, label: 'Views', icon: 'ph:eye-duotone', cls: 'k-view' },
+              ].filter(g => g.list.length).map(g => (
+                <div class={`vgrp ${g.cls}`}>
+                  <div class="vglabel"><Icon name={g.icon} aria-hidden="true" />{g.label}</div>
+                  {g.list.map(t => (
+                    <details class="vrow" id={anchor(s.name, t.name)} data-name={`${t.name} ${t.columns.map(col => col.name).join(' ')}`.toLowerCase()}>
+                      <summary>
+                        <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
+                        <Icon name={g.icon} class="vrow-ic" aria-hidden="true" />
+                        <span class="vrow-name">{t.name}</span>
+                        <span class="vrow-meta">{objectExamples([t]).length > 0 && <span class="vexn">{plural(objectExamples([t]).length, 'example')}</span>}{plural(t.columns.length, 'col')}</span>
+                      </summary>
+                      {lazy ? (
+                        <div class="vbody vbody-lazy" data-src={objectFragmentUrl(w.slug, anchor(s.name, t.name))}>Loading…</div>
+                      ) : (
+                        <CatalogObjectBody repo={w.repo} catalog={c.name} schema={s.name} anchor={anchor(s.name, t.name)} table={t} />
+                      )}
+                    </details>
+                  ))}
+                </div>
+              ))}
+
+              {FN_GROUPS.map(g => {
+                const rows = fnGroups.filter(([, grp]) => g.kinds.includes(grp[0].kind));
+                if (!rows.length) return null;
+                return (
+                  <div class={`vgrp ${g.cls}`}>
+                    <div class="vglabel"><Icon name={g.icon} aria-hidden="true" />{g.label}</div>
+                    {rows.map(([fname, group]) => {
+                      const rich = group.reduce((a, b) => (b.arguments.length > a.arguments.length ? b : a));
+                      const pos = rich.arguments.filter(a => !a.named);
+                      const named = rich.arguments.filter(a => a.named);
+                      const exs = objectExamples(group);
+                      return (
+                        <details class="vrow vfn" id={anchor(s.name, fname)} data-name={`${fname} ${rich.arguments.map(a => a.name).join(' ')}`.toLowerCase()}>
+                          <summary>
+                            <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
+                            <Icon name={g.icon} class="vrow-ic" aria-hidden="true" />
+                            <span class="vrow-name">{fname}</span>
+                            <span class="vsig">({[...pos, ...named].map((a, i) => (<>{i > 0 && ', '}{a.name}{a.named && ' :='}{a.type && <> <span class="vsig-type">{typeLabel(a.type)}</span></>}</>))}){group.length > 1 && <span class="vover"> +{group.length - 1} overload{group.length > 2 ? 's' : ''}</span>}</span>
+                            {exs.length > 0 && <span class="vrow-meta"><span class="vexn">{plural(exs.length, 'example')}</span></span>}
+                          </summary>
+                          {lazy ? (
+                            <div class="vbody vbody-lazy" data-src={objectFragmentUrl(w.slug, anchor(s.name, fname))}>Loading…</div>
+                          ) : (
+                            <CatalogObjectBody repo={w.repo} catalog={c.name} schema={s.name} anchor={anchor(s.name, fname)} group={group} />
+                          )}
+                        </details>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </details>
+          );
+        })}
+      </section>
+    ))}
+    <p class="vnoresults hidden" data-vtree-empty>No matching objects.</p>
+  </div>
+)}
+
+<style>
+  /* Kind palette and tint ladder from the VGI SDK landing page. */
+  .vtree {
+    --k-table: #0e7c86; --k-view: #7a4fd0; --k-scalar: #2f8f4e; --k-tablefn: #9a6500;
+    --k-agg: #c05a2a; --k-tio: #b03a6e; --k-macro: #2b6cb0; --type-color: #0e7c86;
+    --tint: 6%; --tint-hover: 11%; --tint-open: 15%; --edge: 24%; --edge-hover: 46%; --edge-open: 56%;
+    --line: var(--color-soil-300); --panel: #fffdf7; --muted: var(--color-soil-600); --ink: var(--color-soil-900);
+  }
+  .k-table { --kc: var(--k-table); } .k-view { --kc: var(--k-view); } .k-scalar { --kc: var(--k-scalar); }
+  .k-tablefn { --kc: var(--k-tablefn); } .k-agg { --kc: var(--k-agg); } .k-tio { --kc: var(--k-tio); } .k-macro { --kc: var(--k-macro); }
+
+  .vtree-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .vtree-filter { position: relative; flex: 1; min-width: 180px; display: flex; align-items: center; }
+  .vtree-filter :global(.vtree-filter-ic) { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--muted); }
+  .vtree-filter input { width: 100%; font-size: 13.5px; padding: 7px 64px 7px 32px; border: 1px solid var(--line); border-radius: 9px; background: white; color: var(--ink); }
+  .vtree-filter input:focus { outline: none; border-color: var(--color-link); box-shadow: 0 0 0 3px rgb(69 99 47 / 0.2); }
+  .vtree-count { position: absolute; right: 11px; font-size: 11.5px; color: var(--muted); font-family: var(--font-mono); }
+  .vtree-bulk { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; background: var(--panel); cursor: pointer; }
+  .vtree-bulk:hover { border-color: var(--color-sun-400); color: var(--ink); }
+
+  .vcat + .vcat { margin-top: 18px; }
+  .vcat-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 4px; }
+  .vcat-head :global(.vcat-ic) { width: 19px; height: 19px; color: var(--color-sun-700); }
+  .vcat-name { font-family: var(--font-mono); font-weight: 650; font-size: 15px; color: var(--ink); }
+  .vcat-sub { margin-left: auto; font-size: 12px; color: var(--muted); font-family: var(--font-mono); }
+
+  summary { list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  .vtree :global(.tri) { width: 12px; height: 12px; flex: none; color: var(--muted); transition: transform .15s; }
+  details[open] > summary > :global(.tri) { transform: rotate(90deg); }
+
+  /* level 1: schema card */
+  .vschema { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); margin: 8px 0; }
+  .vschema > summary { display: flex; align-items: center; gap: 9px; padding: 11px 14px; }
+  .vschema[open] > summary { border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--ink) 3%, var(--panel)); border-radius: 14px 14px 0 0; }
+  .vschema > summary :global(.vschema-ic) { width: 17px; height: 17px; color: var(--k-view); }
+  .vschema-name { font-family: var(--font-mono); font-weight: 650; font-size: 14.5px; color: var(--ink); }
+  .vschema-sub { margin-left: auto; color: var(--muted); font-size: 12px; font-family: var(--font-mono); text-align: right; }
+  .vdesc.vschema-desc { margin: 12px 14px 4px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 8px; background: white; }
+
+  /* level 2: kind group */
+  .vgrp { margin: 4px 8px 8px 14px; padding: 2px 10px 6px 13px; border-left: 2px solid color-mix(in srgb, var(--kc) 40%, transparent); }
+  .vglabel { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--kc); font-weight: 700; margin: 12px 0 7px; }
+  .vglabel :global(svg) { width: 15px; height: 15px; }
+
+  /* level 3: object rows as tinted cards */
+  .vrow { border: 1px solid color-mix(in srgb, var(--kc) var(--edge), var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--kc) var(--tint), white); margin: 5px 0; scroll-margin-top: 8rem; }
+  .vrow:hover { border-color: color-mix(in srgb, var(--kc) var(--edge-hover), var(--line)); background: color-mix(in srgb, var(--kc) var(--tint-hover), white); }
+  .vrow[open] { border-color: color-mix(in srgb, var(--kc) var(--edge-open), var(--line)); background: color-mix(in srgb, var(--kc) var(--tint-open), white); }
+  .vrow:target { box-shadow: 0 0 0 3px color-mix(in srgb, var(--kc) 35%, transparent); }
+  .vrow > summary { display: flex; align-items: center; gap: 8px; padding: 7px 11px; line-height: 1.3; }
+  .vfn > summary { align-items: flex-start; }
+  .vrow[open] > summary { border-bottom: 1px solid color-mix(in srgb, var(--kc) 25%, var(--line)); }
+  .vrow :global(.vrow-ic) { width: 16px; height: 16px; flex: none; color: var(--kc); }
+  .vrow-name { font-family: var(--font-mono); font-size: 12.8px; font-weight: 600; color: var(--ink); flex: none; }
+  .vexn { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--color-sun-400) 22%, transparent); color: var(--color-sun-700); font-family: var(--font-sans, inherit); font-size: 11px; }
+  .vschema-ex { margin: 4px 0 8px 26px; }
+  .vschema-ex > summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--color-soil-700); }
+  .vschema-ex > summary::-webkit-details-marker { display: none; }
+  .vschema-ex[open] > summary :global(.tri) { transform: rotate(90deg); }
+  .vschema-ex-body { margin-top: 6px; }
+  .vschema-ex-body :global(.vlabel) { display: none; }
+  .vdesc :global(code), .vschema-desc :global(code) { overflow-wrap: anywhere; }
+  .vrow-meta { margin-left: auto; color: var(--muted); font-size: 11.5px; font-family: var(--font-mono); }
+  /* Phones: let long names, signatures and the meta badge wrap instead of widening the page. */
+  @media (max-width: 639px) {
+    .vrow > summary { flex-wrap: wrap; row-gap: 3px; }
+    .vrow-name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+    .vsig { flex-basis: 100%; }
+    .vrow-meta { white-space: normal; }
+  }
+  .vsig { color: var(--muted); font-size: 12px; font-family: var(--font-mono); flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .vsig-type { color: color-mix(in srgb, var(--kc) 60%, var(--muted)); }
+  .vover { color: var(--muted); font-style: italic; }
+
+  /* level 4: body — styled by CatalogObjectBody; .vdesc/.prose-vgi also serve schema descriptions */
+  .vdesc { color: var(--ink); font-size: 13px; line-height: 1.55; margin: 0 0 10px; }
+  .prose-vgi :global(p) { margin: 4px 0; }
+  .prose-vgi :global(ul) { margin: 4px 0; padding-left: 18px; list-style: disc; }
+  .prose-vgi :global(code) { font-family: var(--font-mono); background: var(--color-soil-100); padding: 1px 5px; border-radius: 4px; font-size: .92em; }
+  .prose-vgi :global(a) { color: var(--color-link); text-decoration: underline; }
+  .vtree :global(.vbody-lazy) { padding: 9px 13px 11px; color: var(--muted); font-size: 12.5px; font-style: italic; }
+  .vnoresults { color: var(--muted); font-size: 13.5px; padding: 14px 4px; }
+  .hidden { display: none !important; }
+</style>
+
+<script>
+  function openTo(id: string) {
+    const el = id && document.getElementById(id);
+    if (!(el instanceof HTMLDetailsElement)) return;
+    for (let p: Element | null = el; p; p = p.parentElement) if (p instanceof HTMLDetailsElement) p.open = true;
+    el.scrollIntoView({ block: 'start' });
+  }
+  async function loadBody(row: HTMLDetailsElement) {
+    const slot = row.querySelector<HTMLElement>(':scope > .vbody-lazy');
+    if (!slot || slot.dataset.loading) return;
+    slot.dataset.loading = '1';
+    try {
+      const html = await (await fetch(slot.dataset.src!)).text();
+      const body = new DOMParser().parseFromString(html, 'text/html').querySelector('.vbody');
+      if (!body) throw new Error('no body');
+      slot.replaceWith(document.importNode(body, true));
+    } catch {
+      slot.textContent = 'Could not load details.';
+      delete slot.dataset.loading;
+    }
+  }
+  function wireTree() {
+    document.querySelectorAll<HTMLElement>('[data-vtree]').forEach(root => {
+      if (root.dataset.wired) return;
+      root.dataset.wired = '1';
+      const input = root.querySelector<HTMLInputElement>('[data-vtree-filter]')!;
+      const count = root.querySelector<HTMLElement>('[data-vtree-count]')!;
+      const empty = root.querySelector<HTMLElement>('[data-vtree-empty]')!;
+      const rows = Array.from(root.querySelectorAll<HTMLDetailsElement>('details.vrow'));
+      input.addEventListener('input', () => {
+        const q = input.value.trim().toLowerCase();
+        let shown = 0;
+        root.querySelectorAll<HTMLDetailsElement>('details.vschema').forEach(sc => {
+          let hit = false;
+          sc.querySelectorAll<HTMLDetailsElement>('details.vrow').forEach(r => {
+            const m = !q || (r.dataset.name ?? '').includes(q);
+            r.classList.toggle('hidden', !m);
+            if (m) { shown++; hit = true; }
+          });
+          sc.querySelectorAll<HTMLElement>('.vgrp').forEach(g => g.classList.toggle('hidden', Boolean(q) && !g.querySelector('details.vrow:not(.hidden)')));
+          const nameHit = !q || (sc.dataset.name ?? '').includes(q);
+          sc.classList.toggle('hidden', !hit && !nameHit);
+          if (q && hit) sc.open = true;
+        });
+        count.textContent = q ? `${shown} of ${rows.length}` : '';
+        empty.classList.toggle('hidden', !(q && shown === 0));
+      });
+      // Lazy rows fetch their body the first time they open ('toggle' doesn't
+      // bubble, so listen in the capture phase).
+      root.addEventListener('toggle', e => {
+        const d = e.target;
+        if (d instanceof HTMLDetailsElement && d.open) void loadBody(d);
+      }, true);
+      // Expand all on a lazy tree opens schemas only — not hundreds of fetches.
+      root.querySelector('[data-vtree-expand]')?.addEventListener('click', () =>
+        root.querySelectorAll<HTMLDetailsElement>(root.dataset.lazy ? 'details.vschema' : 'details').forEach(d => (d.open = true)));
+      root.querySelector('[data-vtree-collapse]')?.addEventListener('click', () => root.querySelectorAll('details').forEach(d => (d.open = false)));
+      root.addEventListener('click', async e => {
+        const btn = (e.target as Element).closest<HTMLButtonElement>('.vcopy');
+        if (!btn) return;
+        try {
+          await navigator.clipboard.writeText(btn.dataset.sql ?? '');
+          const label = btn.dataset.label ?? (btn.dataset.label = btn.textContent ?? 'Copy');
+          btn.textContent = 'Copied';
+          setTimeout(() => (btn.textContent = label), 1500);
+        } catch { /* clipboard unavailable */ }
+      });
+    });
+    openTo(decodeURIComponent(location.hash.slice(1)));
+  }
+  wireTree();
+  window.addEventListener('hashchange', () => openTo(decodeURIComponent(location.hash.slice(1))));
+  document.addEventListener('astro:after-swap', wireTree);
+</script>
