@@ -6,23 +6,24 @@ import PageLayout from '../../../../layouts/PageLayout.astro';
 import PageHead from '../../../../components/ui/PageHead.astro';
 import Button from '../../../../components/ui/Button.astro';
 import CodeBlock from '../../../../components/ui/CodeBlock.astro';
-import CodeTabs from '../../../../components/ui/CodeTabs.astro';
+import WorkerSetup from '../../../../components/orchard/WorkerSetup.astro';
 import OrchardSubNav from '../../../../components/sections/OrchardSubNav.astro';
 import WorkerCard from '../../../../components/orchard/WorkerCard.astro';
 import CatalogExplorer from '../../../../components/orchard/CatalogExplorer.astro';
 import WorkerCredentials from '../../../../components/orchard/WorkerCredentials.astro';
 import CopyFormats from '../../../../components/orchard/CopyFormats.astro';
 import QueryResult from '../../../../components/orchard/QueryResult.astro';
+import ResultCaption from '../../../../components/orchard/ResultCaption.astro';
 import WasmTryIt from '../../../../components/orchard/WasmTryIt.astro';
 import CloudflareBadge from '../../../../components/orchard/CloudflareBadge.astro';
 import { wasmDemoFor } from '../../../../data/vgi-workers/wasm-demos';
 import { formatExampleSql } from '../../../../data/vgi-workers/format-sql';
 import { usd } from '../../../../lib/orchard/pricing';
-import { HOSTED_FROM_MONTHLY_USD, HOSTED_MARKUP, HOSTED_MONTHLY_MINIMUM_USD, consoleNewHref, hostedWorker } from '../../../../lib/orchard/hostable';
+import { HOSTED_FROM_MONTHLY_USD, HOSTED_MONTHLY_MINIMUM_USD, consoleNewHref, hostedWorker } from '../../../../lib/orchard/hostable';
 import { objectAnchor } from '../../../../data/vgi-workers/lazy';
 import { connectorCardData, connectorOgImage } from '../../../../lib/orchard/og';
 import { connectorTitle, connectorDescription, connectorOgImageAlt } from '../../../../lib/orchard/seo';
-import { workers, relatedWorkers, platformLabel, platformIcon, platformOrder, VGI_SETUP, exampleObjects, catalogViewSql, normSql, readableQuestions, sampleResult, resultScore, showcaseFor, starterQuery, type Worker, OPTIONAL_CREDENTIALS } from '../../../../data/vgi-workers';
+import { workers, relatedWorkers, platformLabel, platformIcon, platformOrder, exampleObjects, catalogViewSql, normSql, readableQuestions, sampleResult, resultScore, leadExampleFor, starterQuery, type Worker, OPTIONAL_CREDENTIALS } from '../../../../data/vgi-workers';
 
 export function getStaticPaths() {
   return workers.map(w => ({ params: { slug: w.slug }, props: { worker: w } }));
@@ -119,20 +120,12 @@ const examples = w.example_queries.length
 const questions = readableQuestions(w.agent_tasks);
 // Workers that fetch from an outside service: a captured result is a sample, not what you'll get.
 const liveData = w.primaryCategory?.group === 'sources';
-const showcase = showcaseFor(w);
-// The Quick start's last step: the showcase query when there is one, else the first example.
+const showcase = leadExampleFor(w);
+// Setup uses the same curated demonstration shown above it.
 const firstQuery = starterQuery(w);
-// Said once per section rather than under every table.
-const capturedOn = (iso?: string) => iso && new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-const resultsNote = (iso?: string) => {
-  const date = capturedOn(iso);
-  if (!date) return '';
-  return `Results captured ${date} from ${w.release?.tag ?? 'the release'}${liveData ? ' — live data, so yours will differ' : ''}.`;
-};
-const anyExampleResult = examples.map(e => sampleResult(w, e.sql)).find(Boolean);
 const exampleList = examples
   .filter(e => !showcase || normSql(e.sql) !== normSql(showcase.sql))
-  .map(e => ({ ...e, uses: exampleObjects(w, e.sql) }));
+  .map(e => ({ ...e, uses: exampleObjects(w, e.sql), result: sampleResult(w, e.sql) }));
 // "Try these queries" is the visible taster, not a second copy of the Catalog explorer:
 // up to six examples spread across different objects (described ones first), then only
 // the examples the explorer has nowhere to show (catalog-level, cross-object queries).
@@ -157,15 +150,9 @@ const featured: typeof exampleList = [];
 const moreExamples = exampleList.filter(e => !featured.includes(e) && !inCatalog.has(normSql(e.sql)));
 const inCatalogCount = exampleList.filter(e => !featured.includes(e) && inCatalog.has(normSql(e.sql))).length;
 
-// Query.Farm runs it on Cloudflare Workers: a Run-in-Haybarn-WASM block replaces "What you
-// get" (same query, same captured result, plus live rows), and the Quick start offers the
-// hosted ATTACH as its own line rather than as an install tab.
+// Public demos can run in the page; private hosting is a separate setup path.
 const cloudflare = w.facets.cloudflare;
 const wasmDemo = cloudflare ? wasmDemoFor(w.slug) : undefined;
-const cloudflareAttach = cloudflare ? `ATTACH '${w.catalog}' AS ${w.catalog} (TYPE vgi, LOCATION '${cloudflare}');` : '';
-
-const installTabs = w.installMethods.filter(m => !(cloudflare && m.id === 'hosted')).map(m => ({ id: m.id, label: m.label, icon: m.icon, lang: 'sql', steps: m.steps.map(s => ({ title: s.title, description: s.description, code: s.code, lang: s.lang })) }));
-
 // "For authors": which declared metadata fed which part of this page.
 const coverage = [
   { label: 'Title (vgi.title)', ok: Boolean(w.title) },
@@ -190,7 +177,6 @@ const coverage = [
 const hasCredentials = w.credentials.length > 0;
 // Declared but not needed for the main data (OPTIONAL_CREDENTIALS): say so.
 const optionalCredentials = hasCredentials ? OPTIONAL_CREDENTIALS[w.slug] : undefined;
-const secretList = w.credentials.map(c => c.type);
 
 const runsOn: { label: string; icon: string }[] = [
   // One row per OS: Linux's two architectures share a line ("Linux x86-64 · ARM64").
@@ -225,7 +211,6 @@ const facts: [string, string][] = [
   ['Catalog', w.catalog],
   ['Language', w.language],
   ...(w.builtOn.length ? [['Built on', w.builtOn.join(', ')] as [string, string]] : []),
-  ...(w.release ? [['Release', w.release.tag] as [string, string]] : []),
   ...(w.license ? [['Licence', w.license] as [string, string]] : []),
   ...(w.settings.length
     ? [['Settings', w.settings.map(st => st.name).sort().join(', ')] as [string, string]]
@@ -306,147 +291,65 @@ const H2 = 'text-2xl text-soil-900';
         <span class="text-link underline decoration-link/40 underline-offset-2 group-hover:decoration-link">What's VGI?</span>
       </span>
     </a>
-    <div slot="badges" class="mt-3 flex flex-wrap items-center gap-1.5">
-      {w.release && <span class="inline-flex items-center rounded-full border border-soil-300 bg-soil-100/70 px-2.5 py-0.5 font-mono text-[12px] text-soil-700">{w.release.tag}</span>}
+    <div slot="badges" class:list={cloudflare ? 'mt-3 flex flex-wrap items-center gap-1.5' : 'hidden'}>
       <CloudflareBadge cloudflare={Boolean(cloudflare)} demo={w.facets.demo} size="md" />
     </div>
     <div class="mt-5 flex flex-wrap gap-3">
-      {wasmDemo && <span data-orchard-event="orchard_cta_click" data-orchard-cta="try_wasm" data-orchard-worker={w.slug} data-orchard-placement="connector_hero"><Button href="#try-it" variant="primary" size="md">Try the hosted demo</Button></span>}
+      {wasmDemo && <span data-orchard-event="orchard_cta_click" data-orchard-cta="try_wasm" data-orchard-worker={w.slug} data-orchard-placement="connector_hero"><Button href="#try-it" variant="primary" size="md">Try in browser</Button></span>}
       <Button href="#quick-start" variant={wasmDemo ? 'secondary' : 'primary'} size="md">Quick start</Button>
       <Button href="#catalog" variant="secondary" size="md">Explore the catalog</Button>
     </div>
+    <dl class="mt-5 flex flex-wrap gap-x-6 gap-y-3 text-sm">
+      <div><dt class="text-xs text-soil-500">Connector software</dt><dd class="mt-0.5 text-soil-800">{w.offering.pricing === 'open' ? 'Free and open source' : 'Paid'}</dd></div>
+      <div><dt class="text-xs text-soil-500">Service credentials</dt><dd class="mt-0.5 text-soil-800">{w.facets.credentialsOptional ? 'Optional' : w.facets.needsCredentials ? 'Required' : 'Not needed'}</dd></div>
+      <div><dt class="text-xs text-soil-500">Query Farm hosting</dt><dd class="mt-0.5 text-soil-800">{hosted ? <a href="#hosted" class="text-link underline underline-offset-2">Available · {usd(HOSTED_MONTHLY_MINIMUM_USD, 0)}/month organization minimum</a> : 'Not available yet'}</dd></div>
+    </dl>
   </PageHead>
 
   <div class="mx-auto w-full max-w-[1200px] px-6 py-10 sm:px-7 lg:grid lg:grid-cols-[1fr_18rem] lg:gap-10">
-    <div class="min-w-0">
-      <!-- Overview -->
-      {(showSummary || docHtml) && (
-        <section>
-          <h2 class={H2}>Overview</h2>
-          {showSummary && <p class="mt-3 text-[17px] leading-relaxed text-soil-700">{w.summary}</p>}
-          {docHtml && <div class="prose mt-3 max-w-none [&_code]:[overflow-wrap:anywhere] text-[15.5px] prose-headings:text-soil-900 prose-p:text-soil-700 prose-li:text-soil-700 prose-a:text-link prose-strong:text-soil-900 prose-code:text-soil-900 prose-code:bg-soil-100 prose-code:font-medium prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-[14px] prose-code:font-mono prose-code:before:content-none prose-code:after:content-none prose-pre:bg-rock-900 prose-pre:text-[#e9e1d3]" set:html={docHtml} />}
-        </section>
-      )}
-
-      <!-- What you get: the showcase query and its captured result, after the Overview, leading into the Quick start -->
+    <div class="min-w-0 [overflow-wrap:anywhere]">
+      <!-- Show the useful query before the reference documentation. -->
       {wasmDemo && (
-        <section id="try-it" class="qf-try mt-12 scroll-mt-32 rounded-2xl border border-[#f6c7a0] bg-[#fffaf4] p-5 sm:p-6">
+        <section id="try-it" class="qf-try scroll-mt-32 rounded-2xl border border-[#f6c7a0] bg-[#fffaf4] p-5 sm:p-6">
           <div class="flex flex-wrap items-center gap-2">
             <CloudflareBadge cloudflare size="md" />
             <span class="text-[12.5px] font-medium text-soil-600">Haybarn WASM · nothing to install</span>
           </div>
-          <h2 class={`${H2} mt-3`}>Try the hosted demo</h2>
+          <h2 class={`${H2} mt-3`}>Try it in your browser</h2>
           <p class="mt-2 text-[16px] leading-relaxed text-soil-700">
-            Query.Farm runs a public demo of {w.name} on Cloudflare Workers, to show a VGI worker on serverless infrastructure. Press Run and <a href={HAYBARN_HREF} class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">Haybarn</a> — DuckDB compiled to WebAssembly — starts in this page, attaches the hosted worker over HTTPS and runs the query{wasmDemo.title && <>: <span class="text-soil-900">{wasmDemo.title.charAt(0).toLowerCase() + wasmDemo.title.slice(1)}</span></>}.
+            Run a live query with no installation or account. Your browser connects to the public {w.name} demo hosted by Query Farm{wasmDemo.title && <>: <span class="text-soil-900">{wasmDemo.title.charAt(0).toLowerCase() + wasmDemo.title.slice(1)}</span></>}.
           </p>
-          {wasmDemo.result && <p class="mt-1 text-[13px] text-soil-500">{resultsNote(wasmDemo.result.capturedAt)} Run it for live rows.</p>}
+          {wasmDemo.result && <ResultCaption result={wasmDemo.result} liveData={liveData} />}
           <div class="mt-4">
             <WasmTryIt demo={wasmDemo} placement="connector_page" />
           </div>
         </section>
       )}
       {showcase && !wasmDemo && (
-        <section id="what-you-get" class="mt-12 scroll-mt-32">
-          <h2 class={H2}>What you get</h2>
-          {showcase.title && <p class="mt-2 text-[17px] text-soil-700">{showcase.title}</p>}
-          <p class="mt-1 text-[13px] text-soil-500">{resultsNote(showcase.result.capturedAt)}</p>
+        <section id="what-you-get" class="scroll-mt-32">
+          <h2 class={H2}>{showcase.title}</h2>
+          {showcase.note && <p class="mt-2 text-[15px] leading-relaxed text-soil-700">{showcase.note}</p>}
+          {showcase.requiresCredentials && <p class="mt-2 text-sm text-soil-700">Uses your connected account. <a href="#quick-start" class="text-link underline underline-offset-2">Set up the connector and credentials</a> to run it with your data.</p>}
+          {showcase.result && <ResultCaption result={showcase.result} liveData={liveData} />}
           <div class="mt-4">
-            <QueryResult code={formatExampleSql(showcase.sql)} result={showcase.result} />
+            <QueryResult code={formatExampleSql(showcase.sql)} result={showcase.image ? undefined : showcase.result} />
+            {showcase.image && <figure class="mt-4"><img src={showcase.image.src} alt={showcase.image.alt} width={showcase.image.width} height={showcase.image.height} class="h-auto max-w-full rounded-xl border border-soil-300" loading="lazy" /><figcaption class="mt-2 text-sm text-soil-600">{showcase.image.caption}</figcaption></figure>}
           </div>
         </section>
       )}
 
-      <!-- Quick start -->
-      <section id="quick-start" class="mt-12 scroll-mt-32">
-        <h2 class={H2}>Quick start</h2>
-        <p class="mt-2 text-soil-700">
-          The worker runs locally as a subprocess of DuckDB or <a href={HAYBARN_HREF} class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">Haybarn</a>, with no Query.Farm account needed.
-          {hosted && <>Rather not run it yourself? <a href="#hosted" class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">We can host it for you</a>.</>}
-          {hasCredentials && (optionalCredentials
-            ? <>Credentials are optional: {optionalCredentials.charAt(0).toLowerCase() + optionalCredentials.slice(1)} See <a href="#credentials" class="text-link underline decoration-link/40 underline-offset-2">step 3</a>.</>
-            : <>It calls an outside service, so some functions need your own credentials — see <a href="#credentials" class="text-link underline decoration-link/40 underline-offset-2">step 3</a>.</>)}
-        </p>
-        <h3 class="mt-6 text-[17px] font-semibold text-soil-900">1. Install the vgi extension</h3>
-        <p class="mt-1 text-[15px] text-soil-700">
-          Once per machine. On DuckDB, keep <code class="rounded bg-soil-100 px-1.5 py-0.5 font-mono text-[14px] text-soil-900">FROM query_farm</code> on
-          the <code class="rounded bg-soil-100 px-1.5 py-0.5 font-mono text-[14px] text-soil-900">LOAD</code> in later sessions.
-        </p>
-        <div class="mt-3">
-          <CodeTabs
-            tabs={[
-              { id: 'duckdb', label: 'DuckDB 2.0', icon: 'simple-icons:duckdb', lang: 'sql', title: 'setup.sql', code: VGI_SETUP.duckdb },
-              { id: 'haybarn', label: 'Haybarn', icon: 'ph:barn', lang: 'sql', title: 'setup.sql', code: VGI_SETUP.haybarn },
-            ]}
-            group="orchard-engine"
-            ariaLabel="Choose your engine"
-          />
-        </div>
-        <h3 class="mt-7 text-[17px] font-semibold text-soil-900">2. Attach the worker</h3>
-        {cloudflare && (
-          <div class="mt-3 rounded-xl border border-[#f6c7a0] bg-[#fffaf4] p-4">
-            <p class="flex flex-wrap items-center gap-2 text-[15px] font-medium text-soil-900">
-              <Icon name="ph:lightning-fill" class="h-4 w-4 text-[#a8430b]" aria-hidden="true" />Or attach the hosted demo — nothing to install
-            </p>
-            <p class="mt-1 text-[14px] text-soil-700">A public demo Query.Farm runs on Cloudflare Workers; the vgi extension talks to it over HTTPS. Fine for trying it out; for your own work, run it yourself{hosted ? <> or have Orchard host it for your team</> : null}.</p>
-            <div class="mt-3"><CodeBlock code={cloudflareAttach} lang="sql" title="attach-hosted.sql" tryable={false} /></div>
-          </div>
-        )}
-        <p class="mt-3 text-[15px] text-soil-700">{cloudflare ? 'Or run it yourself:' : 'Pick how you want to run it.'}</p>
-        <div class="mt-3">
-          {installTabs.length > 0 ? (
-            <CodeTabs tabs={installTabs} group="orchard-install" ariaLabel="Choose how to run the worker" />
-          ) : (
-            <CodeBlock code={w.attachSql} lang="sql" title="attach.sql" tryable={false} />
-          )}
-        </div>
-        {hosted ? (
-          <div id="hosted" data-orchard-view="orchard_hosted_cta_view" data-orchard-worker={hosted.key} data-orchard-placement="main" class="mt-5 flex scroll-mt-32 flex-wrap items-center justify-between gap-4 rounded-xl border border-soil-300 bg-[#fffdf7] p-5">
-            <div class="flex max-w-[60ch] gap-4">
-              <span class="flex h-11 w-11 flex-none items-center justify-center rounded-lg border border-field-400/40 bg-field-400/10 text-field-700" aria-hidden="true">
-                <Icon name="ph:cloud-check" class="h-6 w-6" />
-              </span>
-              <div>
-              <h3 class="text-[17px] font-semibold text-soil-900">Run this hosted</h3>
-              <p class="mt-1 text-[15px] text-soil-700">
-                Query.Farm runs {w.name} on Fly.io for your team: pick a size and how many instances, then attach it with no keys in your SQL.
-                {hostedPrice}
-              </p>
-              </div>
-            </div>
-            <div class="flex flex-wrap gap-3">
-              <span data-orchard-event="orchard_hosted_cta_click" data-orchard-worker={hosted.key} data-orchard-placement="main"><Button href={hostedHref} variant="primary" size="sm">Run this hosted</Button></span>
-              <span data-orchard-event="orchard_hosted_learn_click" data-orchard-worker={hosted.key} data-orchard-placement="main"><Button href="/products/orchard/hosted/" variant="ghost" size="sm">How hosting works</Button></span>
-            </div>
-          </div>
-        ) : (
-          <p id="self-run" class="mt-5 rounded-xl border border-soil-200 bg-soil-100/60 px-5 py-4 text-[15px] text-soil-700">
-            {cloudflare
-              ? <>The hosted demo is shared and public. Query.Farm doesn't offer a private, hosted deployment of this worker for your team yet; for that, run it yourself with the instructions above.</>
-              : <>Query.Farm doesn't host this worker yet; run it yourself with the instructions above.</>}
-          </p>
-        )}
-        {hasCredentials && (
-          <>
-            <h3 class="mt-7 text-[17px] font-semibold text-soil-900">3. Add your credentials{optionalCredentials && <span class="ml-1.5 align-middle text-[13px] font-medium text-soil-500">(optional)</span>}</h3>
-            <p class="mt-1 text-[15px] text-soil-700">
-              Create a DuckDB secret of type {secretList.map((t, i) => <>{i > 0 && (i === secretList.length - 1 ? ' or ' : ', ')}<a href={`#secret-${t}`} class="font-mono text-link underline decoration-link/40 underline-offset-2">{t}</a></>)} — the keys and a ready-to-fill
-              <code class="rounded bg-soil-100 px-1.5 py-0.5 font-mono text-[14px] text-soil-900">CREATE SECRET</code> are under <a href="#credentials" class="text-link underline decoration-link/40 underline-offset-2">Credentials</a>.
-            </p>
-          </>
-        )}
-        {firstQuery && (
-          <>
-            <h3 class="mt-7 text-[17px] font-semibold text-soil-900">{hasCredentials ? 4 : 3}. Run a query</h3>
-            <p class="mt-1 text-[15px] text-soil-700">
-              {showcase && normSql(showcase.sql) === normSql(firstQuery)
-                ? <>The query from <a href={wasmDemo ? '#try-it' : '#what-you-get'} class="text-link underline decoration-link/40 underline-offset-2">{wasmDemo ? 'Try the hosted demo' : 'What you get'}</a>; more under <a href="#examples" class="text-link underline decoration-link/40 underline-offset-2">Examples</a>.</>
-                : <>A first query; more under <a href="#examples" class="text-link underline decoration-link/40 underline-offset-2">Examples</a>.</>}
-            </p>
-            <div class="mt-3">
-              <CodeBlock code={formatExampleSql(firstQuery)} lang="sql" title="query.sql" tryable={false} />
-            </div>
-          </>
-        )}
+      <WorkerSetup worker={w} firstQuery={firstQuery} hostedPrice={hostedPrice} />
+      <!-- Overview -->
+      {(showSummary || docHtml) && (
+        <section class="mt-12">
+          <h2 class={H2}>Overview</h2>
+          {showSummary && <p class="mt-3 text-[17px] leading-relaxed text-soil-700">{w.summary}</p>}
+          {docHtml && <div class="prose mt-3 max-w-none [&_code]:[overflow-wrap:anywhere] text-[15.5px] prose-headings:text-soil-900 prose-p:text-soil-700 prose-li:text-soil-700 prose-a:text-link prose-strong:text-soil-900 prose-code:text-soil-900 prose-code:bg-soil-100 prose-code:font-medium prose-code:px-1.5 prose-code:py-0.5 prose-code:rounded prose-code:text-[14px] prose-code:font-mono prose-code:before:content-none prose-code:after:content-none prose-pre:bg-rock-900 prose-pre:text-[#e9e1d3]" set:html={docHtml} />}
+        </section>
+      )}
+
+
+      <section aria-label="Connection reference">
         {w.attach_options.length > 0 && (
           <div class="mt-5 rounded-xl border border-soil-300 bg-[#fffdf7] p-4">
             <h3 class="text-[15px] font-semibold text-soil-900">ATTACH options</h3>
@@ -537,7 +440,6 @@ const H2 = 'text-2xl text-soil-900';
       {examples.length > 0 && (
         <section id="examples" class="mt-12 scroll-mt-32">
           <h2 class={H2}>Try these queries</h2>
-          {anyExampleResult && <p class="mt-1 text-[13px] text-soil-500">{resultsNote(anyExampleResult.capturedAt)}</p>}
           <div class="mt-4 flex flex-col gap-4">
             {[featured, moreExamples].map((list, i) =>
               list.length === 0 ? null : i === 0 ? (
@@ -550,7 +452,8 @@ const H2 = 'text-2xl text-soil-900';
                         {e.description}
                       </p>
                     )}
-                    <QueryResult code={formatExampleSql(e.sql)} result={sampleResult(w, e.sql)} />
+                    <QueryResult code={formatExampleSql(e.sql)} result={e.result} />
+                    {e.result && <ResultCaption result={e.result} liveData={liveData} />}
                     {e.uses.length > 0 && (
                       <p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-soil-500">
                         Uses
@@ -575,7 +478,8 @@ const H2 = 'text-2xl text-soil-900';
                             {e.description}
                           </p>
                         )}
-                        <QueryResult code={formatExampleSql(e.sql)} result={sampleResult(w, e.sql)} />
+                        <QueryResult code={formatExampleSql(e.sql)} result={e.result} />
+                        {e.result && <ResultCaption result={e.result} liveData={liveData} />}
                         {e.uses.length > 0 && (
                           <p class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-soil-500">
                             Uses
@@ -661,7 +565,7 @@ const H2 = 'text-2xl text-soil-900';
           )}
           {hosted ? (
             <div class="mt-4 border-t border-soil-200 pt-3">
-              <p class="text-[13px] text-soil-700">Or let Query.Farm run it: Fly.io cost + {Math.round((HOSTED_MARKUP - 1) * 100)}%{licenseUsd > 0 ? ', plus a license' : ''}.</p>
+              <p class="text-[13px] text-soil-700">Query Farm hosting: {usd(HOSTED_MONTHLY_MINIMUM_USD, 0)} monthly minimum per organization. Usage counts toward it.</p>
               <span class="mt-2 inline-block" data-orchard-event="orchard_hosted_cta_click" data-orchard-worker={hosted.key} data-orchard-placement="sidebar"><Button href={hostedHref} variant="secondary" size="sm"><Icon name="ph:cloud-check" class="h-4 w-4" aria-hidden="true" />Run this hosted</Button></span>
             </div>
           ) : (

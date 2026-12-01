@@ -23,6 +23,7 @@ import multiprocessing as mp
 import os
 import tomllib
 from typing import Any
+from runtime_policy import require_engine, require_worker_protocol, use_github_auth
 
 
 def _sql_str(s: str) -> str:
@@ -34,11 +35,14 @@ def probe(w: dict[str, Any]) -> dict[str, Any]:
 
     out: dict[str, Any] = {"repo": w["name"]}
     try:
+        use_github_auth()
         if w.get("directory"):
             os.chdir(w["directory"])
         con = duckdb.connect()
+        require_engine(con)
         con.execute("LOAD vgi")
         loc = w["location"]
+        out["protocol_version"] = require_worker_protocol(con, loc)
         cat = con.execute(f"SELECT * FROM vgi_catalogs({_sql_str(loc)})").fetchall()[0][0]
         opts = "".join(f", {k.replace('-', '_').upper()} {_sql_str(str(v))}"
                        for k, v in (w.get("attach_options") or {}).items())

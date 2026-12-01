@@ -1,0 +1,179 @@
+---
+import { HAYBARN_HREF } from '../../lib/haybarn-link';
+import Button from '../ui/Button.astro';
+import CodeBlock from '../ui/CodeBlock.astro';
+import CodeTabs from '../ui/CodeTabs.astro';
+import WorkerCredentialSteps from './WorkerCredentialSteps.astro';
+import { VGI_SETUP, OPTIONAL_CREDENTIALS, pinnedInstallMethods, type Worker } from '../../data/vgi-workers';
+import { formatExampleSql } from '../../data/vgi-workers/format-sql';
+import { hostedWorker, consoleNewHref, HOSTED_MONTHLY_MINIMUM_USD } from '../../lib/orchard/hostable';
+import { usd } from '../../lib/orchard/pricing';
+interface Props { worker: Worker; firstQuery?: string; hostedPrice: string; }
+const { worker: w, firstQuery, hostedPrice } = Astro.props;
+const hosted = hostedWorker(w.repo);
+const optional = OPTIONAL_CREDENTIALS[w.slug];
+const credentials = w.credentials.length > 0;
+const modes = [
+  { id: 'local', label: 'On your machine', anchor: 'run-local' },
+  { id: 'self', label: 'Self-host', anchor: 'self-hosted' },
+  { id: 'managed', label: 'Query Farm hosted', anchor: 'hosted' },
+];
+const engineTabs = [
+  { id: 'duckdb', label: 'DuckDB', icon: 'simple-icons:duckdb', lang: 'sql', title: 'setup.sql', code: VGI_SETUP.duckdb },
+  { id: 'haybarn', label: 'Haybarn', icon: 'ph:barn', lang: 'sql', title: 'setup.sql', code: VGI_SETUP.haybarn },
+];
+const installTabs = w.installMethods.filter(m => m.id !== 'hosted').map(m => ({ id: m.id, label: m.label, icon: m.icon, lang: 'sql', steps: m.steps }));
+const pinnedTabs = pinnedInstallMethods(w).map(m => ({ id: m.id, label: m.label, icon: m.icon, lang: 'sql', steps: m.steps }));
+const environment = w.verification?.environment;
+const verifiedOn = w.verification?.checked_at && new Date(w.verification.checked_at).toLocaleDateString('en-US', {
+  month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+const technicalFacts = [
+  ['Verified connector release', w.release?.tag],
+  ['Engine', environment?.engine_version ? String(environment.engine_version).replace(/^v/, '') : null],
+  ['VGI protocol', environment?.protocol_version ? String(environment.protocol_version) : null],
+  ['Verified on', verifiedOn],
+].filter(([, value]) => value);
+const releaseHref = w.release ? `${w.repo_url}/releases/tag/${encodeURIComponent(w.release.tag)}` : null;
+const remoteAttach = `ATTACH '${w.catalog}' AS ${w.catalog}\n  (TYPE vgi, LOCATION 'https://your-connector.example.com');`;
+const stepClass = 'mt-7 text-[17px] font-semibold text-soil-900';
+---
+<section id="quick-start" class="worker-setup mt-12 scroll-mt-32">
+  <h2 class="text-2xl text-soil-900">Quick start</h2>
+  <p class="mt-2 text-soil-700">Choose where to run {w.name}, then follow the steps below.</p>
+  <div role="tablist" aria-label="Where to run this connector" class="mt-5 flex flex-wrap gap-x-4 border-b border-soil-300">
+    {modes.map((m, i) => (
+      <button type="button" role="tab" id={`setup-tab-${m.id}`} data-run-tab={m.id} aria-controls={m.anchor} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1} class="setup-tab border-b-2 border-transparent px-1 py-3 text-sm font-semibold text-soil-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-link">
+        {m.label}
+      </button>
+    ))}
+  </div>
+
+  {modes.map((m, i) => (
+    <div role="tabpanel" id={m.anchor} data-run-panel={m.id} aria-labelledby={`setup-tab-${m.id}`} hidden={i !== 0} class="scroll-mt-32 pt-4">
+      {m.id === 'managed' ? hosted ? (
+        <>
+          <p class="text-[15px] leading-relaxed text-soil-700">Query Farm operates {w.name} for your team. Hosting has a {usd(HOSTED_MONTHLY_MINIMUM_USD, 0)} monthly minimum per organization; usage counts toward it. {hostedPrice}</p>
+          <h3 class={stepClass}>1. Create your hosted connector</h3>
+          <p class="mt-2 text-[15px] text-soil-700">Open the console, choose your organization and deployment size, and add any service credentials there.</p>
+          <div class="mt-3 flex flex-wrap items-center gap-4" data-orchard-view="orchard_hosted_cta_view" data-orchard-worker={hosted.key} data-orchard-placement="main">
+            <span data-orchard-event="orchard_hosted_cta_click" data-orchard-worker={hosted.key} data-orchard-placement="main"><Button href={consoleNewHref(hosted)} variant="primary" size="sm">Set up hosted {w.name}</Button></span>
+            <a href="/products/orchard/hosted/" class="text-sm text-link underline underline-offset-2">Hosting &amp; pricing</a>
+          </div>
+          <h3 class={stepClass}>2. Install the vgi extension</h3>
+          <div class="mt-3"><CodeTabs tabs={engineTabs} group="orchard-engine" ariaLabel="Choose your engine" /></div>
+          <h3 class={stepClass}>3. Attach your deployment</h3>
+          <p class="mt-2 text-[15px] text-soil-700">Copy the ATTACH statement from your deployment in the console and run it in DuckDB or <a href={HAYBARN_HREF} class="text-link underline">Haybarn</a>. Use <code class="font-mono">{w.catalog}</code> as the catalog alias for the query below.</p>
+        </>
+      ) : (
+        <p class="text-[15px] leading-relaxed text-soil-700">Query Farm hosting is not available for {w.name} yet. Choose “On your machine” or “Self-host” to run it yourself, or <a href="/consulting/" class="text-link underline">talk to us about hosting</a>.</p>
+      ) : (
+        <>
+          <p class="text-[15px] leading-relaxed text-soil-700">{m.id === 'local' ? <>The connector runs alongside DuckDB or Haybarn. No Query Farm account is needed.</> : <>Run the connector on a server you manage. You operate the service and choose who can connect.</>}</p>
+          {m.id === 'self' && (
+            <>
+              <h3 class={stepClass}>1. Deploy the connector on your server</h3>
+              <p class="mt-2 text-[15px] leading-relaxed text-soil-700">Follow the <a href={w.repo_url} class="text-link underline">connector’s deployment instructions</a>. Use its supported HTTP transport, or launch it remotely over SSH. The <a href="/vgi/connect-to-a-worker/#local-or-distributed" class="text-link underline">connection guide</a> explains both options.</p>
+            </>
+          )}
+          <h3 class={stepClass}>{m.id === 'local' ? 1 : 2}. Install the vgi extension</h3>
+          <p class="mt-1 text-[15px] text-soil-700">Run this in your SQL client. On DuckDB, keep <code class="font-mono">FROM query_farm</code> on LOAD in later sessions.</p>
+          <div class="mt-3"><CodeTabs tabs={engineTabs} group="orchard-engine" ariaLabel="Choose your engine" /></div>
+          <h3 class={stepClass}>{m.id === 'local' ? 2 : 3}. Attach the connector</h3>
+          {m.id === 'local' ? (
+            <div class="mt-3">
+              {installTabs.length ? <CodeTabs tabs={installTabs} group="orchard-install" ariaLabel="Choose an installation method" /> : <CodeBlock code={w.attachSql} lang="sql" title="attach.sql" tryable={false} />}
+            </div>
+          ) : (
+            <>
+              <p class="mt-2 text-[15px] leading-relaxed text-soil-700">For an HTTP deployment, replace the example URL with your endpoint. Add the <a href="/vgi/authentication/" class="text-link underline">authentication options</a> your deployment requires. For SSH, use the <a href="/vgi/connect-to-a-worker/#ssh" class="text-link underline">SSH connection instructions</a>.</p>
+              <div class="mt-3"><CodeBlock code={remoteAttach} lang="sql" title="attach-server.sql" tryable={false} /></div>
+            </>
+          )}
+          {credentials && (
+            <>
+              <h3 class={stepClass}>{m.id === 'local' ? 3 : 4}. Add service credentials{optional && ' (optional)'}</h3>
+              <WorkerCredentialSteps credentials={w.credentials} optional={optional} />
+            </>
+          )}
+        </>
+      )}
+      {firstQuery && (m.id !== 'managed' || hosted) && (
+        <>
+          <h3 class={stepClass}>{m.id === 'managed' ? 4 : (m.id === 'local' ? 3 : 4) + Number(credentials)}. Run a query</h3>
+          <div class="mt-3"><CodeBlock code={formatExampleSql(firstQuery)} lang="sql" title="query.sql" tryable={false} /></div>
+          <a href="#examples" class="mt-3 inline-block text-sm text-link underline underline-offset-2">More example queries →</a>
+        </>
+      )}
+    </div>
+  ))}
+
+  <div class="mt-8 divide-y divide-soil-200 border-y border-soil-200">
+    <details id="technical-details" class="scroll-mt-32 py-4">
+      <summary class="cursor-pointer rounded-sm text-[15px] font-semibold text-soil-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-link">Technical details</summary>
+      <dl class="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+        {technicalFacts.map(([label, value]) => (
+          <div><dt class="text-soil-500">{label}</dt><dd class="mt-0.5 text-soil-900">{value}</dd></div>
+        ))}
+      </dl>
+      {releaseHref && <a href={releaseHref} class="mt-3 inline-block text-sm text-link underline underline-offset-2">Release notes on GitHub</a>}
+    </details>
+    {w.release && (
+      <details id="pin-version" class="scroll-mt-32 py-4">
+        <summary class="cursor-pointer rounded-sm text-[15px] font-semibold text-soil-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-link">Pin a version for production</summary>
+        {pinnedTabs.length ? (
+          <>
+            <p class="mt-3 text-sm leading-relaxed text-soil-700">When running the connector yourself, keep a specific release until you’re ready to upgrade. Replace the ATTACH statement above with this one and follow the same extension and credential setup.</p>
+            <div class="mt-4"><CodeTabs tabs={pinnedTabs} group="orchard-install" ariaLabel="Choose a pinned installation method" /></div>
+          </>
+        ) : (
+          <p class="mt-3 text-sm leading-relaxed text-soil-700">The public demo follows the release deployed by Query Farm. To control the version, deploy the <a href={releaseHref} class="text-link underline">release source</a> on a server you manage, then connect to your endpoint.</p>
+        )}
+      </details>
+    )}
+  </div>
+</section>
+<style>
+  .setup-tab[aria-selected="true"] { border-color: var(--color-field-700); color: var(--color-field-700); }
+</style>
+<noscript><style>.worker-setup [data-run-panel][hidden] { display: block; } .worker-setup [role="tablist"] { display: none; }</style></noscript>
+<script>
+  document.querySelectorAll<HTMLElement>('.worker-setup').forEach(root => {
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-run-tab]'));
+    const panels = Array.from(root.querySelectorAll<HTMLElement>('[data-run-panel]'));
+    function select(id: string) {
+      for (const tab of tabs) {
+        const on = tab.dataset.runTab === id;
+        tab.setAttribute('aria-selected', String(on));
+        tab.tabIndex = on ? 0 : -1;
+      }
+      for (const panel of panels) panel.hidden = panel.dataset.runPanel !== id;
+    }
+    for (const [i, tab] of tabs.entries()) {
+      tab.addEventListener('click', () => {
+        select(tab.dataset.runTab!);
+        const panel = panels.find(p => p.dataset.runPanel === tab.dataset.runTab)!;
+        history.replaceState(null, '', `#${panel.id}`);
+      });
+      tab.addEventListener('keydown', event => {
+        const keys: Record<string, number> = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 };
+        const next = keys[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        const target = tabs[(next + tabs.length) % tabs.length];
+        target.click();
+        target.focus();
+      });
+    }
+    function revealAnchor() {
+      const id = location.hash.slice(1);
+      const panel = panels.find(p => p.id === id);
+      if (panel) {
+        select(panel.dataset.runPanel!);
+        requestAnimationFrame(() => panel.scrollIntoView());
+      }
+    }
+    window.addEventListener('hashchange', revealAnchor);
+    revealAnchor();
+  });
+</script>

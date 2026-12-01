@@ -20,13 +20,19 @@ function topLevel(src: string): boolean[] {
   const top: boolean[] = new Array(src.length).fill(false);
   let depth = 0;
   let quote: string | null = null;
+  let backslashEscapes = false;
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
     if (quote) {
+      if (backslashEscapes && ch === '\\') { i++; continue; }
+      if (ch === quote && src[i + 1] === quote) { i++; continue; }
       if (ch === quote) quote = null;
       continue;
     }
-    if (ch === "'" || ch === '"') quote = ch;
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      backslashEscapes = ch === "'" && /(?:^|[^\w])e$/i.test(src.slice(0, i));
+    }
     else if (ch === '(') depth++;
     else if (ch === ')') depth = Math.max(0, depth - 1);
     else if (depth === 0) top[i] = true;
@@ -66,10 +72,11 @@ function wrapList(head: string, body: string, indent: string): string {
 }
 
 export function formatExampleSql(sql: string): string {
-  const src = sql.trim().replace(/\s+/g, (m) => (m.includes('\n') ? m : ' '));
+  // Preserve literal bytes, comments and multi-statement boundaries exactly.
+  const src = sql.trim();
   if (cache.has(src)) return cache.get(src)!;
   let out = src;
-  if (!src.includes('\n') && src.length > MAX_LINE) {
+  if (!src.includes('\n') && src.length > MAX_LINE && !/--|\/\*|\$[a-z_]*\$/i.test(src)) {
     try {
       // 1. Break before each top-level clause keyword.
       const top = topLevel(src);

@@ -62,6 +62,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 from typing import Any
+from runtime_policy import require_engine, require_worker_protocol, require_protocol_version
 
 ORG = "Query-farm"
 HERE = Path(__file__).resolve().parent
@@ -333,6 +334,9 @@ def phase_github(args: argparse.Namespace) -> None:
     work = Path(args.work)
     work.mkdir(parents=True, exist_ok=True)
     rows = resolve_inventory(args)
+    if getattr(args, "existing_only", False):
+        existing = {w["repo"] for w in json.loads(DEFAULT_OUT.read_text())["workers"]}
+        rows = [row for row in rows if row["repo"] in existing]
     with cf.ThreadPoolExecutor(12) as ex:
         results = list(ex.map(fetch_github, rows))
     public = [r for r in results if r.get("visibility") == "public"]
@@ -703,9 +707,12 @@ def phase_catalog_one(args: argparse.Namespace) -> None:
         if cwd is not None:
             os.chdir(cwd)
         from vgi_lint_check.core import with_attached_catalog
-
+        def checked_catalog(cat, con):
+            require_engine(con)
+            result["protocol_version"] = require_worker_protocol(con, loc)
+            return serialize_catalog(cat, con)
         result["catalog"] = with_attached_catalog(
-            loc, serialize_catalog, install=False, spatial=False)
+            loc, checked_catalog, install=False, spatial=False)
     except BaseException as e:  # noqa: BLE001 - record any failure, never crash the fleet run
         msg = " ".join(str(e).split())
         result["status"] = "attach_failed"
@@ -747,6 +754,7 @@ def phase_catalog(args: argparse.Namespace) -> None:
     import haybarn
 
     con = haybarn.connect()
+    require_engine(con)
     con.execute("FORCE INSTALL vgi FROM community")
     con.close()
 
@@ -815,6 +823,10 @@ def from_dump(d: dict[str, Any]) -> dict[str, Any]:
     """Adapt a `vgi-lint dump` document (schema_version 1) to the harvest shape."""
     v = d.get("verify") or {}
     lint = d.get("lint") or {}
+    if d.get("verified"):
+        require_protocol_version((d.get("environment") or {}).get("protocol_version"))
+        if (d.get("environment") or {}).get("engine_version") != "v2.0.1":
+            raise ValueError("Orchard catalog verification requires engine 2.0.1")
     return {
         "status": "ok" if d.get("status") in (None, "ok") and d.get("catalog") else d.get("status") or "attach_failed",
         "error": d.get("error"),
@@ -848,12 +860,17 @@ def run_block(method: Any, run_cmd: Any, loc_example: Any, verified_loc: Any,
     loc = verified_loc or ""
     if loc.startswith("github-auto://"):
         run["github_auto"] = loc
+        run["location_example"] = loc
     elif loc.startswith("uvx "):
         run["uvx"] = loc
         run["script"] = loc.rsplit(" ", 1)[-1]
+        run["command"] = run["location_example"] = loc
+    elif loc.startswith("uv run "):
+        run["command"] = run["location_example"] = loc
     elif loc.startswith(("docker://", "oci://")):
         run["docker"] = loc
         run["method"] = "docker"
+        run["command"] = run["location_example"] = loc
     return run
 
 
@@ -965,6 +982,8 @@ def apply_listing_facets(workers: list[dict[str, Any]], inventory: Path) -> int:
         # The hosted URL lives only in inventory.toml (location, else cloudflare): refresh the
         # user-facing LOCATION too, so moving a worker to a new domain is one line + `facets`.
         hosted = opts.get("location") or opts.get("cloudflare")
+        if hosted:
+            hosted = hosted.replace("{tag}", (w.get("release") or {}).get("tag") or "main")
         run = w.get("run")
         if hosted and isinstance(run, dict) and run.get("location_example") != hosted:
             run["location_example"] = hosted
@@ -1040,7 +1059,7 @@ def user_location(g: dict[str, Any]) -> tuple[str, str | None]:
     repo, rel = g["repo"], g.get("release") or {}
     tag = rel.get("tag", "main")
     if g.get("location"):
-        return g["location"], None
+        return g["location"].replace("{tag}", tag), None
     if g.get("run") == "docker":
         return f"docker://ghcr.io/{ORG.lower()}/{repo}:{tag.removeprefix('v')}", None
     lang = g["language"]
@@ -1146,6 +1165,7 @@ def main() -> None:
     p = sub.add_parser("github")
     common(p)
     inventory_args(p)
+    p.add_argument("--existing-only", action="store_true", help="Refresh only workers already in the website catalog")
     p.set_defaults(fn=phase_github)
 
     p = sub.add_parser("catalog")

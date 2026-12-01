@@ -7,7 +7,7 @@
 import { catalogFileSchema, type WorkerRecord, type WorkerFunction, type WorkerTable, type WorkerSchema } from './schema';
 import { categories, categoriesFor, families, familyFor, groups, searchAliases, tintClasses } from './taxonomy.mjs';
 import { workerIcons } from './icons.mjs';
-import { formatExampleSql } from './format-sql';
+import { exampleSql, isProbeExample, chooseLeadExample, type ShowcaseQuery } from './example-sql';
 import showcaseFile from './showcase.json';
 import descriptionOverrides from './descriptions.json';
 // The repo list the harvest works from; read here only to check every worker it includes has a category.
@@ -17,11 +17,18 @@ import inventoryToml from '../../../scripts/vgi-workers/inventory.toml?raw';
 const files = import.meta.glob(['./catalog.generated.json', './catalog.fixture.json'], { eager: true, import: 'default' });
 const raw = files['./catalog.generated.json'] ?? files['./catalog.fixture.json'] ?? { generated_at: '', workers: [] };
 const parsed = catalogFileSchema.parse(raw);
+const staleVerification = parsed.workers.filter(w => w.verification?.verified && (
+  !/^3\.4(?:\.\d+)?$/.test(String(w.verification.environment?.protocol_version ?? ''))
+  || w.verification.environment?.engine_version !== 'v2.0.1'
+));
+if (staleVerification.length) {
+  throw new Error(`Orchard requires engine 2.0.1 and VGI protocol 3.4 verification. Refresh: ${staleVerification.map(w => w.repo).join(', ')}`);
+}
 
 // Captured sample results (scripts/vgi-workers/capture-results.py), keyed by repo then
 // normalised SQL. Optional: a page without one just shows the query.
 const resultFiles = import.meta.glob('./results.generated.json', { eager: true, import: 'default' });
-type RawResult = { columns: string[]; types: string[]; rows: unknown[][]; more: boolean };
+type RawResult = { columns: string[]; types: string[]; rows: unknown[][]; more: boolean; captured_at?: string; protocol_version?: string; engine_version?: string; release_tag?: string };
 const rawResults = (resultFiles['./results.generated.json'] ?? { workers: {} }) as {
   workers: Record<string, { captured_at: string; results: Record<string, RawResult> }>;
 };
@@ -102,7 +109,7 @@ function copyFormatsFor(repo: string, catalog: string): CopyFormat[] {
   });
 }
 // Hand-picked "what you get" queries (showcase.json), keyed by slug.
-const SHOWCASE = showcaseFile as unknown as Record<string, { title: string; sql: string } | string>;
+const SHOWCASE = showcaseFile as unknown as Record<string, ShowcaseQuery | string>;
 
 export const generatedAt = parsed.generated_at;
 
@@ -528,7 +535,7 @@ export function hostingFor(w: Pick<WorkerRecord, 'repo' | 'cloudflare' | 'demo'>
  *  (a worker appears here as soon as inventory.toml names its URL; its page once harvested). */
 export const cloudflareInventory = inventoryEntries.filter((e): e is InventoryEntry & { cloudflare: string } => Boolean(e.cloudflare));
 
-function installMethods(w: WorkerRecord): InstallMethod[] {
+function installMethods(w: WorkerRecord, pinned = false): InstallMethod[] {
   const out: InstallMethod[] = [];
   const assets = w.release?.assets ?? [];
   const tarballs = assets.filter(a => /_(amd64|arm64)$/.test(a.platform) && a.name.endsWith('.tar.gz'));
@@ -564,9 +571,11 @@ function installMethods(w: WorkerRecord): InstallMethod[] {
       steps: [
         {
           title: 'Attach the release directly',
-          description: `The vgi extension finds the latest release (currently ${w.release?.tag}), downloads the build for your platform (${tarballs.map(a => platformLabel(a.platform)).join(', ')}), checks its SHA-256 and caches it. To pin a version, add the tag: ${githubAuto(w)}@${w.release?.tag}`,
+          description: pinned
+            ? 'Uses the verified release each time you attach the connector.'
+            : 'Downloads the latest release for your platform and caches it locally.',
           lang: 'sql',
-          code: attachSql(w, githubAuto(w)),
+          code: attachSql(w, `${githubAuto(w)}${pinned && w.release ? `@${w.release.tag}` : ''}`),
         },
       ],
     });
@@ -619,6 +628,11 @@ function installMethods(w: WorkerRecord): InstallMethod[] {
     });
 
   return out;
+}
+
+/** Published release pins for readers who need repeatable installations. */
+export function pinnedInstallMethods(w: WorkerRecord): InstallMethod[] {
+  return w.release ? installMethods(w, true).filter(method => method.id !== 'hosted') : [];
 }
 
 const LANG_TOKEN = /^(python|rust|go|golang|typescript|ts|java|bun)$/i;
@@ -715,7 +729,7 @@ function enrich(w: WorkerRecord): Worker {
 
   return {
     ...w,
-    example_queries: w.example_queries.filter(e => !e.sql || !introspectionOnly(e.sql)),
+    example_queries: w.example_queries.filter(e => !e.sql || !introspectionOnly(e.sql)).map(e => ({ ...e, sql: exampleSql(e.sql) })),
     name: workerName(w.slug),
     displayTitle: w.title || w.tagline || w.repo,
     // The worker's own vgi.subtitle first: the GitHub description is a fallback, since
@@ -781,9 +795,8 @@ export function resultScore(r: SampleResult | undefined): number {
 
 type ExampleLike = { sql?: string | null; title?: string | null; description?: string | null };
 
-/** The worker's "what you get" query: the hand-picked one in showcase.json if its result
- *  was captured, else the first example whose captured result is a real table (2+ rows,
- *  2+ columns). Undefined when nothing has a result to show. */
+/** A captured demonstration, excluding schema probes, assertions and fixtures.
+ *  Use leadExampleFor for page content: curated SQL does not require captured output. */
 export function showcaseFor(w: { repo: string; slug?: string; example_queries: ExampleLike[] }): { title: string | null; sql: string; result: SampleResult } | undefined {
   const pick = SHOWCASE[w.slug ?? w.repo.replace(/^vgi-/, '')];
   if (pick && typeof pick === 'object') {
@@ -791,29 +804,38 @@ export function showcaseFor(w: { repo: string; slug?: string; example_queries: E
     if (result) return { title: pick.title, sql: pick.sql, result };
   }
   for (const e of w.example_queries) {
-    if (!e.sql || introspectionOnly(e.sql)) continue;
+    if (!e.sql || introspectionOnly(e.sql) || isProbeExample(e.sql)) continue;
     const result = sampleResult(w, e.sql);
-    if (result && result.rows.length >= 2 && result.columns.length >= 2) return { title: e.title || e.description || null, sql: e.sql, result };
+    if (result && result.rows.length >= 1 && result.columns.length >= 2) return { title: e.title || e.description || null, sql: e.sql, result };
   }
   return undefined;
 }
 
 /** The hand-picked showcase query for a slug (showcase.json), whether or not its result was captured. */
-export function showcaseQuery(slug: string): { title: string; sql: string } | undefined {
+export function showcaseQuery(slug: string): ShowcaseQuery | undefined {
   const pick = SHOWCASE[slug];
   return pick && typeof pick === 'object' ? pick : undefined;
 }
 
-/** The query shown under the ATTACH: the showcase if there is one, else the first example. */
-export function starterQuery(w: { repo: string; example_queries: ExampleLike[] }): string | undefined {
-  return showcaseFor(w)?.sql ?? w.example_queries.find(e => e.sql && !introspectionOnly(e.sql))?.sql ?? undefined;
+/** The page's lead example, even when its result needs credentials or hasn't been captured. */
+export function leadExampleFor(w: { repo: string; slug?: string; example_queries: ExampleLike[] }): (ShowcaseQuery & { result?: SampleResult }) | undefined {
+  const chosen = chooseLeadExample(showcaseQuery(w.slug ?? w.repo.replace(/^vgi-/, '')), () => showcaseFor(w));
+  if (!chosen) return undefined;
+  const result = sampleResult(w, chosen.sql);
+  return { ...chosen, title: chosen.title && chosen.title.length <= 100 ? chosen.title : 'See what you can query', result: result?.rows.length ? result : undefined };
+}
+
+/** Setup and the demonstration always use the same chosen query. */
+export function starterQuery(w: { repo: string; slug?: string; example_queries: ExampleLike[] }): string | undefined {
+  return leadExampleFor(w)?.sql;
 }
 
 /** The captured result for one of a worker's queries, if there is one. */
 export function sampleResult(w: { repo: string }, sql: string): SampleResult | undefined {
   const rw = rawResults.workers[w.repo];
   const r = rw?.results[normSql(sql)];
-  return r && { ...r, capturedAt: rw.captured_at };
+  return r && /^3\.4(?:\.\d+)?$/.test(r.protocol_version ?? '') && r.engine_version === '2.0.1'
+    ? { ...r, capturedAt: r.captured_at ?? rw.captured_at } : undefined;
 }
 export const workersInCategory = (id: string) => workers.filter(w => w.categoryIds.includes(id));
 export const languages = Array.from(new Set(workers.map(w => w.language))).sort();

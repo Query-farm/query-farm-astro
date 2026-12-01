@@ -67,6 +67,42 @@ npm run generate:orchard-hostable
 
 Workers missing from the file stay listed with their self-run instructions.
 
+### Orchard release freshness
+
+Run the metadata-only release check with Node.js 22 and either an authenticated
+GitHub CLI or `GH_TOKEN` / `GITHUB_TOKEN`:
+
+```sh
+npm run check:orchard-releases
+# Optional machine-readable report, including every checked worker:
+npm run check:orchard-releases -- --report .cache/orchard-releases.json
+```
+
+The checker reads the website's `catalog.generated.json` and compares every
+`release.tag` with GitHub's designated
+[`Repository.latestRelease`](https://docs.github.com/en/graphql/reference/repos#repository) in batches of
+50 repositories. It also checks explicit release pins in generated install
+commands, verification locations, and download URLs. It rejects missing releases,
+drafts, prereleases, inconsistent references, and incomplete API responses.
+Exit codes are 0 for current, 1 for stale/inconsistent data, and 2 when the check
+cannot verify freshness. No worker, SQL query, or binary download is involved;
+the check does not rewrite the catalog. Hosted endpoints' deployed versions are
+outside this metadata check.
+
+`deploy.yml` runs the check before installing dependencies, so stale pins block
+PR validation and deployment. `orchard-releases.yml` also runs daily and on manual
+dispatch to catch releases between website commits. Both use the built-in
+read-only GitHub token and write an Actions summary plus a JSON artifact. Ordinary
+`npm run build` stays offline with respect to release freshness.
+
+If a release has changed, refresh its catalog and verification together instead
+of changing the displayed tag alone. `harvest.py github --existing-only --work DIR`
+fetches current release metadata; `refresh-protocol.py --work DIR --only REPO`
+verifies selected workers locally on engine 2.0.1 / protocol 3.4 before the harvest
+merge. Keep matching dumps for every included release; reuse current
+dumps with `--resume` or run a full refresh. Worker execution belongs in that
+explicit refresh workflow, not the release-freshness CI job.
+
 ## Project map
 
 - `src/pages/` — Astro routes and static endpoints

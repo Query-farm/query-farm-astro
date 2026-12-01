@@ -5,6 +5,7 @@
 // see src/scripts/orchard-worker-search.ts.
 import { Icon } from 'astro-icon/components';
 import WorkerCard from './WorkerCard.astro';
+import { RECOGNISABLE_CONNECTORS } from './landing/landing-data';
 import { categories, groups, familyFor, workers as allWorkers, workersInCategory, type Worker } from '../../data/vgi-workers';
 
 interface Props {
@@ -21,7 +22,15 @@ const railGroups = groups
   .map(g => ({ ...g, items: categories.filter(c => c.group === g.id).map(railCat).filter(c => c.count > 0) }))
   .filter(g => g.items.length > 0);
 
-const byName = (a: Worker, b: Worker) => a.name.localeCompare(b.name);
+// Put accessible demos and familiar services ahead of alphabetical long-tail listings.
+const recommended = ['yfinance', 'open-meteo', 'overture-maps', 'earthquakes', 'tika', 'github', 'llm', ...RECOGNISABLE_CONNECTORS];
+const rank = (w: Worker) => { const n = recommended.indexOf(w.slug); return n < 0 ? recommended.length : n; };
+const byDiscovery = (a: Worker, b: Worker) => rank(a) - rank(b) || a.name.localeCompare(b.name);
+const startingPoints = [
+  { slug: 'yfinance', task: 'Explore stock prices', detail: 'Run a live query in your browser.', anchor: '#try-it' },
+  { slug: 'tika', task: 'Extract text from documents', detail: 'Read PDFs and Office files with SQL.', anchor: '#quick-start' },
+  { slug: 'github', task: 'Analyze repository activity', detail: 'Query pull requests, releases and commits.', anchor: '#quick-start' },
+].flatMap(p => { const worker = allWorkers.find(w => w.slug === p.slug); return worker ? [{ ...p, worker }] : []; });
 
 // Idle view (no search or filter) on the directory home: grouped by category, one row
 // of cards per category (primary category only, so each worker appears once) and a link
@@ -34,19 +43,19 @@ const overview = activeCategory
         ...g,
         sections: categories
           .filter(c => c.group === g.id)
-          .map(c => ({ cat: c, workers: workersInCategory(c.id).filter(w => w.primaryCategory?.id === c.id).sort(byName) }))
+          .map(c => ({ cat: c, workers: workersInCategory(c.id).filter(w => w.primaryCategory?.id === c.id).sort(byDiscovery) }))
           .filter(s => s.workers.length > 0),
       }))
       .filter(g => g.sections.length > 0);
 
 // A category page: a family (one product line split per service or issuer, e.g. the
 // Azure connectors) gets its own subheading with its members' cards beneath; the rest
-// follow A–Z.
+// follow the curated discovery order.
 type Block = { family?: NonNullable<ReturnType<typeof familyFor>>; workers: Worker[] };
 function blocksFor(list: Worker[]): Block[] {
   const fams = new Map<string, Block>();
   const rest: Worker[] = [];
-  for (const w of [...list].sort(byName)) {
+  for (const w of [...list].sort(byDiscovery)) {
     const fam = familyFor(w.slug);
     const n = fam ? list.filter(m => fam.members.includes(m.slug)).length : 0;
     if (fam && n >= 2) {
@@ -54,24 +63,10 @@ function blocksFor(list: Worker[]): Block[] {
       fams.get(fam.id)!.workers.push(w);
     } else rest.push(w);
   }
-  return [...fams.values(), ...(rest.length ? [{ workers: rest }] : [])];
+  return [...(rest.length ? [{ workers: rest }] : []), ...fams.values()];
 }
 const categoryBlocks = activeCategory ? blocksFor(workers) : null;
 
-const surfaceOpts = [
-  { id: 'tables', label: 'Tables' },
-  { id: 'table functions', label: 'Table functions' },
-  { id: 'scalar functions', label: 'Scalar functions' },
-  { id: 'macros', label: 'Macros' },
-  { id: 'copy formats', label: 'COPY formats' },
-];
-const platformOpts = [
-  { id: 'osx_arm64', label: 'macOS' },
-  { id: 'linux', label: 'Linux' },
-  { id: 'windows_amd64', label: 'Windows' },
-  { id: 'docker', label: 'Docker' },
-  { id: 'wasm', label: 'WebAssembly' },
-];
 // Category names for "matches in other categories" (category pages only).
 const cloudflareCount = allWorkers.filter(w => w.facets.cloudflare).length;
 const categoryNames = Object.fromEntries(categories.map(c => [c.id, c.name]));
@@ -96,18 +91,18 @@ const platformsOf = (w: Worker) => {
         <input
           id="ow-search"
           type="search"
-          placeholder="Try “IBAN”, “delta_e” or “holdings”"
+          placeholder="Try “Stripe”, “PDF text” or “weather”"
           autocomplete="off"
           class="min-w-0 flex-1 bg-transparent px-1 py-2.5 text-[17px] text-soil-900 placeholder:text-soil-500 focus:outline-none"
         />
         <button type="submit" id="ow-search-go" class="flex-none rounded-lg bg-field-700 px-4 text-[15px] font-semibold text-white transition hover:bg-field-800 sm:px-5">Search</button>
       </div>
     </form>
-    <p class="mt-2 text-[13px] text-soil-500">Full-text search covers each connector's description and every table, column and function in the catalog it attaches.</p>
+    <p class="mt-2 text-[13px] text-soil-500">Find a service or describe a task. Search also includes tables, functions and columns.</p>
     <!-- Filters: progressive enhancement (orchard-worker-search.ts); state lives in the URL (?hosting=cloudflare, ?access=offline). -->
     <div class="ow-facet-row mt-3" role="group" aria-label="Filter connectors">
-      <button type="button" class="ow-chip ow-chip--cf" data-facet="hosting" data-value="cloudflare" aria-pressed="false" title="Demo connectors Query.Farm runs on Cloudflare Workers to show serverless VGI: attach over HTTPS or try them in your browser">
-        <Icon name="ph:lightning-fill" class="h-3.5 w-3.5" aria-hidden="true" />Serverless demos <span class="qf-figure opacity-70">{cloudflareCount}</span>
+      <button type="button" class="ow-chip ow-chip--cf" data-facet="hosting" data-value="cloudflare" aria-pressed="false" title="Run a live query on this site with no installation or account">
+        <Icon name="ph:lightning-fill" class="h-3.5 w-3.5" aria-hidden="true" />Try in browser <span class="qf-figure opacity-70">{cloudflareCount}</span>
       </button>
       <button type="button" class="ow-chip" data-facet="access" data-value="offline" aria-pressed="false" title="Attach and query with no account or API key">
         <Icon name="ph:lock-open" class="h-3.5 w-3.5" aria-hidden="true" />No credentials needed
@@ -140,15 +135,24 @@ const platformsOf = (w: Worker) => {
     </nav>
 
     <div class="min-w-0">
-      <!-- Object hits (filled by search) -->
-      <section id="ow-objects" class="mb-6 hidden rounded-xl border border-soil-300 bg-[#fffdf7] p-4" aria-live="polite">
-        <h2 class="text-[13px] font-semibold text-soil-700">Matching tables &amp; functions</h2>
-        <ul id="ow-objects-list" class="mt-2 divide-y divide-soil-200"></ul>
-      </section>
-
       <!-- Idle view: grouped by category (home), or this category's connectors with families under their own subheading.
            Search and filters switch to the flat grid below. -->
       <div id="ow-overview">
+        {!activeCategory && startingPoints.length > 0 && (
+          <section class="mb-10" aria-labelledby="ow-start-heading">
+            <h2 id="ow-start-heading" class="text-2xl text-soil-900">Good places to start</h2>
+            <div class="mt-4 grid gap-5 border-y border-soil-300 py-5 sm:grid-cols-3">
+              {startingPoints.map(p => (
+                <a href={`/products/orchard/connectors/${p.slug}/${p.anchor}`} class="group no-underline" data-orchard-event="orchard_connector_click" data-orchard-worker={p.slug} data-orchard-list-name="directory_start">
+                  <Icon name={p.worker.icon} class="mb-2 h-6 w-6 text-field-700" aria-hidden="true" />
+                  <h3 class="text-[17px] font-semibold text-soil-900 group-hover:text-link">{p.task} →</h3>
+                  <p class="mt-1 text-sm text-soil-700">{p.detail}</p>
+                  <span class="mt-2 block text-xs font-medium text-soil-500">{p.worker.name}</span>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
         {overview && overview.map((g, gi) => (
           <div class:list={['ow-group', { 'mt-14': gi > 0 }]}>
             <div class="border-b border-soil-300 pb-3">
@@ -190,7 +194,7 @@ const platformsOf = (w: Worker) => {
                 <p class="mt-1 text-sm text-soil-600">{b.family.description}</p>
               </div>
             ) : categoryBlocks.length > 1 && (
-              <h2 class="mb-4 text-lg font-semibold text-soil-900">More connectors</h2>
+              <h2 class="mb-4 text-lg font-semibold text-soil-900">Explore connectors</h2>
             )}
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {b.workers.map(w => <WorkerCard worker={w} showCategory={false} />)}
@@ -216,8 +220,14 @@ const platformsOf = (w: Worker) => {
         ))}
       </div>
 
+      <details id="ow-objects" class="mt-6 hidden rounded-xl border border-soil-300 bg-[#fffdf7] p-4">
+        <summary class="cursor-pointer text-sm font-semibold text-soil-700">Matching tables &amp; functions</summary>
+        <ul id="ow-objects-list" class="mt-2 divide-y divide-soil-200"></ul>
+      </details>
+
       <div id="ow-empty" class="hidden py-16 text-center text-soil-700">
         {activeName ? <>No {activeName} connectors match.</> : 'No connectors match.'}
+        <p class="mt-2 text-sm">Try a service name or a broader task, or <a href="/consulting/" class="text-link underline">ask us about a connector</a>.</p>
         <button type="button" id="ow-reset" class="text-link underline decoration-link/40 underline-offset-2 hover:decoration-link">Clear filters</button>
       </div>
       <p id="ow-count" class="mt-8 hidden text-center text-[13px] font-medium text-soil-500">{workers.length} connectors</p>
