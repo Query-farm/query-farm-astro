@@ -56,8 +56,8 @@ export const categories = [
   // ── Your systems & SaaS ───────────────────────────────────────────────────
   {
     id: 'saas', group: 'systems', name: 'Dev & collaboration', icon: 'ph:users-three', tint: 'plum',
-    description: 'Where your team works: GitHub and GitLab projects, Jira and Linear issues, Notion pages and Slack.',
-    members: 'github gitlab jira linear notion slack',
+    description: 'Where your team works: GitHub and GitLab projects, Jira and Linear issues, Notion pages, Slack and Discord.',
+    members: 'github gitlab jira linear notion slack discord',
   },
   {
     id: 'business', group: 'systems', name: 'Business & product apps', icon: 'ph:storefront', tint: 'gold',
