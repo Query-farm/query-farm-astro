@@ -25,8 +25,8 @@ export const categories = [
   },
   {
     id: 'finance', group: 'public', name: 'Markets & finance', icon: 'ph:chart-line-up', tint: 'gold',
-    description: 'Market data, ETF holdings, prediction markets, trading calendars, pricing and payments messages.',
-    members: 'yfinance etf-schwab etf-first-trust etf-globalx etf-invesco etf-ishares etf-jpmorgan etf-spdr etf-vanguard etf-wisdomtree kalshi quant trading-calendar iso20022 ccxt perps polymarket',
+    description: 'Market data, brokerage accounts, ETF holdings, prediction markets, trading calendars, pricing and payments messages.',
+    members: 'yfinance etf-schwab etf-first-trust etf-globalx etf-invesco etf-ishares etf-jpmorgan etf-spdr etf-vanguard etf-wisdomtree kalshi quant trading-calendar iso20022 ccxt perps polymarket tastytrade',
   },
   {
     id: 'civic', group: 'public', name: 'Government & civic', icon: 'ph:bank', tint: 'moss',
@@ -181,6 +181,7 @@ export const searchAliases = {
   geocode: ['reverse geocode', 'city', 'timezone', 'lat lon'],
   conform: ['phone number', 'email', 'IBAN', 'VAT', 'validate'],
   yfinance: ['stocks', 'Yahoo', 'OHLCV', 'quotes', 'tickers'],
+  tastytrade: ['brokerage', 'positions', 'options', 'account balances', 'option chains'],
   'trading-calendar': ['NYSE', 'business days', 'market holidays'],
   'hue-typescript': ['Philips Hue', 'smart home', 'lights', 'home automation'],
   sigma: ['SIEM', 'detection rules', 'SOC'],
