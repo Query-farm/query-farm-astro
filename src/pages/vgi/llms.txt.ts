@@ -1,5 +1,6 @@
 import { getCollection } from 'astro:content';
 import { CONCEPTS, LANGUAGES } from '../../lib/vgi-docs';
+import { ORCHARD_RUNTIME } from '../../lib/orchard/runtime';
 
 const origin = 'https://query.farm';
 
@@ -24,7 +25,8 @@ export async function GET() {
     '- [VGI skills](https://github.com/Query-farm/vgi-skills): Versioned language recipes, SQL verification helpers, packaging, and fresh-session evaluations.',
     `- [Test a Python worker](${origin}/vgi/docs/python/how-to/testing/)`,
     `- [Test a TypeScript worker](${origin}/vgi/docs/typescript/how-to/testing/)`,
-    'Use published SDK versions and matching release examples. The skills verify through stock DuckDB 2.0.0. Configure the Query Farm extension repository, then INSTALL vgi FROM query_farm and LOAD vgi FROM query_farm. Haybarn is also supported.', '',
+    `Use published SDK versions and matching release examples. For Orchard connectors, use DuckDB or Haybarn ${ORCHARD_RUNTIME.engineVersion} with VGI protocol ${ORCHARD_RUNTIME.protocolVersion}. In stock DuckDB, configure the Query Farm extension repository, then INSTALL vgi FROM query_farm and LOAD vgi FROM query_farm. Follow the installed skill's own verification instructions when building a worker.`,
+    `- [Use existing Orchard connectors with an agent](${origin}/products/orchard/llms.txt): Discover released connectors and read their setup and exact SQL declarations.`, '',
   ];
 
   for (const section of sections) {

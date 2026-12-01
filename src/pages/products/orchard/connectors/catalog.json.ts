@@ -20,13 +20,13 @@ export function GET() {
         categories: w.categoryIds,
         keywords: w.keywords,
         offering: w.offering,
-        href: `${SITE}/products/orchard/connectors/${w.slug}`,
+        href: `${SITE}/products/orchard/connectors/${w.slug}/`,
         repository: w.repo_url,
         license: w.license ?? null,
         release: w.release ? { tag: w.release.tag, publishedAt: w.release.published_at ?? null } : null,
         platforms: w.platforms,
         image: w.image ?? null,
-        // Runnable as-is on stock DuckDB 2.0; Haybarn uses setup.haybarn instead.
+        // Stock DuckDB 2.0.1 extension setup; satisfy connector prerequisites.
         attachSql: `${VGI_SETUP.duckdb}\n\n${w.attachSql}`,
         setup: VGI_SETUP,
         // Declared secret types (vgi_secret_types()): keys, functions that need

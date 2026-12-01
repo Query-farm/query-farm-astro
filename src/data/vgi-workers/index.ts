@@ -10,6 +10,8 @@ import { workerIcons } from './icons.mjs';
 import { exampleSql, isProbeExample, chooseLeadExample, type ShowcaseQuery } from './example-sql';
 import showcaseFile from './showcase.json';
 import descriptionOverrides from './descriptions.json';
+import { anchorFor } from '../../lib/orchard/catalog-links';
+import { ORCHARD_RUNTIME, isOrchardProtocol } from '../../lib/orchard/runtime';
 // The repo list the harvest works from; read here only to check every worker it includes has a category.
 import inventoryToml from '../../../scripts/vgi-workers/inventory.toml?raw';
 
@@ -18,8 +20,8 @@ const files = import.meta.glob(['./catalog.generated.json', './catalog.fixture.j
 const raw = files['./catalog.generated.json'] ?? files['./catalog.fixture.json'] ?? { generated_at: '', workers: [] };
 const parsed = catalogFileSchema.parse(raw);
 const staleVerification = parsed.workers.filter(w => w.verification?.verified && (
-  !/^3\.4(?:\.\d+)?$/.test(String(w.verification.environment?.protocol_version ?? ''))
-  || w.verification.environment?.engine_version !== 'v2.0.1'
+  !isOrchardProtocol(w.verification.environment?.protocol_version)
+  || w.verification.environment?.engine_version !== `v${ORCHARD_RUNTIME.engineVersion}`
 ));
 if (staleVerification.length) {
   throw new Error(`Orchard requires engine 2.0.1 and VGI protocol 3.4 verification. Refresh: ${staleVerification.map(w => w.repo).join(', ')}`);
@@ -41,7 +43,7 @@ const rawResults = (resultFiles['./results.generated.json'] ?? { workers: {} }) 
  * here from each connector's own secret description. Keys are slugs.
  */
 export const OPTIONAL_CREDENTIALS: Record<string, string> = {
-  github: 'Works anonymously (60 requests an hour); a token raises the limit and reaches private repositories.',
+  github: 'Public repository REST reads work anonymously (60 requests an hour); a token raises the limit and reaches private repositories. GraphQL operations, including Discussions, require a token even for public data.',
   kalshi: 'Market data is public; credentials are only for your own account (positions, balance).',
   bls: 'Works without a key; a free registration key raises limits and adds catalog features.',
   news: 'The default GDELT provider needs no key; a NewsAPI key adds that provider.',
@@ -275,9 +277,6 @@ export function workerName(slug: string): string {
   const text = words.join(' ');
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
-
-const anchorFor = (schema: string, name: string) =>
-  `obj-${schema}-${name}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
 
 /** Environment variable a redacted secret key is read from in the CREATE SECRET template. */
 function envVarFor(type: string, param: string): string {
@@ -834,7 +833,7 @@ export function starterQuery(w: { repo: string; slug?: string; example_queries: 
 export function sampleResult(w: { repo: string }, sql: string): SampleResult | undefined {
   const rw = rawResults.workers[w.repo];
   const r = rw?.results[normSql(sql)];
-  return r && /^3\.4(?:\.\d+)?$/.test(r.protocol_version ?? '') && r.engine_version === '2.0.1'
+  return r && isOrchardProtocol(r.protocol_version) && r.engine_version === ORCHARD_RUNTIME.engineVersion
     ? { ...r, capturedAt: r.captured_at ?? rw.captured_at } : undefined;
 }
 export const workersInCategory = (id: string) => workers.filter(w => w.categoryIds.includes(id));

@@ -31,11 +31,13 @@ export const GET = () => new Response(`# Query.Farm
 - Add a capability to SQL with an extension, or build a VGI worker when the capability lives in an API, service, or custom code.
 - Use Haybarn to run DuckDB workloads, Cupola to browse and query workers in the browser, or Grainlift for ADBC database access and services.
 - Use Rowfence for VGI access policies, Orchard to discover and share connectors, and Crossfield for shared business definitions and semantic SQL.
-- Check the product availability below before recommending a setup. Orchard connector listings are illustrative during its early preview. Crossfield requires a qualified development build with matched engine patches; it is not included in existing Haybarn packages or installable in stock DuckDB.
+- Orchard is available: discover released VGI connectors, run them on your machine or self-host them, or choose Query Farm hosting for supported connectors.
+- Check the product availability below before recommending a setup. Crossfield requires a qualified development build with matched engine patches; it is not included in existing Haybarn packages or installable in stock DuckDB.
 - Before generating SQL, select the matching engine release and platform. Follow the release manifest and extension catalog for recorded availability, then read the exact function reference and example prerequisites.
 
 ## Machine-readable references
 
+- [Orchard agent discovery](${origin}/products/orchard/llms.txt): Released connectors, bounded search, setup and exact SQL object references.
 - [Haybarn function discovery](${origin}/products/haybarn/functions/llms.txt): Interpretation rules, snapshot indexes, and agent workflow.
 - [Haybarn function release manifest](${origin}/products/haybarn/functions/api/v1/releases.json): Versioned snapshot provenance and canonical JSON and Markdown links.
 - [Haybarn function JSON schema](${origin}/products/haybarn/functions/api/v1/function.schema.json): Schema version 1 function document contract.

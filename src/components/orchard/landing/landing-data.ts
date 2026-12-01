@@ -1,4 +1,4 @@
-// Data for the Orchard landing-page prototype (/products/orchard/preview/).
+// Data for the Orchard landing page.
 // Every figure is computed from the harvested catalog; the only hand-written
 // parts are the curated picks and the group mapping, both kept here in one place.
 

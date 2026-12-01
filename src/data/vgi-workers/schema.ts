@@ -22,7 +22,7 @@ export const tableSchema = z.object({
   tags,
   columns: z.array(columnSchema).default([]),
   constraints: z.array(z.string()).default([]),
-});
+}).passthrough();
 
 export const argumentSchema = z.object({
   name: z.string().nullable().optional().default(''),
@@ -30,7 +30,9 @@ export const argumentSchema = z.object({
   description: str,
   default: z.unknown().optional(),
   named: z.boolean().nullable().optional(),
-});
+// Preserve native flags (is_named, is_table_input, is_varargs), choices and
+// constraints for machine references even when the HTML renderer ignores them.
+}).passthrough();
 
 export const functionSchema = z.object({
   name: z.string(),
@@ -42,7 +44,8 @@ export const functionSchema = z.object({
   examples: z.array(z.string()).default([]),
   /** Table functions: the static result schema the worker declares (vgi.result_columns_schema). */
   result_columns: z.array(z.object({ name: str, type: str, description: str })).default([]),
-});
+// Preserve type provenance, stability and macro definitions from the harvest.
+}).passthrough();
 
 export const schemaSchema = z.object({
   name: z.string(),

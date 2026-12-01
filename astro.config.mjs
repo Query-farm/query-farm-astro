@@ -497,7 +497,6 @@ export default defineConfig({
         const { pathname } = new URL(page);
         // The report's original preview URL redirects to its published blog post.
         if (pathname === '/research/duckdb-2-release-activity/') return false;
-        // Orchard landing-page prototype: noindex, for review only.
         // Orchard catalog-explorer row fragments, fetched on demand by the worker page.
         if (/^\/products\/orchard\/connectors\/[^/]+\/objects\//.test(pathname)) return false;
         // Match the rendered canonical rules; materially different archives

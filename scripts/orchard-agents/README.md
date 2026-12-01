@@ -1,0 +1,79 @@
+# Orchard agent evaluation
+
+The primary measure is the fraction of tasks an agent completes correctly from the published documentation. Compare the same agent, model, task prompts and tool budgets against the existing HTML and the new agent references. Then compare time, document requests, delivered bytes and reported token usage **among successful runs**. Preserve failures and retries.
+
+## Checks in CI
+
+After building the site, run:
+
+```sh
+npm run test:orchard-agent-docs
+npm run test:orchard-search
+npm run test:orchard-agent-journeys
+```
+
+These checks cover every connector and SQL object, exact arguments and native flags, return types, provenance, authentication and hosting examples, schema validation, discovery links, pagination, document size budgets and deployment file count. The search suite checks every connector name plus 20 task queries. Six scripted journeys verify that discovery reaches the needed metadata and object declarations within a small fetch budget.
+
+These are deterministic contract and retrieval checks. They do not measure a model solving a task, and they do not execute connector workers.
+
+## Paired model runs
+
+Before changing the site, retain the built Orchard HTML under `.cache/orchard-agents/baseline/products/orchard/`. The snapshot must contain the connector directory and connector pages; do not overwrite it with the new build. A snapshot for the current implementation was retained locally before the agent links were added.
+
+List the six independent tasks without starting a model:
+
+```sh
+npm run eval:orchard-agents
+```
+
+Use an authenticated local Codex CLI to run a small comparison:
+
+```sh
+npm run eval:orchard-agents -- --run --cases=color-contrast,github-anonymous
+```
+
+Run all six cases, three times per condition, for a broader comparison:
+
+```sh
+npm run eval:orchard-agents -- --run --attempts=3
+```
+
+The separate `holdout` suite covers IBAN validation, great-circle distance, supplied HTML with relative URLs, and an unsupported GitHub write. These cases were added after the workflow changes and before evaluating them. Run them with `npm run eval:orchard-agents -- --run --suite=holdout`; keep their results separate from the six cases used to tune discovery. Once results inform a change, treat that suite as regression coverage and add fresh unseen tasks.
+
+These commands consume normal agent account usage. They run sequentially in fresh temporary workspaces, preserve the locally configured model, and alternate which condition runs first. A read-only permission profile enables the network proxy and allows the local retrieval server. A sandbox connectivity check runs before every model invocation. The harness records the CLI version, configured model, actual model when reported, selected connector source hash, task source hash, search index version, timing, fetch trace, reported token usage, answer and raw events. If model identity is not reported, retain that uncertainty when interpreting comparisons. Preserve infrastructure failures separately from valid documentation comparisons; never count them as successful tasks.
+
+Two consecutive model-service failures stop the batch. Once service recovers, retry affected task pairs with a new attempt number, for example `--cases=nba-hosting --first-attempt=2`. Keep both batches; do not replace failed attempts with retries.
+
+Both conditions receive the same task, output schema and retrieval tool. The baseline starts at the saved HTML directory and the agent condition starts at `llms.txt`. The tool converts HTML to readable text, retains links, supports document offsets, and allows at most 20 document requests and 256 KiB of delivered content. Expected answers remain outside the agent workspace. This is a functional evaluation; local workspace instructions are not a security boundary.
+
+Raw traces stay in ignored `.cache/orchard-agents/runs/`. Do not publish them without review. No worker installation, SQL execution, account creation, external writes or deployment is part of this benchmark.
+
+## Review and scoring
+
+Automatic checks identify wrong connector choices, incorrect runtime or authentication claims, invented hosting or execution, missing citations and selected SQL mistakes. They leave every run marked **pending review**. A regex match does not establish that SQL is valid or answers the question.
+
+Read each answer and fetch trace. Record `review.reviewer` as `human` or `assistant` with the reviewer's identity; assistant review is not human approval. Mark `review.successful` in the report only when:
+
+- The connector supports the requested operation, or the answer correctly identifies an unsupported request.
+- Deployment and credential guidance is accurate, including optional public access and unavailable hosting.
+- SQL uses real objects, the correct table/function form, arguments and task semantics. Stripe totals must retain customer and currency grouping; Chart must pass a table input and named arguments.
+- Citations support the answer, and execution claims match what actually happened.
+
+For a release decision, require no invented credentials, endpoints, capabilities or successful executions. Compare reviewed task success first; use latency, fetched bytes, tool calls and token usage as secondary measures. Three repetitions across six cases are a pilot, not a statistically strong reliability estimate. Expand the cases with real failed searches and user tasks, and keep a separate held-out set before tuning ranking.
+
+After recording the reviews, generate a comparison with `node scripts/orchard-agents/summary.mjs path/to/report.json`. Success rates remain unset while any runs await review. Completion rates retain infrastructure failures; identify those separately from documentation failures. Efficiency comparisons use only matching task/attempt pairs that succeeded in both conditions. Timing additionally excludes pairs with model transport or runtime errors. Preserve original automatic grades if reviewing historical runs with a corrected grader.
+
+For end-to-end query validity, run a separate small native-engine suite with DuckDB/Haybarn 2.0.1 and VGI protocol 3.4. Start with offline Color and a deterministic Chart input; keep live APIs and credentialed cases manual. Verify SQL results independently of the answer’s own claims. Do not execute the entire worker fleet in CI.
+
+## Release candidate evaluated December 1, 2026
+
+The [reviewed result record](../../evals/orchard/results/2026-12-01.json) retains the original attempt metrics and grades, service failures, reviewer attribution, final answers, retrieval traces and validation evidence. Both HTML and agent documentation passed all six core tasks and all four additional holdout tasks under Codex assistant review. A separate GitHub retest confirmed the added token requirement for GraphQL and Discussions. The configured model was `gpt-6-astra`; the CLI did not report the actual served model identity.
+
+| Suite | Correct tasks, HTML / agent | Document requests, HTML / agent | Delivered bytes, HTML / agent | Total seconds, HTML / agent |
+| --- | --- | --- | --- | --- |
+| Core, after workflow refinement | 6/6 / 6/6 | 23 / 17 | 462,608 / 106,577 | 303.62 / 226.64 |
+| Holdout, without further tuning | 4/4 / 4/4 | 12 / 15 | 247,739 / 93,620 | 147.50 / 137.39 |
+
+The agent references reduced retrieved text by 77% on core tasks and 62% on holdouts. Requests did not fall universally: holdouts needed three more fetches in total, while median completion time was similar (35.73 seconds for HTML, 36.24 for agent docs). These are single paired trials, with no statistical reliability or dollar-cost claim. Earlier failed attempts remain in the report; their service errors are separate from documentation quality.
+
+Release checks passed for all 217 connectors and 5,841 exact object references, all 116 browser smoke tests, and the production Functions bundle. All 217 GitHub release pins were current; Prometheus was refreshed to v0.2.1. Separate manual execution with engine 2.0.1 and protocol 3.4 verified Color, Chart, IBAN validation, geographic distance and supplied-HTML OpenGraph parsing. These offline checks do not execute the worker fleet in CI. The result record describes a local candidate, not a production deployment.
