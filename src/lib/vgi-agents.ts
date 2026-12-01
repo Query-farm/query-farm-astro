@@ -16,9 +16,9 @@ export const VGI_AGENT_LANGUAGES = [
   { id: 'csharp', name: 'C#', runtime: '.NET 10', sdk: 'QueryFarm.Vgi', version: '0.23.0' },
   { id: 'go', name: 'Go', runtime: 'Go 1.26+', sdk: 'vgi-go', version: '0.39.0' },
   { id: 'java', name: 'Java', runtime: 'Java 21+', sdk: 'farm.query:vgi', version: '0.46.0' },
-  { id: 'python', name: 'Python', runtime: 'Python 3.13+', sdk: 'vgi-python', version: '0.49.0' },
+  { id: 'python', name: 'Python', runtime: 'Python 3.14', sdk: 'vgi-python', version: '0.55.2' },
   { id: 'rust', name: 'Rust', runtime: 'Rust 1.97+', sdk: 'vgi', version: '0.49.2' },
-  { id: 'typescript', name: 'TypeScript', runtime: 'Node 22.15+ or Bun', sdk: '@query-farm/vgi', version: '0.48.0' },
+  { id: 'typescript', name: 'TypeScript', runtime: 'Node 22.15+ or Bun', sdk: '@query-farm/vgi', version: '0.52.4' },
 ] as const;
 
 export const VGI_AGENT_REQUESTS = [

@@ -6,6 +6,9 @@ test('agent request copies visible text and machine links reach full declaration
   await page.goto('/products/orchard/connectors/color/');
   const handoff = page.locator('[data-orchard-agent]');
   await handoff.locator('summary').click();
+  await handoff.getByRole('button', { name: 'Copy install command' }).click();
+  expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe('npx skills add Query-farm/vgi-skills --skill orchard');
+  await expect(handoff.getByRole('status')).toContainText('project’s terminal');
   await handoff.getByRole('button', { name: 'Copy agent request' }).click();
   expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(await handoff.locator('[data-agent-request]').textContent());
   await expect(handoff.getByRole('status')).toContainText('Copied');

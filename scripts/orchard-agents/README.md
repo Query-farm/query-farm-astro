@@ -38,6 +38,14 @@ Run all six cases, three times per condition, for a broader comparison:
 npm run eval:orchard-agents -- --run --attempts=3
 ```
 
+To measure the incremental effect of an installed Orchard skill, use:
+
+```sh
+npm run eval:orchard-agents -- --run --skill-path=../vgi-skills/skills/orchard
+```
+
+This changes the comparison: `baseline` receives the new agent documentation, and `agent` receives the same documentation plus a fresh project installation and explicit invocation of the skill. Both use the same reader and budgets. The report records `comparison` and the skill source hash; do not combine these results with the HTML comparison. Native discovery and execution checks live in the skills repository's `scripts/evaluate_orchard.py`; those prompts do not name Orchard or explicitly invoke the skill.
+
 The separate `holdout` suite covers IBAN validation, great-circle distance, supplied HTML with relative URLs, and an unsupported GitHub write. These cases were added after the workflow changes and before evaluating them. Run them with `npm run eval:orchard-agents -- --run --suite=holdout`; keep their results separate from the six cases used to tune discovery. Once results inform a change, treat that suite as regression coverage and add fresh unseen tasks.
 
 These commands consume normal agent account usage. They run sequentially in fresh temporary workspaces, preserve the locally configured model, and alternate which condition runs first. A read-only permission profile enables the network proxy and allows the local retrieval server. A sandbox connectivity check runs before every model invocation. The harness records the CLI version, configured model, actual model when reported, selected connector source hash, task source hash, search index version, timing, fetch trace, reported token usage, answer and raw events. If model identity is not reported, retain that uncertainty when interpreting comparisons. Preserve infrastructure failures separately from valid documentation comparisons; never count them as successful tasks.
@@ -77,3 +85,5 @@ The [reviewed result record](../../evals/orchard/results/2026-12-01.json) retain
 The agent references reduced retrieved text by 77% on core tasks and 62% on holdouts. Requests did not fall universally: holdouts needed three more fetches in total, while median completion time was similar (35.73 seconds for HTML, 36.24 for agent docs). These are single paired trials, with no statistical reliability or dollar-cost claim. Earlier failed attempts remain in the report; their service errors are separate from documentation quality.
 
 Release checks passed for all 217 connectors and 5,841 exact object references, all 116 browser smoke tests, and the production Functions bundle. All 217 GitHub release pins were current; Prometheus was refreshed to v0.2.1. Separate manual execution with engine 2.0.1 and protocol 3.4 verified Color, Chart, IBAN validation, geographic distance and supplied-HTML OpenGraph parsing. These offline checks do not execute the worker fleet in CI. The result record describes a local candidate, not a production deployment.
+
+The separately published [installed-skill comparison](https://github.com/Query-farm/vgi-skills/blob/main/evals/orchard/2026-12-01-docs-vs-skill.json) compares these agent references with and without the Orchard skill on Stripe, GitHub, NBA hosting and Chart tasks. Both conditions passed 4/4 under Codex assistant review. The skill did not improve documentation efficiency in this sample: requests were 11 versus 12 and median time was 37.915 versus 45.4 seconds. This is separate from the HTML comparison above. Native discovery and local execution evidence is maintained in the skills repository.
