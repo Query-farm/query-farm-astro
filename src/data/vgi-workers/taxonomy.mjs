@@ -81,8 +81,8 @@ export const categories = [
   },
   {
     id: 'infra', group: 'systems', name: 'Cloud & infrastructure', icon: 'ph:hard-drives', tint: 'slate',
-    description: 'Clusters, deploys and infrastructure state: Kubernetes, Terraform, Cloudflare, Netlify and Vercel, plus FOCUS cloud-cost billing data.',
-    members: 'kubernetes terraform cloudflare netlify vercel focus-cost',
+    description: 'Clusters, deploys and infrastructure state: Kubernetes, Terraform, Cloudflare, Netlify and Vercel, FOCUS cloud-cost billing data, and smart-home devices such as Philips Hue.',
+    members: 'kubernetes terraform cloudflare netlify vercel focus-cost hue-typescript',
   },
   {
     id: 'cloud', group: 'systems', name: 'Microsoft Azure', icon: 'ph:cloud', tint: 'slate',
@@ -123,7 +123,7 @@ export const categories = [
   {
     id: 'formats', group: 'compute', name: 'File formats & encodings', icon: 'ph:file-code', tint: 'slate',
     description: 'Decode binary, legacy and log formats into rows: EDI, ASN.1, CBOR, fixed-width and more.',
-    members: 'asn1 bson cbor compress charset fixedformat x12 jolt xslt feed sourcemap ical grok',
+    members: 'asn1 bson cbor compress charset fixedformat x12 jolt xslt feed sourcemap ical ical-typescript grok',
   },
   {
     id: 'documents', group: 'compute', name: 'Documents & media', icon: 'ph:files', tint: 'plum',
@@ -182,6 +182,7 @@ export const searchAliases = {
   conform: ['phone number', 'email', 'IBAN', 'VAT', 'validate'],
   yfinance: ['stocks', 'Yahoo', 'OHLCV', 'quotes', 'tickers'],
   'trading-calendar': ['NYSE', 'business days', 'market holidays'],
+  'hue-typescript': ['Philips Hue', 'smart home', 'lights', 'home automation'],
   sigma: ['SIEM', 'detection rules', 'SOC'],
   evtx: ['Windows event log', 'SIEM'],
   x12: ['EDI', 'EDIFACT', 'healthcare claims', '837'],
