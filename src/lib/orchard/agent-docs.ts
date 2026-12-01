@@ -23,7 +23,7 @@ export function authenticationFor(w: Worker) {
   return { mode, guidance: OPTIONAL_CREDENTIALS[w.slug] ?? (mode === 'required'
     ? 'Supply your own service credentials or required connection options before querying protected data.'
     : 'No service credentials are declared by this connector. Individual datasets, input files or deployments may have their own prerequisites.'),
-  interpretation: 'Secret parameter required flags describe the upstream declaration; they do not override the service-level mode above. Keep secrets in environment variables or the deployment secret store.',
+  interpretation: 'Secret parameter required flags describe the upstream declaration; they do not override the service-level mode above. Keep secrets in environment variables or the deployment secret store. SQL values in angle brackets are placeholders, not automatic environment lookups. Native DuckDB and Haybarn 2.0.1 do not provide a SQL getenv() function, even when worker-supplied snippets mention it. Read environment variables in your application and pass credential values through client parameter bindings (for example, Python con.execute("CREATE SECRET stripe (TYPE stripe, api_key ?)", [os.environ["STRIPE_API_KEY"]]) after attaching the connector. Omit unused optional parameters and keep real values out of saved SQL and logs.',
   secrets: w.credentials.map(c => ({ type: c.type, description: c.description, documentation: c.docUrl,
     parameters: c.params, requiredBy: c.neededBy.map(f => f.name), createSql: c.createSql })) };
 }

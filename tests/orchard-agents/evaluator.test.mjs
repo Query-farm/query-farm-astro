@@ -55,3 +55,10 @@ test('summary cannot turn unreviewed runs into success or omit failures from rat
   assert.equal(contaminated.paired.deliveredBytes.matchedPairs, 1);
   assert.equal(contaminated.conditions.agent.successRate, 0.5);
 });
+
+test('unsupported SQL environment lookup fails while client parameter binding and a warning are accepted', () => {
+  const bad = { ...answer, answer: answer.answer + " CREATE SECRET stripe (TYPE stripe, api_key getenv('STRIPE_API_KEY'));" };
+  assert.equal(gradeAnswer(task, bad, trace).checks.credentialSql, false);
+  const bound = { ...answer, answer: answer.answer + ' SQL getenv() is unavailable. con.execute("CREATE SECRET stripe (TYPE stripe, api_key ?)", [os.environ["STRIPE_API_KEY"]]);' };
+  assert.equal(gradeAnswer(task, bound, trace).automaticPass, true);
+});

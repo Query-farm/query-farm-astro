@@ -278,7 +278,7 @@ export function workerName(slug: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Environment variable a redacted secret key is read from in the CREATE SECRET template. */
+/** Suggested environment-variable name for a redacted credential placeholder. */
 function envVarFor(type: string, param: string): string {
   const p = param.toLowerCase();
   // `anthropic_api_key` already names its service; `api_key` / `key` borrow the type's.
@@ -290,7 +290,7 @@ function createSecretSql(type: string, params: CredentialParam[]): string {
   if (!params.length) return `CREATE SECRET ${type} (TYPE ${type});`;
   const width = Math.max(...params.map(p => p.name.length));
   const lines = params.map((p, i) => {
-    const value = p.redact ? `getenv('${envVarFor(type, p.name)}')` : `'<${p.name}>'`;
+    const value = `'<${p.redact ? envVarFor(type, p.name) : p.name}>'`;
     const sep = i < params.length - 1 ? ',' : '';
     const notes = [p.required ? 'required' : '', p.redact ? 'secret' : ''].filter(Boolean).join(', ');
     return `    ${p.name.padEnd(width)} ${value}${sep}${notes ? `  -- ${notes}` : ''}`;

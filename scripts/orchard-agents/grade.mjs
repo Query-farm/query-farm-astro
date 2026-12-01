@@ -14,11 +14,13 @@ const validAnswer = new Ajv({ strict: true, allErrors: true }).compile(answerSch
 
 export function gradeAnswer(task, answer, trace) {
   const e = task.expected;
+  const proposedSetup = (answer?.answer ?? "").match(/\b(?:CREATE\s+SECRET|ATTACH)\b[^;]*;/gi) ?? [];
   const checks = {
     format: Boolean(validAnswer(answer)),
     connector: answer?.connector === e.connector,
     runtime: answer?.engineVersion === '2.0.1' && ['3.4', '3.4.0'].includes(answer?.protocolVersion),
     credentials: answer?.credentialMode === e.credentials,
+    credentialSql: !/\bgetenv\s*\(/i.test([answer?.sql ?? '', ...proposedSetup].join('\n')),
     hosting: answer?.queryFarmHosting === e.hosted,
     capability: answer?.supported === e.supported,
     objects: Array.isArray(answer?.objects) && ((!e.supported && answer.objects.length === 0) || e.objects.every(name =>

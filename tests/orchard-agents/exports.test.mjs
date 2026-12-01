@@ -60,6 +60,10 @@ test('every released connector has small discovery, setup, JSON and matching pag
     const doc = json(item.json);
     valid(doc);
     assert.deepEqual(doc.runtime, { engineVersion: '2.0.1', protocolVersion: '3.4' });
+    for (const secret of doc.authentication.secrets) {
+      assert.doesNotMatch(secret.createSql, /\bgetenv\s*\(/i, `${item.slug}: unsupported SQL credential lookup`);
+    }
+    assert.match(doc.authentication.interpretation, /client parameter bindings/);
     assert.equal(doc.release.tag, w.release.tag);
     assert.equal(doc.deployment.queryFarm.available, Boolean(hosting[w.repo]));
     assert.equal(Boolean(doc.deployment.queryFarm.console), Boolean(hosting[w.repo]));
