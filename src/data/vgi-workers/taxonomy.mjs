@@ -81,8 +81,8 @@ export const categories = [
   },
   {
     id: 'infra', group: 'systems', name: 'Cloud & infrastructure', icon: 'ph:hard-drives', tint: 'slate',
-    description: 'Clusters, deploys and infrastructure state: Kubernetes, Terraform, Cloudflare, Netlify and Vercel, FOCUS cloud-cost billing data, and smart-home devices such as Philips Hue.',
-    members: 'kubernetes terraform cloudflare netlify vercel focus-cost hue-typescript',
+    description: 'Clusters, deploys and infrastructure state: Kubernetes, Terraform, Cloudflare, Netlify and Vercel, FOCUS cloud-cost billing data, and smart homes: Philips Hue and Home Assistant.',
+    members: 'kubernetes terraform cloudflare netlify vercel focus-cost hue-typescript home-assistant',
   },
   {
     id: 'cloud', group: 'systems', name: 'Microsoft Azure', icon: 'ph:cloud', tint: 'slate',
@@ -184,6 +184,7 @@ export const searchAliases = {
   tastytrade: ['brokerage', 'positions', 'options', 'account balances', 'option chains'],
   'trading-calendar': ['NYSE', 'business days', 'market holidays'],
   'hue-typescript': ['Philips Hue', 'smart home', 'lights', 'home automation'],
+  'home-assistant': ['Home Assistant', 'smart home', 'home automation', 'IoT', 'sensors', 'energy monitoring', 'thermostat'],
   sigma: ['SIEM', 'detection rules', 'SOC'],
   evtx: ['Windows event log', 'SIEM'],
   x12: ['EDI', 'EDIFACT', 'healthcare claims', '837'],

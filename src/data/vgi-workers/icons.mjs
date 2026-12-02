@@ -8,6 +8,8 @@
 // without the `vgi-` prefix); values are `ph:` icon names (https://phosphoricons.com).
 
 export const workerIcons = {
+  // Added 2026-12-02
+  'home-assistant': 'ph:house-line',
   // Added 2026-11-16 (civic & reference wave)
   cars: 'ph:car', elements: 'ph:flask', 'us-hardiness': 'ph:plant', 'us-congress': 'ph:gavel',
   'us-elections': 'ph:check-square', 'us-state-legislatures': 'ph:users-three', 'us-wages': 'ph:money',
