@@ -3,6 +3,7 @@ title: "Hashfuncs for DuckDB 2.0: row hashing, cross-system compatibility, and I
 description: "Hashfuncs now hashes whole rows, matches Spark and BigQuery fingerprints, reproduces Kafka and Iceberg buckets, and adds Jump consistent hashing for growing shard counts."
 showDescription: false
 pubDate: 2026-10-28
+updatedDate: 2026-12-03
 author: "Query Farm Team"
 tags: ["DuckDB", "Extensions", "Hashing", "Interoperability"]
 extensions: ["hashfuncs"]
@@ -195,15 +196,12 @@ The new compatibility functions have [reference tests](https://github.com/Query-
 Install the DuckDB 2.0 build from the [Query Farm extension repository](/blog/duckdb-2-query-farm-repository/):
 
 ```sql
-SET allow_extension_repositories = 'allowed';
+-- DuckDB 2.0.1 or later
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
 
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-    WITH PREFIX 'https://duckdb-extensions.query.farm';
-
-INSTALL hashfuncs FROM query_farm;
-LOAD hashfuncs FROM query_farm;
+INSTALL AND LOAD hashfuncs FROM query.farm;
 ```
 
-If you already installed it from this repository, replace the install line with `FORCE INSTALL hashfuncs FROM query_farm` in a fresh session before loading it.
+If you already installed it from this repository, run `FORCE INSTALL hashfuncs FROM query.farm;` followed by `LOAD hashfuncs FROM query.farm;` in a fresh session.
 
 The [Hashfuncs page](/products/extensions/hashfuncs/) has the extension overview, and [the source repository](https://github.com/Query-farm/hashfuncs) has the implementation and tests. If a fingerprint or partition assignment differs from the system you're comparing against, [open an issue](https://github.com/Query-farm/hashfuncs/issues) with the input, its type, and the expected result.

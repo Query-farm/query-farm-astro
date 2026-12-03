@@ -7,6 +7,7 @@ import { root, catalog } from './catalog.mjs';
 import { recordArtifacts } from './artifacts.mjs';
 import { creationTimestamp, revisionLabel } from './edition.mjs';
 import { extensionRuntime } from './runtime.mjs';
+import { installationInputs } from './installation.mjs';
 
 const args = process.argv.slice(2);
 let check = false;
@@ -106,7 +107,7 @@ for (const item of selected) {
   const checked = report[item.slug];
   const revision = revisionLabel(item.slug, checked);
   compile('quick-reference/guide.typ', `${item.slug}.pdf`, {
-    extension: item.slug, revision, ...(checked?.repository ? { repository: checked.repository } : {}),
+    extension: item.slug, revision, ...installationInputs(item.slug),
   });
   console.log(`Rendered ${item.slug}.pdf`);
 }
@@ -132,6 +133,7 @@ if (!only) {
   const zip = join(output, 'query-farm-quick-references.zip');
   if (existsSync(zip)) rmSync(zip);
   execFileSync('zip', ['-q', '-j', zip, ...catalog.map(item => join(output, `${item.slug}.pdf`)), join(output, 'index.pdf')]);
+  execFileSync(process.execPath, [join(root, 'quick-reference/build-linkedin.mjs')], { cwd: root, stdio: 'inherit' });
   recordArtifacts();
   console.log(`Collection: ${catalog.length} extension PDFs, ${start - 1} pages including directory.`);
 }

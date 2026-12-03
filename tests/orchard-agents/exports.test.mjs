@@ -69,7 +69,7 @@ test('every released connector has small discovery, setup, JSON and matching pag
     assert.equal(Boolean(doc.deployment.queryFarm.console), Boolean(hosting[w.repo]));
     assert.deepEqual(doc.setup.attachOptions, clean(w.attach_options));
     assert.deepEqual(doc.provenance.catalogVerification, clean(w.verification));
-    assert.match(doc.setup.extensions.duckdb, /LOAD vgi FROM query_farm/);
+    assert.match(doc.setup.extensions.duckdb, /INSTALL AND LOAD vgi FROM query\.farm/);
     const llms = read(doc.links.llms);
     const markdown = read(doc.links.markdown);
     bounded(llms, 8192, `${item.slug} llms.txt`);

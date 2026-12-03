@@ -8,6 +8,6 @@ if (!/^\d{4}-\d{2}-\d{2}$/.test(editionDate) || !Number.isFinite(timestamp)) {
 export const creationTimestamp = String(timestamp / 1000);
 export function revisionLabel(slug, checked) {
   return checked?.status === 'passed'
-    ? `${editionDate} · DuckDB ${checked.duckdb.replace(/^v/, '')} · ${slug} ${checked.extension}${checked.source === 'local-build' ? ' · source build' : ''}`
+    ? `${editionDate} · Tested DuckDB ${checked.duckdb.replace(/^v/, '')} · ${slug} ${checked.extension}${checked.source === 'local-build' ? ' · source build' : ''}`
     : `${editionDate} · Source-reviewed API reference`;
 }

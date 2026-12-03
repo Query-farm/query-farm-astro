@@ -1,3 +1,4 @@
+import { queryFarmSetupSql } from '../query-farm-repository';
 // Orchard worker directory data: the harvested catalog file, validated, with
 // facets, install recipes and search documents derived at build time.
 //
@@ -473,21 +474,9 @@ const githubAuto = (w: WorkerRecord) => {
 const uvxLocation = (w: WorkerRecord) =>
   w.run?.uvx ?? `uvx --from git+${w.repo_url}@${w.release?.tag ?? 'main'} ${w.run?.script ?? `${w.repo}-worker`}`;
 
-/**
- * Installing the vgi extension differs by engine. Stock DuckDB 2.0 needs the Query Farm
- * repository registered (and `LOAD … FROM query_farm`: DuckDB keeps repository installs
- * separately). Haybarn ships vgi in its community channel.
- */
+/** Orchard uses DuckDB 2.0.1+ host discovery; Haybarn ships VGI in community. */
 export const VGI_SETUP = {
-  duckdb: [
-    "SET allow_extension_repositories = 'allowed';",
-    '',
-    'CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm',
-    "    WITH PREFIX 'https://duckdb-extensions.query.farm';",
-    '',
-    'INSTALL vgi FROM query_farm;',
-    'LOAD vgi FROM query_farm;',
-  ].join('\n'),
+  duckdb: queryFarmSetupSql('vgi'),
   haybarn: ['INSTALL vgi FROM community;', 'LOAD vgi;'].join('\n'),
 } as const;
 

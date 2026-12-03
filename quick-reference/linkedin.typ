@@ -104,10 +104,20 @@
     #v(4pt)
     // template.typ's code block has print-sized padding; pad it out on the same fill.
     #block(width: 100%, fill: rock, radius: 5pt, inset: 7pt,
-      sql(s.sql, size: if s.sql.split("\n").len() > 9 { 11.5pt } else { 13pt }))
-    #v(10pt)
+      sql(s.sql, size: if s.sql.split("\n").len() > 9 { 11pt } else if s.sql.split("\n").len() > 7 { 11.5pt } else { 13pt }))
+    #v(6pt)
     #v(1fr)
-    #text(font: "JetBrains Mono", size: 11.5pt, fill: muted)[INSTALL #s.slug FROM community; LOAD #(s.slug);]
+    #block(breakable: false, above: 0pt, below: 0pt)[
+      #set par(leading: 1pt, spacing: 0pt)
+      #text(size: 9pt, weight: 600, fill: muted)[#s.installation.label]
+      #linebreak()
+      #if s.installation.sql != "" {
+        text(font: "JetBrains Mono", size: 8.5pt, fill: muted,
+          raw(s.installation.sql.split("\n").slice(0, 2).join("\n")))
+      } else {
+        text(size: 9pt, fill: muted)[See the source repository for build instructions.]
+      }
+    ]
   ]
 }
 
@@ -126,5 +136,5 @@
     #text(size: 19pt, weight: 600, fill: sun)[query.farm/products/extensions]
   ]
   #v(1fr)
-  #text(size: 12pt, fill: rgb("c6b8a2"))[Open source · Installs with one line from the DuckDB community repository]
+  #text(size: 12pt, fill: rgb("c6b8a2"))[DuckDB 2.0.1+ · Signed extensions from query.farm]
 ]

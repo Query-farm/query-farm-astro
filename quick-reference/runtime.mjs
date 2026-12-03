@@ -5,9 +5,9 @@ import { join, resolve } from 'node:path';
 // Optional locally built extensions allow testing fixes before community
 // packages are published, without changing the user's installed extensions.
 // A repository name loads installed extensions from that user-provided
-// repository (e.g. query_farm on DuckDB 2.0), which a plain LOAD refuses.
+// repository (e.g. query.farm on DuckDB 2.0.1), which a plain LOAD refuses.
 export function extensionRuntime(directory, repository) {
-  if (repository && !/^\w+$/.test(repository)) throw new Error(`Invalid repository name: ${repository}`);
+  if (repository && !/^[A-Za-z_][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*$/.test(repository)) throw new Error(`Invalid repository name: ${repository}`);
   const base = directory && resolve(directory);
   if (base && !existsSync(base)) throw new Error(`Extension directory does not exist: ${base}`);
   return slug => {

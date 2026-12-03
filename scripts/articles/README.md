@@ -19,9 +19,9 @@ files when an example starts.
 ```sh
 npm ci
 node scripts/articles/sync-downloads.mjs
-uv run --with duckdb==2.0.0 python scripts/articles/sync-data.py
-uv run --with duckdb==2.0.0 python scripts/articles/sync-results.py
-uv run --with duckdb==2.0.0 python scripts/articles/check-sql.py
+uv run --with duckdb==2.0.1 python scripts/articles/sync-data.py
+uv run --with duckdb==2.0.1 python scripts/articles/sync-results.py
+uv run --with duckdb==2.0.1 python scripts/articles/check-sql.py
 npm run check
 INCLUDE_DRAFTS=true npm run build
 npm run dev -- --host 127.0.0.1 --port 4438
@@ -34,6 +34,18 @@ node scripts/articles/check-browser.mjs
 node scripts/articles/check-challenges.mjs
 node scripts/articles/check-analytics.mjs
 ```
+
+`check-sql.py` verifies all 23 tutorials, routing the `next-ten` and
+`practical-ten` batches through `capture-next.py --check`. Batch CSV downloads
+are compared as text against the SQL fixtures, preserving values such as
+`"10.00"` instead of letting CSV type inference turn them into numbers. Native
+checks use temporary extension and repository directories.
+
+Plan checks recognize DuckDB 2.0.1's `SEQ_SCAN` label for a sequential
+`TABLE_SCAN` in an older execution profile. Operator details and row counts
+still have to match, and the saved profile must still match its published
+excerpt. The non-executing `EXPLAIN` fixture was recaptured on 2.0.1 because
+its group-cardinality estimate changed from two to three.
 
 Use the repository's current Node version with native TypeScript stripping
 (the browser check imports the existing typed terminal test helpers). Do not
@@ -178,10 +190,10 @@ and challenge registry. New challenges live beside their setup and examples in
 the fixture JSON. Classification continues to use one task category plus tool
 facets; JSON Schema and DataSketches are now available tool choices.
 
-Run these checks in addition to the original three-tutorial checks:
+To run the batch's native checks separately and verify its browser examples:
 
 ```sh
-uv run --with duckdb==2.0.0 python scripts/articles/capture-next.py --check
+uv run --with duckdb==2.0.1 python scripts/articles/capture-next.py --check
 node scripts/articles/check-next-browser.mjs
 ```
 
@@ -228,7 +240,7 @@ extension references and are registered for related-article discovery once
 published. JSONata and Hashfuncs also join the existing tools facet.
 
 ```sh
-uv run --with duckdb==2.0.0 python scripts/articles/capture-next.py --batch=practical-ten --check
+uv run --with duckdb==2.0.1 python scripts/articles/capture-next.py --batch=practical-ten --check
 node scripts/articles/check-next-browser.mjs --batch=practical-ten
 ```
 

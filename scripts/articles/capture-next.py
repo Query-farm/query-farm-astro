@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Capture/verify a tutorial batch with real DuckDB 2.0.0.
-uv run --with duckdb==2.0.0 python scripts/articles/capture-next.py [--batch=next-ten|practical-ten] [--check]
+"""Capture/verify a tutorial batch with real DuckDB 2.0.1.
+uv run --with duckdb==2.0.1 python scripts/articles/capture-next.py [--batch=next-ten|practical-ten] [--check]
 """
 import datetime, decimal, json, os, pathlib, re, sys, tempfile
 import duckdb
@@ -20,8 +20,8 @@ def rows(c,sql):
 
 def install(c,extension):
  if extension!='DuckDB':
-  c.execute("SET allow_extension_repositories='allowed'; CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';")
-  c.execute(f'INSTALL {extension} FROM query_farm; LOAD {extension} FROM query_farm;')
+  c.execute("CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;")
+  c.execute(f'INSTALL AND LOAD {extension} FROM query.farm;')
 
 def nodes(plan):
  if isinstance(plan,list):
@@ -33,6 +33,11 @@ def nodes(plan):
 
 def facts(plan):
  return [dict(name=n.get('operator_name',n.get('name',n.get('type'))).strip(),rows=n.get('operator_cardinality',n.get('intermediate_rows')),extra={k:v for k,v in n.get('extra_info',{}).items() if k!='Dynamic Filters'}) for n in nodes(plan)]
+
+def comparable_facts(items):
+ # DuckDB 2.0.1 names profiled sequential scans SEQ_SCAN. Keep the original
+ # captured labels/timings while comparing the same operator, rows and details.
+ return [dict(item,name='SEQ_SCAN') if item['name']=='TABLE_SCAN' and item['extra'].get('Type')=='Sequential Scan' else item for item in items]
 
 def excerpt(plan,analyze):
  blocks=[]
@@ -79,7 +84,10 @@ for source in sorted((ROOT/'src/data/tutorials').glob('*.json')):
  with tempfile.TemporaryDirectory(prefix='qf-tutorial-capture-') as tmp:
   old=os.getcwd();os.chdir(tmp)
   try:
-   c=duckdb.connect();install(c,data['extension']);c.execute(data['setup'])
+   c=duckdb.connect(config={
+    'extension_directory': str(pathlib.Path(tmp)/'extensions'),
+    'extension_repository_directory': str(pathlib.Path(tmp)/'repositories'),
+   });install(c,data['extension']);c.execute(data['setup'])
    if data['slug']=='duckdb-json-schema-validation':
     contract=json.loads(c.execute('SELECT definition FROM contract').fetchone()[0])
     if CHECK:
@@ -118,13 +126,13 @@ for source in sorted((ROOT/'src/data/tutorials').glob('*.json')):
      sql=('EXPLAIN (ANALYZE, FORMAT JSON) ' if analyze else 'EXPLAIN (FORMAT JSON) ')+base
      plan=json.loads(c.execute(sql).fetchone()[1])
      if CHECK:
-      assert facts(plan)==example['planFacts'],(data['slug'],example['id'],'Plan facts changed')
+      assert comparable_facts(facts(plan))==comparable_facts(example['planFacts']),(data['slug'],example['id'],'Plan facts changed')
       saved=json.loads((public/'plans.json').read_text())[example['id']]
       assert excerpt(saved,analyze)==example['planExcerpt']
       assert facts(saved)==example['planFacts']
      else:
       evidence[example['id']]=plan
-      example.update(planFacts=facts(plan),planExcerpt=excerpt(plan,analyze),planLabel='Captured '+('execution profile' if analyze else 'physical plan')+' · selected operators',planNote='Captured with native DuckDB 2.0.0 on these fixtures. Projection/internal operators omitted; browser formatting can differ.'+(' Timings are one recorded run, not a benchmark.' if analyze else ' Cardinalities are estimates; this statement did not execute the SELECT.'))
+      example.update(planFacts=facts(plan),planExcerpt=excerpt(plan,analyze),planLabel='Captured '+('execution profile' if analyze else 'physical plan')+' · selected operators',planNote='Captured with native DuckDB 2.0.1 on these fixtures. Projection/internal operators omitted; browser formatting can differ.'+(' Timings are one recorded run, not a benchmark.' if analyze else ' Cardinalities are estimates; this statement did not execute the SELECT.'))
     elif CHECK:
      assert columns==example['expectedColumns'],(data['slug'],example['id'],columns)
      assert values==example['expectedRows'],(data['slug'],example['id'],values)
@@ -138,7 +146,7 @@ for source in sorted((ROOT/'src/data/tutorials').glob('*.json')):
    if not CHECK:
     prefix=''
     if data['extension']!='DuckDB':
-     ext=data['extension'];prefix=f"-- DuckDB 2.0: install once, then load for the session.\nSET allow_extension_repositories='allowed';\nCREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';\nINSTALL {ext} FROM query_farm;\nLOAD {ext} FROM query_farm;\n\n"
+     ext=data['extension'];prefix=f"-- DuckDB 2.0.1 or later: register the repository, install and load.\nCREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;\nINSTALL AND LOAD {ext} FROM query.farm;\n\n"
     (public/'setup.sql').write_text(prefix+data['setup'])
     (public/'walkthrough.sql').write_text(prefix+data['setup']+'\n\n'+'\n\n'.join('-- '+e['title']+'\n'+e['sql'] for e in data['examples'])+'\n\n-- Challenge: '+ch['prompt']+'\n'+ch['starter']+'\n\n-- One solution\n'+ch['solution']+'\n')
     if evidence:(public/'plans.json').write_text(json.dumps(evidence,indent=2)+'\n')
@@ -146,5 +154,7 @@ for source in sorted((ROOT/'src/data/tutorials').glob('*.json')):
    print(data['slug']+': '+str(len(data['examples']))+' queries, input downloads and challenge verified',flush=True)
    c.close()
   finally:os.chdir(old)
-pathlib.Path(f'/tmp/query-farm-articles-review/{BATCH}-native-results.json').write_text(json.dumps(results,indent=2)+'\n')
+output=pathlib.Path(f'/tmp/query-farm-articles-review/{BATCH}-native-results.json')
+output.parent.mkdir(parents=True,exist_ok=True)
+output.write_text(json.dumps(results,indent=2)+'\n')
 print(str(len(results))+' example queries and '+str(len(set(r['slug'] for r in results)))+' challenge solutions passed.')

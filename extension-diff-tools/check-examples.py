@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["haybarn==2.0.0rc11", "duckdb==2.0.0"]
+# dependencies = ["haybarn==2.0.0rc11", "duckdb==2.0.1"]
 # ///
 """
 Per-extension SQL example validator.
@@ -10,17 +10,14 @@ SQL is executed with Query.Farm's Haybarn distribution (the default,
 `--engine haybarn`), pinned in the inline script dependencies above so local
 and CI runs use the same engine release.
 
-`--engine duckdb2` runs against the released DuckDB 2.0.0 (python
-`duckdb==2.0.0`) instead, installing and loading each extension from the
+`--engine duckdb2` runs against the released DuckDB 2.0.1 (python
+`duckdb==2.0.1`) instead, installing and loading each extension from the
 Query.Farm extension repository:
 
-    SET allow_extension_repositories = 'allowed';
-    CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-        WITH PREFIX 'https://duckdb-extensions.query.farm';
-    INSTALL <name> FROM query_farm;
-    LOAD <name> FROM query_farm;
+    CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+    INSTALL AND LOAD <name> FROM query.farm;
 
-In that mode `... FROM query_farm` lines in examples run exactly as written
+In that mode `... FROM query.farm` lines in examples run exactly as written
 (no rewrite to `FROM community`), a full sweep covers only the Query.Farm
 extensions in QUERY_FARM_EXTENSIONS, and an extension that fails to load is
 reported as an ENV-FAIL rather than hidden behind PARSE-SKIPs. Run it with a
@@ -98,12 +95,10 @@ duckdb: Any = None
 ENGINE = "haybarn"
 
 QUERY_FARM_REPOSITORY_SETUP = [
-    "SET allow_extension_repositories = 'allowed'",
-    "CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm "
-    "WITH PREFIX 'https://duckdb-extensions.query.farm'",
+    "CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm",
 ]
 # Site slug -> extension name for the Query.Farm extensions published to the
-# query_farm repository for DuckDB 2.0 (the --engine duckdb2 sweep set).
+# query.farm repository for DuckDB 2.0.1 (the --engine duckdb2 sweep set).
 QUERY_FARM_EXTENSIONS = {
     slug: slug for slug in (
         "a5 adbc_scanner airport bitfilters cronjob crypto datasketches "
@@ -579,12 +574,12 @@ def open_db_for(slug: str, install_extensions: bool, force_install: bool = False
         try:
             for stmt in QUERY_FARM_REPOSITORY_SETUP:
                 db.execute(stmt)
-            db.execute(f"{install_sql} {name} FROM query_farm")
-            db.execute(f"LOAD {name} FROM query_farm")
+            db.execute(f"{install_sql} {name} FROM query.farm")
+            db.execute(f"LOAD {name} FROM query.farm")
             loaded = True
         except duckdb.Error as e:
-            LOAD_ERRORS[slug] = f"{install_sql}/LOAD {name} FROM query_farm failed: {e}"
-            print(f"  ! {slug}: could not load extension from query_farm: {e}")
+            LOAD_ERRORS[slug] = f"{install_sql}/LOAD {name} FROM query.farm failed: {e}"
+            print(f"  ! {slug}: could not load extension from query.farm: {e}")
         return db, loaded
     # The docs assume the install block ran first; Haybarn uses its own host.
     db.execute("SET allow_extension_repositories = 'allowed'")
@@ -609,10 +604,10 @@ FIXTURE_ERRORS: dict[str, list[str]] = {}
 def query_farm_fixture_sql(sql: str) -> str:
     """Fixtures are written for Haybarn, where companion Query.Farm
     extensions come FROM community and load with a bare LOAD. On DuckDB 2.0
-    those live in the query_farm repository (set up by open_db_for)."""
+    those live in the query.farm repository (set up by open_db_for)."""
     names = "|".join(re.escape(n) for n in QUERY_FARM_EXTENSIONS.values())
-    sql = re.sub(rf"(?i)\b(INSTALL\s+'?(?:{names})'?)\s+FROM\s+community\b", r"\1 FROM query_farm", sql)
-    return re.sub(rf"(?i)\b(LOAD\s+'?(?:{names})'?)(?=\s*;)", r"\1 FROM query_farm", sql)
+    sql = re.sub(rf"(?i)\b(INSTALL\s+'?(?:{names})'?)\s+FROM\s+community\b", r"\1 FROM query.farm", sql)
+    return re.sub(rf"(?i)\b(LOAD\s+'?(?:{names})'?)(?=\s*;)", r"\1 FROM query.farm", sql)
 
 
 def run_fixtures(db: duckdb.DuckDBPyConnection, slug: str) -> None:
@@ -636,7 +631,7 @@ def run_fixtures(db: duckdb.DuckDBPyConnection, slug: str) -> None:
                 print(f"  ! {slug}: fixture statement failed: {err}")
         return
     try:
-        db.execute(sql)
+        db.execute(community_install(sql))
     except duckdb.Error as e:
         print(f"  ! {slug}: fixtures failed: {e}")
 
@@ -671,11 +666,15 @@ def community_install(sql: str) -> str:
     """Examples are written for DuckDB 2.0, where our extensions come from the
     Query.Farm repository. This checker runs Haybarn (DuckDB 1.5), which
     installs them from community, so drop the repository setup and point
-    INSTALL/LOAD ... FROM query_farm at community."""
+    INSTALL/LOAD ... FROM query.farm at community."""
     sql = re.sub(r"(?im)^\s*SET\s+allow_extension_repositories\b[^;]*;", "", sql)
     sql = re.sub(r"(?is)\bCREATE\s+(OR\s+REPLACE\s+)?EXTENSION\s+REPOSITORY\b[^;]*;", "", sql)
-    sql = re.sub(r"(?i)\b(INSTALL\s+\w+)\s+FROM\s+query_farm\b", r"\1 FROM community", sql)
-    return re.sub(r"(?i)\b(LOAD\s+\w+)\s+FROM\s+query_farm\b", r"\1", sql)
+    repository = r"(?:query_farm|query\.farm)\b"
+    # The pinned Haybarn engine predates the combined INSTALL AND LOAD syntax.
+    sql = re.sub(rf"(?i)\bINSTALL\s+AND\s+LOAD\s+(\w+)\s+FROM\s+{repository}",
+                 r"INSTALL \1 FROM community; LOAD \1", sql)
+    sql = re.sub(rf"(?i)\b(INSTALL\s+\w+)\s+FROM\s+{repository}", r"\1 FROM community", sql)
+    return re.sub(rf"(?i)\b(LOAD\s+\w+)\s+FROM\s+{repository}", r"\1", sql)
 
 
 def check_snippet(
@@ -698,7 +697,7 @@ def check_snippet(
     rewritten, _ = substitute_bind_vars(snip.code)
     if ENGINE != "duckdb2":
         # Haybarn (DuckDB 1.5) has no query_farm repository; DuckDB 2.0 runs
-        # the snippet's own INSTALL/LOAD ... FROM query_farm as written.
+        # the snippet's own INSTALL/LOAD ... FROM query.farm as written.
         rewritten = community_install(rewritten)
 
     # Run any per-snippet setup statements (these are author-blessed
@@ -1157,8 +1156,8 @@ def main() -> None:
     ap.add_argument("--slug", help="Only check this extension")
     ap.add_argument("--engine", choices=("haybarn", "duckdb2"), default="haybarn",
                     help="haybarn (default): Haybarn / DuckDB 1.5, extensions FROM community. "
-                         "duckdb2: released DuckDB 2.0.0, extensions FROM query_farm, "
-                         "examples' FROM query_farm lines run as written.")
+                         "duckdb2: released DuckDB 2.0.1, extensions FROM query.farm, "
+                         "examples' FROM query.farm lines run as written.")
     ap.add_argument("--no-install", action="store_true",
                     help="Don't INSTALL/LOAD extensions (parse-only against base DuckDB)")
     ap.add_argument("--force-install", action="store_true",

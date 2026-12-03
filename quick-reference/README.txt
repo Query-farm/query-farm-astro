@@ -1,5 +1,5 @@
 QUERY.FARM EXTENSION QUICK REFERENCES
-Edition: November 8, 2026
+Edition: December 3, 2026
 
 32 public Query.Farm extensions, arranged by extension slug.
 The public filter in src/data/extensions.ts is authoritative. It excludes the
@@ -16,25 +16,31 @@ Equivalent direct commands and a single-guide preview:
   node quick-reference/build.mjs --check
   node quick-reference/build.mjs --check --only a5
   node quick-reference/build.mjs --check --extension-dir /path/to/built-extensions
-  node quick-reference/build.mjs --check --repository query_farm --only tera
+  node quick-reference/build.mjs --check --repository query.farm --only tera
+  node quick-reference/build-linkedin.mjs
   python3 quick-reference/check-layout.py
 
-Requirements: Node.js, Typst (tested 0.15.1), Poppler (pdfinfo, pdffonts,
+Requirements: Node.js 22.18 or later, Typst (tested 0.15.1), Poppler (pdfinfo, pdffonts,
 pdftotext, pdfunite), and zip. SQL checks also need the duckdb CLI with the
-relevant extensions installed. This edition validates twenty guides on the
-released DuckDB 2.0.0 CLI with the published Query.Farm 2.0 builds:
-  SET allow_extension_repositories = 'allowed';
-  CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-      WITH PREFIX 'https://duckdb-extensions.query.farm';
-  INSTALL extension_name FROM query_farm;
-DuckDB 2.0 refuses a plain LOAD of an extension from a custom repository, so
-check those guides with --repository query_farm: the checks then run
-LOAD <slug> FROM query_farm, validation.json records the repository, and the
-guide's install block shows the query_farm commands. Use a throwaway HOME so
-checks never touch ~/.duckdb, and unset AI_AGENT/CLAUDECODE so the 2.0 CLI
-does not switch to agent output. Guides without a recorded repository keep
-their DuckDB 1.5.6 validation and community install instructions:
-  INSTALL extension_name FROM community;
+relevant extensions installed. Current installation commands target DuckDB
+2.0.1 or later and come from the website's shared repository helper:
+  CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+  INSTALL AND LOAD extension_name FROM query.farm;
+In later sessions, run LOAD extension_name FROM query.farm;
+Check installed packages with --repository query.farm: the checks then run
+LOAD <slug> FROM query.farm and validation.json records that repository.
+The --repository option selects the validation source, not the printed setup.
+Use isolated extension_directory and extension_repository_directory settings
+when preparing a validation cache, and use the CLI's -no-agent option for
+machine-readable JSON if your environment enables agent output.
+
+This edition updates installation instructions, including the bespoke guides
+and LinkedIn deck. It retains the actual API/example validation records from
+earlier editions: twenty guides checked on DuckDB 2.0.0, other runnable guides
+on 1.5.6, and source-reviewed guides. Each footer explicitly labels the tested
+version; changing installation instructions does not claim a new API test run.
+Events has no published Query.Farm package in the catalog and points to its
+source build instructions instead of showing a nonexistent repository install.
 The build never installs extensions or accesses external example endpoints.
 An optional --extension-dir contains <slug>.duckdb_extension files built for
 the installed DuckDB version. Checks load those files with -unsigned; other
@@ -52,10 +58,14 @@ OUTPUTS
   public/quick-reference/index.pdf                  Directory with page numbers
   public/quick-reference/query-farm-extensions.pdf   Combined 34-page collection
   public/quick-reference/query-farm-quick-references.zip
+  public/media/posts/duckdb-extension-quick-references/query-farm-duckdb-extensions-linkedin.pdf
 
 All guides are one US Letter page except Stochastic, which is two pages.
 The combined volume has one directory page followed by all 32 guides.
 Its directory links to adjacent standalone files, available in the ZIP.
+The complete build also regenerates the 35-slide LinkedIn deck and records
+its source/PDF checksums. The layout check verifies its page count, margins
+and installation commands alongside the printable guides.
 
 Open the whole collection on macOS:
   open -a Preview public/quick-reference/query-farm-extensions.pdf
@@ -71,6 +81,7 @@ DESIGN AND AUTHORING
   edition.json        Edition date shared by all PDF footers and timestamps
   edition.mjs         Shared edition and tested-version label formatting
   runtime.mjs         Optional local extension artifacts and their provenance
+  installation.mjs    Current setup shared with the website, including reloads
   catalog.mjs         Public extension discovery; refuses unrecognized filters
   build.mjs           Validation, rendering, directory, combined PDF and ZIP
   index.typ           Collection directory

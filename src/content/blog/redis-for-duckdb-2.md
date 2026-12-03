@@ -2,6 +2,7 @@
 title: "Redis for DuckDB 2.0: typed replies, pooled connections and timeouts"
 description: "Redis for DuckDB 2.0 adds lists and maps, cursor-based scans, pipelined commands, credential-scoped connection reuse, and interruptible network waits."
 pubDate: 2026-11-11
+updatedDate: 2026-12-03
 author: "Query Farm Team"
 tags: ["DuckDB", "Extensions", "Redis"]
 extensions: ["redis"]
@@ -139,4 +140,4 @@ Or set `timeout_ms` on a particular Redis secret. That value takes precedence ov
 
 Secrets also accept `username` for Redis ACL authentication and `db` for the database index. A password is optional for servers that don't require one. Missing credentials and missing secrets now produce distinct errors. All Redis network functions refuse to run when `enable_external_access` is false.
 
-The [November update](https://github.com/Query-farm/redis/commit/defb449) contains the pooling, typed-result and timeout changes. These are the changes on the reviewed `v2.0` branch. The [Query Farm repository guide](/blog/duckdb-2-query-farm-repository/) covers installation for DuckDB 2.0, with complete signatures on the [Redis extension page](/products/extensions/redis/).
+The [November update](https://github.com/Query-farm/redis/commit/defb449) contains the pooling, typed-result and timeout changes. These are the changes on the reviewed `v2.0` branch. The [Query Farm repository guide](/blog/duckdb-2-query-farm-repository/) covers installation for DuckDB 2.0.1 or later, with complete signatures on the [Redis extension page](/products/extensions/redis/).

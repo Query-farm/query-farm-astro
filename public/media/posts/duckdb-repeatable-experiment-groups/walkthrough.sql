@@ -1,8 +1,6 @@
--- DuckDB 2.0: install once, then load for the session.
-SET allow_extension_repositories='allowed';
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';
-INSTALL hashfuncs FROM query_farm;
-LOAD hashfuncs FROM query_farm;
+-- DuckDB 2.0.1 or later: register the repository, install and load.
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD hashfuncs FROM query.farm;
 
 CREATE OR REPLACE TABLE experiment_users(id INTEGER, user_id VARCHAR);
 INSERT INTO experiment_users VALUES (1,'Ada'),(2,'Ben'),(3,'Cy'),(4,'Dee'),

@@ -24,7 +24,7 @@ export function namesToPrefetch(extensions: ExtensionRef[]): string[] {
 }
 
 const STATEMENT =
-  /(?:^|;)\s*(?:INSTALL|LOAD)\s+["']?([A-Za-z_][A-Za-z0-9_]*)["']?(?![\w./])(?:\s+FROM\s+(?:'([^']*)'|([A-Za-z_][A-Za-z0-9_]*)))?/gi;
+  /(?:^|;)\s*(?:INSTALL(?:\s+AND\s+LOAD)?|LOAD)\s+["']?([A-Za-z_][A-Za-z0-9_]*)["']?(?![\w./])(?:\s+FROM\s+(?:'([^']*)'|([A-Za-z_][A-Za-z0-9_.-]*)))?/gi;
 
 /** The extensions `sql` installs or loads, other than `primary`. */
 export function extensionsInSql(sql: string, primary: string): ExtensionRef[] {
@@ -34,8 +34,20 @@ export function extensionsInSql(sql: string, primary: string): ExtensionRef[] {
     const name = rawName.toLowerCase();
     if (name === primary.toLowerCase()) continue;
     // The browser engine gets Query.Farm's extensions from community.
-    const source = url ?? (repository?.toLowerCase() === 'query_farm' ? 'community' : repository);
+    const namedSource = url ?? repository;
+    const source = /^(query_farm|query\.farm)$/i.test(namedSource ?? '') ? 'community' : namedSource;
     found.set(name, { name, source: source ?? found.get(name)?.source });
   }
   return [...found.values()];
+}
+
+/** Translate native Query.Farm install/load commands to Haybarn-Wasm's channel. */
+export function browserExtensionSql(sql: string): string {
+  return sql.replace(
+    /^((?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*)(INSTALL(?:\s+AND\s+LOAD)?|LOAD)\s+([A-Za-z_][A-Za-z0-9_]*)\s+FROM\s+(?:query_farm|query\.farm|'query\.farm'|"query\.farm")\s*;?\s*$/i,
+    (_, prefix: string, action: string, name: string) => {
+      const command = action.toUpperCase().replace(/\s+/g, ' ');
+      return `${prefix}${command} ${name}${command === 'LOAD' ? '' : ' FROM community'}`;
+    },
+  );
 }

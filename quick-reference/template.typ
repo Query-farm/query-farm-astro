@@ -84,16 +84,15 @@
   }
 ]
 
-// Guides validated on DuckDB 2.0 install from the Query.Farm repository;
-// the others keep the community instructions they were checked against.
-#let installation(slug, repository: none) = grid(columns: (80pt, 1fr), gutter: 10pt, align: horizon,
-  text(weight: 600, size: 8.5pt)[Install & load],
-  if repository == "query_farm" {
-    sql("SET allow_extension_repositories = 'allowed';\n"
-      + "CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';\n"
-      + "INSTALL " + slug + " FROM query_farm;  LOAD " + slug + " FROM query_farm;", size: 7pt)
+// Setup comes from the website's shared repository helper, not validation age.
+#let installation(slug) = grid(columns: (80pt, 1fr), gutter: 10pt, align: horizon,
+  [#text(weight: 600, size: 8.5pt)[Install & load]
+   #linebreak()
+   #text(size: 7pt, fill: muted)[#sys.inputs.at("install-label")]],
+  if sys.inputs.at("install-sql") != "" {
+    sql(sys.inputs.at("install-sql"), size: 7.5pt)
   } else {
-    sql("INSTALL " + slug + " FROM community;\nLOAD " + slug + ";", size: 8pt)
+    text(size: 8pt)[See the source repository linked below for build instructions.]
   },
 )
 

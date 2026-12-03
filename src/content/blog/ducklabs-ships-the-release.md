@@ -1,6 +1,7 @@
 ---
 title: "The Foundation owns the IP. DuckLabs ships the release."
 pubDate: 2026-08-26
+updatedDate: 2026-12-03
 description: "The IP is safe under the DuckDB Foundation, but the Foundation doesn't cut releases — DuckLabs does. What the AWS acquisition changes for people who build on DuckDB, and what Query Farm is doing about it."
 author: "Query Farm Team"
 tags: ["DuckDB", "Governance", "Distribution", "Haybarn", "VGI"]
@@ -137,6 +138,8 @@ That isn't just a press-release intention. Hannes opened [a draft PR for externa
 It adds `CREATE EXTENSION REPOSITORY`, where each repository pins its own public keys and verification is partitioned by origin: an extension from my repository verifies against my key, never against the core or community keys. That's stricter than the trust model DuckDB has today, where everything checks against the union of both.
 
 Two things worth knowing. It's still a draft with no reviewers, so nothing here is settled. And the `allow_extension_repositories` setting defaults to "undecided," which blocks adding a repository until a user explicitly opts in—alongside a "forbidden" one-way ratchet and `lock_configuration` support for organizations that want their trust store frozen. An independent repository will never be something you get by accident. That's the right call, and it means we'll have some explaining to do. I'd rather say that now than surprise anyone later.
+
+**December 2026 update:** That was the proposal at publication. DuckDB 2.0.1 and later support registering a repository by its HTTPS host without changing `allow_extension_repositories`. Our [current installation guide](/blog/duckdb-2-query-farm-repository/) uses `CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;` followed by `INSTALL AND LOAD extension_name FROM query.farm;`.
 
 So when DuckDB 2.0 arrives this fall, it's likely that Query Farm extensions will move to a Query Farm extension repository rather than the community extensions repository.
 

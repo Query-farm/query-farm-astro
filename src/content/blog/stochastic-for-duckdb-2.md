@@ -2,6 +2,7 @@
 title: "Stochastic for DuckDB 2.0: fit, compare and test distributions in SQL"
 description: "The Stochastic extension for DuckDB 2.0 fits 22 distributions, ranks candidate fits by AICc with dist_fits, and adds hypothesis tests and 14 new distributions, all fuzzed until every function returns an answer or a clear error. We follow a support team answering a question about repair times in SQL."
 pubDate: 2026-10-28
+updatedDate: 2026-12-03
 author: "Query Farm Team"
 tags: ["DuckDB", "Extensions", "Statistics", "SQL"]
 draft: false
@@ -16,13 +17,10 @@ That is usually where the analysis leaves the database. Someone exports a column
 Stochastic installs from the [Query Farm extension repository](/blog/duckdb-2-query-farm-repository/):
 
 ```sql
-SET allow_extension_repositories = 'allowed';
+-- DuckDB 2.0.1 or later
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
 
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-    WITH PREFIX 'https://duckdb-extensions.query.farm';
-
-INSTALL stochastic FROM query_farm;
-LOAD stochastic FROM query_farm;
+INSTALL AND LOAD stochastic FROM query.farm;
 ```
 
 ## A first fit

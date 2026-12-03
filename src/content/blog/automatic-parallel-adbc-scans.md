@@ -2,6 +2,7 @@
 title: "ADBC Scanner goes parallel"
 description: "ADBC Scanner can now read remote results through several Arrow streams at once. DuckDB handles the workers, and drivers supply the partitions automatically."
 pubDate: 2026-11-29
+updatedDate: 2026-12-03
 author: "Query Farm Team"
 tags: ["DuckDB", "ADBC", "Apache Arrow", "Extensions"]
 extensions: ["adbc_scanner"]
@@ -146,15 +147,12 @@ Queries that can stop reading early, such as a streaming `LIMIT`, also use one p
 The release is available for **DuckDB 2.0.1** from the [Query.Farm extension repository](/blog/duckdb-2-query-farm-repository/). In a fresh DuckDB session:
 
 ```sql
-SET allow_extension_repositories = 'allowed';
+-- DuckDB 2.0.1 or later
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
 
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-    WITH PREFIX 'https://duckdb-extensions.query.farm';
-
-INSTALL adbc_scanner FROM query_farm;
-LOAD adbc_scanner FROM query_farm;
+INSTALL AND LOAD adbc_scanner FROM query.farm;
 ```
 
-If it's already installed, replace the install line with `FORCE INSTALL adbc_scanner FROM query_farm;` before loading it. Then attach your database read-only and try your queries.
+If it's already installed, run `FORCE INSTALL adbc_scanner FROM query.farm;` followed by `LOAD adbc_scanner FROM query.farm;`. Then attach your database read-only and try your queries.
 
 Thanks to [Albert Wong](https://github.com/alberttwong) for the [original parallel-partition contribution](https://github.com/Query-farm/adbc_scanner/pull/22), which made this release possible. For a closer look at the implementation, see the [partition-scan documentation](https://github.com/Query-farm/adbc_scanner/blob/ec1f2c2c060599f746e8838da59ec17760fc3e5e/docs/partitioned-scans.md).

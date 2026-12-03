@@ -13,6 +13,7 @@ function sourceHash(slug, validation) {
     'quick-reference/template.typ', 'quick-reference/build.mjs',
     'quick-reference/edition.json', 'quick-reference/edition.mjs',
     'quick-reference/runtime.mjs',
+    'quick-reference/installation.mjs', 'src/data/query-farm-repository.ts',
     'quick-reference/fonts/JetBrainsMono-Regular.ttf',
     'scripts/og-images/fonts/Petrona-600.ttf',
     'scripts/og-images/fonts/Petrona-700.ttf',
@@ -58,7 +59,17 @@ export function currentArtifacts() {
     const data = read(`public/quick-reference/${name}`);
     return { name, sha256: digest(data), bytes: data.length };
   });
-  return { schemaVersion: 1, indexSourceSha256: digest(Buffer.concat([
+  const slideDeckPath = 'public/media/posts/duckdb-extension-quick-references/query-farm-duckdb-extensions-linkedin.pdf';
+  const slideDeckPdf = read(slideDeckPath);
+  const slideDeck = {
+    path: slideDeckPath, sha256: digest(slideDeckPdf), bytes: slideDeckPdf.length,
+    sourceSha256: digest(Buffer.concat([
+      read('quick-reference/build-linkedin.mjs'), read('quick-reference/linkedin.typ'),
+      read('quick-reference/linkedin.json'), read('quick-reference/installation.mjs'),
+      read('src/data/query-farm-repository.ts'), read('quick-reference/edition.json'),
+    ])),
+  };
+  return { schemaVersion: 1, slideDeck, indexSourceSha256: digest(Buffer.concat([
     read('quick-reference/index.typ'), read('quick-reference/directory.json'),
     read('quick-reference/assets/catalog.svg'),
   ])), guides, bundles };

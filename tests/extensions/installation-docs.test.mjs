@@ -9,7 +9,7 @@ import { dist, readPage, publicExtensions, checkInstallation, checkExampleReposi
 
 const extensions = publicExtensions();
 // Not published to the Query.Farm repository (src/data/query-farm-repository.ts).
-const communityOnly = new Set(['events', 'vgi']);
+const communityOnly = new Set(['events']);
 const names = extensions.map(extension => extension.name).filter(name => !communityOnly.has(name));
 
 test('the catalog documents native setup and labels the older DuckDB syntax', () => {
@@ -39,18 +39,18 @@ const a5Path = extensions.find(extension => extension.name === 'a5')?.path;
 assert.ok(a5Path, 'A5 must remain available as the native installation smoke test.');
 const a5 = readPage(a5Path);
 test('the audit rejects the original bare LOAD regression', () => {
-  const broken = a5.replaceAll('LOAD a5 FROM query_farm;', 'LOAD a5;');
+  const broken = a5.replaceAll('LOAD a5 FROM query.farm;', 'LOAD a5;');
   assert.notEqual(broken, a5);
   assert.throws(() => checkInstallation(broken, 'a5'), /native installation is missing/);
-  assert.throws(() => checkExampleRepositories(broken, names, a5Path), /current examples must use query_farm/);
+  assert.throws(() => checkExampleRepositories(broken, names, a5Path), /current examples must use query\.farm/);
 });
 
 test('the audit rejects missing repository setup and stale cookbook instructions', () => {
-  const broken = a5.replace('CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm', 'CREATE EXTENSION REPOSITORY IF NOT EXISTS wrong_repo');
+  const broken = a5.replace('CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm', 'CREATE EXTENSION REPOSITORY IF NOT EXISTS wrong_repo');
   assert.notEqual(broken, a5);
   assert.throws(() => checkInstallation(broken, 'a5'), /native installation is missing/);
   assert.throws(() => checkExampleRepositories('<pre><code>INSTALL a5 FROM community; LOAD a5;</code></pre>', names, 'cookbook'),
-    /current examples must use query_farm/);
+    /current examples must use query\.farm/);
 });
 
 test('the built A5 instructions install and reload in separate native DuckDB processes', { timeout: 150_000 }, () => {
@@ -65,7 +65,7 @@ test('the built A5 instructions install and reload in separate native DuckDB pro
           timeout: 60_000,
         });
       assert.equal(result.status, 0,
-        `${phase} must execute the published SQL unchanged on native DuckDB 2.0.0.\n${result.error ?? ''}\n${result.stdout}\n${result.stderr}`);
+        `${phase} must execute the published SQL unchanged on native DuckDB 2.0.1.\n${result.error ?? ''}\n${result.stdout}\n${result.stderr}`);
       assert.match(result.stdout, /native-install-ok/);
     }
   } finally {

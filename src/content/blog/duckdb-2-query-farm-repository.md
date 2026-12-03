@@ -2,6 +2,7 @@
 title: "DuckDB 2.0 and the Query Farm extension repository"
 description: "Query Farm now distributes its DuckDB 2.0 extensions through its own repository. Here's how to install them and why we're changing how we deliver releases."
 pubDate: 2026-10-22
+updatedDate: 2026-12-03
 author: "Query Farm Team"
 tags: ['DuckDB', 'Extensions', 'Distribution']
 draft: false
@@ -16,23 +17,20 @@ leadVisual:
   height: 480
 ---
 
-DuckDB 2.0 is out, and Query Farm's extensions now have their own extension repository. To install [A5](/products/extensions/a5/), [Airport](/products/extensions/airport/), or another of our [DuckDB extensions](/products/extensions/), use `INSTALL extension_name FROM query_farm`.
+DuckDB 2.0 is out, and Query Farm's extensions now have their own extension repository. To install [A5](/products/extensions/a5/), [Airport](/products/extensions/airport/), or another of our [DuckDB extensions](/products/extensions/), register `query.farm` and use `INSTALL AND LOAD extension_name FROM query.farm`.
 
 The DuckDB team made this possible with 2.0's [support for custom extension repositories](https://duckdb.org/docs/2.0/extensions/extension_repositories). We can sign and distribute our own builds, and DuckDB verifies them against our repository's signing keys.
 
-Add the Query Farm repository once, then install the extensions you need. Here's the complete setup for A5:
+With DuckDB 2.0.1 or later, add the Query Farm repository by its host, then install the extensions you need. DuckDB discovers the repository over HTTPS and saves its signing keys. Here's the complete setup for A5:
 
 ```sql
-SET allow_extension_repositories = 'allowed';
-
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-    WITH PREFIX 'https://duckdb-extensions.query.farm';
-
-INSTALL a5 FROM query_farm;
-LOAD a5 FROM query_farm;
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD a5 FROM query.farm;
 ```
 
-Use `LOAD a5 FROM query_farm` in subsequent sessions. Replace `a5` with another Query Farm extension's name to install and load it. This change applies to DuckDB 2.0 and later; earlier DuckDB versions continue to use `community`.
+Use `LOAD a5 FROM query.farm` in subsequent sessions. Replace `a5` with another Query Farm extension's name to install and load it. Repository registration is saved on your machine, so you only need to register it once. DuckDB 1.4 and 1.5 continue to use `community`.
+
+If you previously registered the repository as `query_farm`, run the setup above to install under the new `query.farm` name. Use that name in subsequent `LOAD` statements too.
 
 We're making this move because we support these extensions, and we need to control when fixes reach the people using them. Until now, a release in our source repository needed a separate pull request to [`duckdb/community-extensions`](https://github.com/duckdb/community-extensions) before it could be distributed there. DuckDB's maintainers review submissions and manage builds for many independent projects. That shared infrastructure has helped our extensions reach a lot of people.
 

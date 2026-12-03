@@ -3,6 +3,7 @@ title: "RapidFuzz for DuckDB 2.0: best-match extraction and Unicode-aware scores
 description: "RapidFuzz for DuckDB 2.0 picks the best match from a list in one call, scores non-ASCII text by character, adds Levenshtein and edit alignments, and runs column-against-constant comparisons two to four times faster."
 showDescription: false
 pubDate: 2026-10-29
+updatedDate: 2026-12-03
 author: "Query Farm Team"
 tags: ["DuckDB", "Extensions", "Fuzzy Matching", "Text"]
 extensions: ["rapidfuzz"]
@@ -219,13 +220,10 @@ rapidfuzz-cpp is pinned to 3.3.4, which fixes `WRatio` when one string is exactl
 Install from the [Query Farm extension repository](/blog/duckdb-2-query-farm-repository/):
 
 ```sql
-SET allow_extension_repositories = 'allowed';
+-- DuckDB 2.0.1 or later
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
 
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-    WITH PREFIX 'https://duckdb-extensions.query.farm';
-
-INSTALL rapidfuzz FROM query_farm;
-LOAD rapidfuzz FROM query_farm;
+INSTALL AND LOAD rapidfuzz FROM query.farm;
 ```
 
-Already installed? Use `FORCE INSTALL rapidfuzz FROM query_farm` in a fresh session. If a score differs from Python's `rapidfuzz` for the same strings, [open an issue](https://github.com/Query-farm/rapidfuzz/issues).
+Already installed? Run `FORCE INSTALL rapidfuzz FROM query.farm;` followed by `LOAD rapidfuzz FROM query.farm;` in a fresh session. If a score differs from Python's `rapidfuzz` for the same strings, [open an issue](https://github.com/Query-farm/rapidfuzz/issues).

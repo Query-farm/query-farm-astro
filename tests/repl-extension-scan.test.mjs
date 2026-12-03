@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { extensionsInSql, namesToPrefetch } from '../src/lib/repl/extension-scan.ts';
+import { browserExtensionSql, extensionsInSql, namesToPrefetch } from '../src/lib/repl/extension-scan.ts';
 
 test('finds other extensions and leaves out the primary one', () => {
   const sql = `-- setup
@@ -37,4 +37,28 @@ test('adds what a LOAD pulls in, once', () => {
     'avro',
     'parquet',
   ]);
+});
+
+test('recognizes combined install/load and dotted repository names', () => {
+  assert.deepEqual(extensionsInSql(`
+    CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+    INSTALL AND LOAD rapidfuzz FROM query.farm;
+    /* Also used by this example. */ INSTALL AND LOAD a5 FROM 'query.farm';
+    LOAD a5 FROM query.farm;
+    INSTALL sample FROM extensions.example.org;
+  `, 'rapidfuzz'), [
+    { name: 'a5', source: 'community' },
+    { name: 'sample', source: 'extensions.example.org' },
+  ]);
+});
+
+test('native setup uses browser builds for both Query.Farm repository names', () => {
+  assert.equal(browserExtensionSql('INSTALL AND LOAD a5 FROM query.farm;'), 'INSTALL AND LOAD a5 FROM community');
+  assert.equal(browserExtensionSql("LOAD a5 FROM 'query.farm';"), 'LOAD a5');
+  assert.equal(browserExtensionSql('INSTALL a5 FROM query_farm;'), 'INSTALL a5 FROM community');
+  assert.equal(browserExtensionSql('/* a second extension */ load a5 from QUERY.FARM;'), '/* a second extension */ LOAD a5');
+  assert.equal(browserExtensionSql('INSTALL a5 FROM "query.farm";'), 'INSTALL a5 FROM community');
+  for (const sql of ['INSTALL foo FROM query.farming;', "SELECT 'LOAD a5 FROM query.farm;';", "LOAD '/tmp/a5.duckdb_extension';"]) {
+    assert.equal(browserExtensionSql(sql), sql);
+  }
 });

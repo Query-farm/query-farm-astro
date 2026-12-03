@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { creationTimestamp, revisionLabel } from './edition.mjs';
 import { extensionRuntime } from './runtime.mjs';
+import { installationInputs } from './installation.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const examples = JSON.parse(readFileSync(join(root, 'quick-reference/examples.json'), 'utf8'));
@@ -90,6 +91,7 @@ for (const slug of extensions) {
     '--font-path', join(root, 'scripts/og-images/fonts'),
     '--font-path', join(root, 'quick-reference/fonts'),
     '--input', `revision=${revisionLabel(slug, report[slug])}`,
+    ...Object.entries(installationInputs(slug)).flatMap(([key, value]) => ['--input', `${key}=${value}`]),
     join(root, `quick-reference/${slug}.typ`),
     join(root, `public/quick-reference/${slug}.pdf`),
   ], { cwd: root, stdio: 'inherit' });

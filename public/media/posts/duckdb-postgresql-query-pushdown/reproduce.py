@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["duckdb==2.0.0", "adbc-driver-postgresql==1.13.0"]
+# dependencies = ["duckdb==2.0.1", "adbc-driver-postgresql==1.13.0"]
 # ///
 """Reproduce the article in a disposable local PostgreSQL cluster.
 Requires PostgreSQL server tools and uv. Run as a non-root user:
 uv run --python 3.12 reproduce.py [--sql query.sql]
-Writes evidence.json; never connects to an existing database.
+Writes a fresh evidence.json using DuckDB 2.0.1; the article's recorded
+measurements retain their original engine version. Never connects to an existing database.
 """
 import argparse, importlib.metadata, json, os, pathlib, platform, re, shutil, socket, subprocess, tempfile
 import adbc_driver_postgresql, duckdb
@@ -60,11 +61,12 @@ def main():
      f'-h 127.0.0.1 -p {port} -k {tmp} -c log_statement=all', '-w', 'start')
    uri = f'postgresql://article_demo@127.0.0.1:{port}/postgres'
    command(tools['psql'], uri, '-X', '-v', 'ON_ERROR_STOP=1', '-c', FIXTURE)
-   connection = duckdb.connect()
-   connection.execute("SET allow_extension_repositories = 'allowed'")
-   connection.execute("CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm'")
-   connection.execute('INSTALL adbc_scanner FROM query_farm')
-   connection.execute('LOAD adbc_scanner FROM query_farm')
+   connection = duckdb.connect(config={
+    'extension_directory': str(pathlib.Path(tmp) / 'extensions'),
+    'extension_repository_directory': str(pathlib.Path(tmp) / 'repositories'),
+   })
+   connection.execute('CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;')
+   connection.execute('INSTALL AND LOAD adbc_scanner FROM query.farm;')
    driver = adbc_driver_postgresql._driver_path().replace("'", "''")
    for alias, option in [('pg', ''), ('pg_local', ', query_pushdown false')]:
     connection.execute(f"ATTACH '{uri}' AS {alias} (TYPE adbc, driver '{driver}', READ_ONLY{option})")

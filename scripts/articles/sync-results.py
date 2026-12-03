@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Capture result columns and readable plan excerpts beside the checked fixtures.
-Run: uv run --with duckdb==2.0.0 python scripts/articles/sync-results.py
+Run: uv run --with duckdb==2.0.1 python scripts/articles/sync-results.py
 """
 import json, os, pathlib, re, tempfile
 import duckdb
@@ -32,7 +32,7 @@ def sync():
                 os.chdir(tmp)
                 connection = duckdb.connect()
                 if data['extension'] == 'rapidfuzz':
-                    connection.execute("SET allow_extension_repositories='allowed'; CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm'; INSTALL rapidfuzz FROM query_farm; LOAD rapidfuzz FROM query_farm;")
+                    connection.execute("CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm; INSTALL AND LOAD rapidfuzz FROM query.farm;")
                 connection.execute(data['setup'])
                 for example in data['examples']:
                     result = connection.execute(example['sql'])

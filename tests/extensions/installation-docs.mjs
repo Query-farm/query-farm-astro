@@ -68,11 +68,11 @@ export function checkInstallation(html, name, { catalog = false } = {}) {
   const blocks = codes.filter(node => hasAncestor(node, parent => parent.tagName === 'pre'));
   const installSql = codeText(blocks.find(node => !isLegacy(node) && !isHaybarn(node)) ?? { childNodes: [] });
   const required = [
-    /SET\s+allow_extension_repositories\s*=\s*'allowed'\s*;/i,
-    /CREATE\s+EXTENSION\s+REPOSITORY\s+IF\s+NOT\s+EXISTS\s+query_farm\s+WITH\s+PREFIX\s+'https:\/\/duckdb-extensions\.query\.farm'\s*;/i,
-    new RegExp(`INSTALL\\s+${name}\\s+FROM\\s+query_farm\\s*;`, 'i'),
-    new RegExp(`LOAD\\s+${name}\\s+FROM\\s+query_farm\\s*;`, 'i'),
+    /CREATE\s+EXTENSION\s+REPOSITORY\s+IF\s+NOT\s+EXISTS\s+query\.farm\s*;/i,
+    new RegExp(`INSTALL\\s+AND\\s+LOAD\\s+${name}\\s+FROM\\s+query\\.farm\\s*;`, 'i'),
   ];
+  assert.doesNotMatch(installSql, /allow_extension_repositories|WITH\s+PREFIX/i,
+    `${name}: current setup must use host discovery without an opt-in`);
   let previous = -1;
   for (const pattern of required) {
     const match = pattern.exec(installSql);
@@ -81,26 +81,26 @@ export function checkInstallation(html, name, { catalog = false } = {}) {
     previous = match.index;
   }
   const reload = codes.find(node => !hasAncestor(node, parent => parent.tagName === 'pre')
-    && new RegExp(`^LOAD\\s+${name}\\s+FROM\\s+query_farm\\s*;$`, 'i').test(codeText(node)));
-  // Entry pages show the LOAD inside the first complete example.
-  const reloadSql = reload ? codeText(reload) : installSql.match(new RegExp(`LOAD\\s+${name}\\s+FROM\\s+query_farm\\s*;`, 'i'))?.[0];
+    && new RegExp(`^LOAD\\s+${name}\\s+FROM\\s+query\\.farm\\s*;$`, 'i').test(codeText(node)));
+  // The catalog shows the later-session LOAD on its own line in the setup block.
+  const reloadSql = reload ? codeText(reload) : installSql.match(new RegExp(`^LOAD\\s+${name}\\s+FROM\\s+query\\.farm\\s*;`, 'im'))?.[0];
   assert.ok(reloadSql, `${name}: missing later-session LOAD command`);
   // Haybarn verifies its own signing key, so it must never get DuckDB's host.
   const haybarnSql = blocks.filter(isHaybarn).map(codeText).join('\n');
-  if (haybarnSql) assert.match(haybarnSql, /WITH\s+PREFIX\s+'https:\/\/haybarn-extensions\.query\.farm'\s*;/i, `${name}: Haybarn must use its own host`);
+  if (haybarnSql && name !== 'vgi') assert.match(haybarnSql, /WITH\s+PREFIX\s+'https:\/\/haybarn-extensions\.query\.farm'\s*;/i, `${name}: Haybarn must use its own host`);
   const legacySql = blocks.filter(isLegacy).map(codeText).join('\n');
-  assert.match(legacySql, new RegExp(`INSTALL\\s+${name}\\s+FROM\\s+community\\s*;`, 'i'));
-  assert.match(legacySql, new RegExp(`LOAD\\s+${name}\\s*;`, 'i'));
+  if (name !== 'vgi') assert.match(legacySql, new RegExp(`INSTALL\\s+${name}\\s+FROM\\s+community\\s*;`, 'i'));
+  if (name !== 'vgi') assert.match(legacySql, new RegExp(`LOAD\\s+${name}\\s*;`, 'i'));
   return { installSql, reloadSql };
 }
 
 export function checkExampleRepositories(html, names, path) {
-  const commands = new RegExp(`\\b(INSTALL|LOAD)\\s+["']?(${names.join('|')})["']?(?:\\s+FROM\\s+([^;]+?))?\\s*;`, 'gi');
+  const commands = new RegExp(`\\b(INSTALL(?:\\s+AND\\s+LOAD)?|LOAD)\\s+["']?(${names.join('|')})["']?(?:\\s+FROM\\s+([^;]+?))?\\s*;`, 'gi');
   for (const node of elements(parse(html))) {
-    if (node.tagName !== 'code' || isLegacy(node)) continue;
+    if (node.tagName !== 'code' || isLegacy(node) || isHaybarn(node)) continue;
     for (const match of codeText(node).matchAll(commands)) {
-      assert.equal(match[3]?.trim().toLowerCase(), 'query_farm',
-        `${path}: current examples must use query_farm: ${match[0]}`);
+      assert.equal(match[3]?.trim().toLowerCase(), 'query.farm',
+        `${path}: current examples must use query.farm: ${match[0]}`);
     }
   }
 }

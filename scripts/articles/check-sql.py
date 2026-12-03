@@ -1,23 +1,31 @@
 #!/usr/bin/env python3
 """Verify the tutorial fixtures and exact expected results using native DuckDB.
-Run: uv run --with duckdb==2.0.0 python scripts/articles/check-sql.py
+Run: uv run --with duckdb==2.0.1 python scripts/articles/check-sql.py
 """
-import json, os, pathlib, tempfile, re
+import json, os, pathlib, tempfile, re, subprocess, sys
 from runpy import run_path
 import duckdb
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 plan_excerpt = run_path(str(ROOT / 'scripts/articles/sync-results.py'))['plan_excerpt']
 results = []
+batches = set()
 for source in sorted((ROOT / 'src/data/tutorials').glob('*.json')):
  data = json.loads(source.read_text())
- if data.get('batch') == 'next-ten': continue  # Verified by capture-next.py --check.
+ if data.get('batch'):
+  # Batch fixtures include numeric-looking text, dates and structured plans.
+  # Their validator preserves those schemas and checks the challenge results.
+  batches.add(data['batch'])
+  continue
  with tempfile.TemporaryDirectory(prefix='qf-article-sql-') as tmp:
   previous = pathlib.Path.cwd()
   try:
    os.chdir(tmp)
-   connection = duckdb.connect()
+   connection = duckdb.connect(config={
+    'extension_directory': str(pathlib.Path(tmp) / 'extensions'),
+    'extension_repository_directory': str(pathlib.Path(tmp) / 'repositories'),
+   })
    if data['extension'] == 'rapidfuzz':
-    connection.execute("SET allow_extension_repositories='allowed'; CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm'; INSTALL rapidfuzz FROM query_farm; LOAD rapidfuzz FROM query_farm;")
+    connection.execute("CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm; INSTALL AND LOAD rapidfuzz FROM query.farm;")
    connection.execute(data['setup'])
    for sample in data['sampleTables']:
     query=f"SELECT * FROM {sample['table']} ORDER BY id"
@@ -84,5 +92,11 @@ for source in sorted((ROOT / 'src/data/tutorials').glob('*.json')):
   finally: os.chdir(previous)
 output = pathlib.Path('/tmp/query-farm-articles-review/native-results.json')
 output.parent.mkdir(parents=True,exist_ok=True)
+for batch in sorted(batches):
+ subprocess.run([sys.executable, str(ROOT / 'scripts/articles/capture-next.py'),
+                 f'--batch={batch}', '--check'], check=True)
+ batch_results = json.loads((output.parent / f'{batch}-native-results.json').read_text())
+ results.extend({'article': row['slug'], 'example': row['example'], 'status': row['status']}
+                for row in batch_results)
 output.write_text(json.dumps({'duckdb':duckdb.__version__,'examples':results},indent=2)+'\n')
-print(f'{len(results)} examples passed; visible inputs and outputs, captured plans, downloads, reader experiments, duplicate, NULL-key, and row-order checks passed.')
+print(f'{len(results)} examples across {len({row["article"] for row in results})} tutorials passed; visible inputs and outputs, captured plans, downloads, reader experiments, duplicate, NULL-key, and row-order checks passed.')

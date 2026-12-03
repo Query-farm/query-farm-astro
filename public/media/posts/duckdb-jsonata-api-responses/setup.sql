@@ -1,8 +1,6 @@
--- DuckDB 2.0: install once, then load for the session.
-SET allow_extension_repositories='allowed';
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';
-INSTALL jsonata FROM query_farm;
-LOAD jsonata FROM query_farm;
+-- DuckDB 2.0.1 or later: register the repository, install and load.
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD jsonata FROM query.farm;
 
 CREATE OR REPLACE TABLE api_orders(id INTEGER, payload JSON);
 INSERT INTO api_orders VALUES

@@ -2,7 +2,7 @@
 title: "DuckDB 2.0 Pushes Whole Queries Through ADBC—10–11× Faster on PostgreSQL"
 description: "Query Farm's adbc_scanner uses DuckDB 2.0 whole-query pushdown to run supported queries entirely in PostgreSQL. In our benchmark, it was 10–11× faster."
 pubDate: 2026-09-13
-updatedDate: 2026-10-22
+updatedDate: 2026-12-03
 author: "Query Farm Team"
 tags: ["DuckDB", "ADBC", "PostgreSQL", "Performance", "Extensions"]
 heroImage: "/media/posts/one-query-one-arrow-stream-adbc-duckdb-2/social.png"
@@ -121,7 +121,7 @@ The same series of DuckDB changes added [`CONNECT`](https://github.com/duckdb/du
 
 ```sql
 -- DuckDB 2.0, with adbc_scanner installed from the Query.Farm repository (see below):
-LOAD adbc_scanner FROM query_farm;
+LOAD adbc_scanner FROM query.farm;
 
 ATTACH 'postgresql://app:secret@db.example.com/warehouse'
     AS pg (TYPE adbc, driver 'postgresql');
@@ -199,21 +199,20 @@ The extension already exercises more ADBC drivers—including Flight SQL, DataFu
   </div>
 </aside>
 
-### Install it on DuckDB 2.0
+### Install it on DuckDB 2.0.1 or later
 
-[`adbc_scanner`](/products/extensions/adbc_scanner/) is open source. Its DuckDB 2.0 build is signed and published to the Query.Farm extension repository. Install it once on each machine:
+[`adbc_scanner`](/products/extensions/adbc_scanner/) is open source. Its DuckDB 2.0 build is signed and published to the Query.Farm extension repository. Register the repository, then install and load it:
 
 ```sql
-SET allow_extension_repositories = 'allowed';
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-  WITH PREFIX 'https://duckdb-extensions.query.farm';
-INSTALL adbc_scanner FROM query_farm;
+-- DuckDB 2.0.1 or later
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD adbc_scanner FROM query.farm;
 ```
 
-Then load it at the start of each session:
+In later sessions, load it from the same repository:
 
 ```sql
-LOAD adbc_scanner FROM query_farm;
+LOAD adbc_scanner FROM query.farm;
 ```
 
 On DuckDB 1.5, `INSTALL adbc_scanner FROM community;` still works, but that build runs ordinary ADBC scans without whole-query pushdown.

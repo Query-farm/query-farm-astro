@@ -27,7 +27,7 @@ test('extension search matches tasks, preserves the URL, and recovers from no re
   await expect(page).not.toHaveURL(/[?&]q=/);
 });
 
-test('browser examples run DuckDB 2.0 docs, and each engine gets its own install source', async ({ page }) => {
+test('browser examples run DuckDB 2.0.1 docs, and each engine gets its own install source', async ({ page }) => {
   await page.goto('/products/extensions/rapidfuzz/');
   // The page has one panel per quick-start example; the first is the browser-runnable one.
   const example = page.locator('[data-entry-example-panel]').first();
@@ -35,8 +35,8 @@ test('browser examples run DuckDB 2.0 docs, and each engine gets its own install
   const haybarn = example.locator('[role="tabpanel"][data-tab="haybarn"]');
   const legacy = example.locator('[role="tabpanel"][data-tab="v1.5"]');
   await expect(native).toBeVisible();
-  await expect(native).toContainText("WITH PREFIX 'https://duckdb-extensions.query.farm'");
-  await expect(native).toContainText('LOAD rapidfuzz FROM query_farm;');
+  await expect(native).toContainText('CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;');
+  await expect(native).toContainText('INSTALL AND LOAD rapidfuzz FROM query.farm;');
   await expect(native).toContainText('WITH names');
   await expect(native.getByRole('button', { name: 'Run example in your browser' })).toBeVisible();
   await example.getByRole('tab', { name: 'Haybarn', exact: true }).click();
@@ -69,7 +69,7 @@ test('all extension entry pages retain introductions, complete examples, and rel
     await page.evaluate(async () => { await document.fonts.ready; });
     await expect(page.locator('#overview .entry-note > p')).toHaveCount(metadata.entryPage.introduction.paragraphs.length);
     await expect(page.locator('[data-entry-example-panel]')).toHaveCount(metadata.quickStart.length);
-    await expect(page.locator('#quick-start')).toContainText(`INSTALL ${metadata.name}`);
+    await expect(page.locator('#quick-start')).toContainText(new RegExp(`INSTALL(?: AND LOAD)? ${metadata.name}`));
     const native = compatibility.compatibilityReleases.find((release: any) => release.distribution === 'duckdb');
     await expect(page.locator('#compatibility').getByText(`DuckDB v${native.version}`, { exact: true })).toHaveCount(native.platforms.length ? 1 : 0);
     await expect(page.locator('#compatibility')).toContainText(`Browser examples use Haybarn-Wasm ${wasmVersion}`);

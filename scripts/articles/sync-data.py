@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Export visible input data and downloadable fixtures from the actual tutorial SQL.
-Run with: uv run --with duckdb==2.0.0 python scripts/articles/sync-data.py
+Run with: uv run --with duckdb==2.0.1 python scripts/articles/sync-data.py
 """
 import json, os, pathlib, tempfile
 import duckdb
@@ -25,7 +25,7 @@ for slug,table_specs in TABLES.items():
   try:
    c=duckdb.connect()
    if data['extension']=='rapidfuzz':
-    c.execute("SET allow_extension_repositories='allowed'; CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm'; INSTALL rapidfuzz FROM query_farm; LOAD rapidfuzz FROM query_farm;")
+    c.execute("CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm; INSTALL AND LOAD rapidfuzz FROM query.farm;")
    c.execute(data['setup']);previews=[]
    for table,title,description,limit in table_specs:
     result=c.execute(f'SELECT * FROM {table} ORDER BY id')

@@ -2,6 +2,7 @@
 title: "Open Prompt for DuckDB 2.0: each row gets its own request"
 description: "Open Prompt now reads options per row, reports API failures as SQL errors, and uses DuckDB secrets and HTTP settings for LLM requests from SQL."
 pubDate: 2026-11-11
+updatedDate: 2026-12-03
 author: "Query Farm Team"
 tags: ["DuckDB", "Extensions", "LLM APIs"]
 extensions: ["openprompt"]
@@ -110,4 +111,4 @@ On native DuckDB, requests now go through `HTTPUtil`, with `httpfs` providing th
 
 That is useful consistency for a query which already reads remote files through DuckDB. There is one place to configure its network behavior.
 
-The [implementation change](https://github.com/Query-farm/openprompt/commit/a58292b) includes the request fixtures and failure cases. These changes are on the reviewed `v2.0` branch. The [Query Farm repository guide](/blog/duckdb-2-query-farm-repository/) covers installing `open_prompt` for DuckDB 2.0; the [source repository](https://github.com/Query-farm/openprompt/tree/v2.0) contains the implementation and request fixtures. The SQL name is `open_prompt`, even though the source repository is named `openprompt`.
+The [implementation change](https://github.com/Query-farm/openprompt/commit/a58292b) includes the request fixtures and failure cases. These changes are on the reviewed `v2.0` branch. The [Query Farm repository guide](/blog/duckdb-2-query-farm-repository/) covers installing `open_prompt` for DuckDB 2.0.1 or later; the [source repository](https://github.com/Query-farm/openprompt/tree/v2.0) contains the implementation and request fixtures. The SQL name is `open_prompt`, even though the source repository is named `openprompt`.

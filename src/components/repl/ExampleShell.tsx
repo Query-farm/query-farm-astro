@@ -30,7 +30,7 @@ import {
   type Session,
   type QueryResult,
 } from "../../lib/repl/duckdb-boot";
-import { extensionsInSql } from "../../lib/repl/extension-scan";
+import { browserExtensionSql, extensionsInSql } from "../../lib/repl/extension-scan";
 import { normalizeStatement, tryPageType, trackTry } from "../../lib/repl/analytics";
 
 const CDN_SCRIPTS = [
@@ -313,14 +313,8 @@ async function runRepl(
 
     let r: QueryResult;
     try {
-      // Native DuckDB docs use query_farm; Haybarn-Wasm publishes these
-      // extensions in its community repository. Keep copied SQL native, but
-      // use the browser builds when an example loads another extension.
-      const browserSql = sql.replace(
-        /^((?:\s|--[^\n]*(?:\n|$)|\/\*[\s\S]*?\*\/)*)(INSTALL|LOAD)\s+([A-Za-z_][A-Za-z0-9_]*)\s+FROM\s+query_farm\s*;?\s*$/i,
-        (_, prefix: string, action: string, name: string) =>
-          `${prefix}${action} ${name}${action.toUpperCase() === 'INSTALL' ? ' FROM community' : ''}`,
-      );
+      // Native docs name query.farm; Haybarn-Wasm uses its community builds.
+      const browserSql = browserExtensionSql(sql);
       r = fixture ? await runFixtureStatement(session, browserSql) : await session.runQuery(browserSql);
     } finally {
       clearTimeout(spinnerDelay);
@@ -467,16 +461,16 @@ async function runRepl(
       // community instead, so the repository setup has nothing to do here.
       if (/^\s*SET\s+allow_extension_repositories\b/i.test(bare)) continue;
       if (/^\s*CREATE\s+(OR\s+REPLACE\s+)?EXTENSION\s+REPOSITORY\b/i.test(bare)) continue;
-      const m = /^\s*(INSTALL|LOAD)\s+["']?([A-Za-z_][A-Za-z0-9_]*)/i.exec(bare);
+      const m = /^\s*(INSTALL(?:\s+AND\s+LOAD)?|LOAD)\s+["']?([A-Za-z_][A-Za-z0-9_]*)/i.exec(bare);
       if (!m) {
         stmts.push(s); // not an INSTALL/LOAD statement
         continue;
       }
       // No known primary extension name: fall back to the old blanket drop.
       if (!primary || m[2].toLowerCase() === primary) continue;
-      // A second Query.Farm extension (`LOAD a5 FROM query_farm`): load it the
+      // A second Query.Farm extension (`INSTALL AND LOAD a5 FROM query.farm`): load it the
       // way the browser can, from community, rather than running the statement.
-      if (/\bFROM\s+query_farm\b/i.test(bare)) {
+      if (/\bFROM\s+(?:query_farm\b|['"]?query\.farm['"]?(?=\s|;|$))/i.test(bare)) {
         const loaded = await ensureExtension(m[2].toLowerCase(), 'community');
         if (!loaded.ok) writeln(`Note: could not load ${m[2]}: ${loaded.error}`, "33");
         continue;
@@ -635,15 +629,21 @@ export default function ExampleShell({ extensionName, installSource, sql, fixtur
         // pair renders in a single frame (prevents prompt flicker).
         const origWrite = term.write.bind(term);
         let writeBuf = "";
+        let writeCallbacks: Array<() => void> = [];
         let flushScheduled = false;
-        term.write = (data: any) => {
+        term.write = (data: any, callback?: () => void) => {
           writeBuf += data;
+          if (callback) writeCallbacks.push(callback);
           if (!flushScheduled) {
             flushScheduled = true;
             queueMicrotask(() => {
-              origWrite(writeBuf);
+              const buffered = writeBuf;
+              const callbacks = writeCallbacks;
               writeBuf = "";
+              writeCallbacks = [];
               flushScheduled = false;
+              // Readline waits for this callback before displaying its prompt.
+              origWrite(buffered, () => callbacks.forEach(done => done()));
             });
           }
         };

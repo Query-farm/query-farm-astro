@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root, catalog } from './catalog.mjs';
 import { creationTimestamp } from './edition.mjs';
+import { installationFor } from './installation.mjs';
 
 const MAX_LINES = 12;
 const MAX_WIDTH = 47;
@@ -56,6 +57,7 @@ const slides = catalog.map(item => {
     exampleTitle: example.title,
     sql: example.sql.trim(),
     setup: Boolean(example.mode && example.mode !== 'local'),
+    installation: installationFor(item.slug),
   };
 }).sort((a, b) => categories.indexOf(a.category) - categories.indexOf(b.category) || a.title.localeCompare(b.title));
 
@@ -74,4 +76,7 @@ execFileSync('typst', ['compile', '--root', root,
   '--font-path', join(root, 'quick-reference/fonts'),
   join(root, 'quick-reference/linkedin.typ'), output,
 ], { cwd: root, stdio: 'inherit' });
+const info = execFileSync('pdfinfo', [output], { encoding: 'utf8' });
+const pages = Number(info.match(/^Pages:\s+(\d+)/m)?.[1]);
+if (pages !== slides.length + 3) throw new Error(`Expected ${slides.length + 3} slides, got ${pages}; inspect overflow.`);
 console.log(`Rendered ${slides.length + 3} slides → ${output.replace(root + '/', '')}`);

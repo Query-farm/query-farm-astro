@@ -37,7 +37,7 @@ const articleSchema = z.object({
       href: z.string().startsWith('/'),
       cta: z.string(),
       // An extension slug: the card shows that extension's install, with
-      // DuckDB 2.0 / 1.5 tabs when it is in the Query.Farm repository.
+      // DuckDB 2.0.1+ / 1.5 tabs when it is in the Query.Farm repository.
       extension: z.string().optional(),
       installNote: z.string().optional(),
       repo: z.string().url().optional(),
