@@ -72,7 +72,7 @@ DEFAULT_INVENTORY = HERE / "inventory.toml"
 DEFAULT_FLEET = Path.home() / "Development" / "vgi-fleet-report" / "fleet.json"
 DEFAULT_WORK = Path(tempfile.gettempdir()) / "vgi-workers-harvest"
 PLATFORMS = ("linux_amd64", "linux_arm64", "osx_arm64", "osx_amd64", "windows_amd64", "wasm")
-SKIP_ASSET_SUFFIXES = (".sha256", ".cosign.bundle", ".sig", ".pem", ".intoto.jsonl", ".sbom.json")
+SKIP_ASSET_SUFFIXES = (".sha256", ".cosign.bundle", ".provenance.sigstore.json", ".sig", ".pem", ".intoto.jsonl", ".sbom.json")
 BINARY_LANGS = {"Rust", "Go", "TypeScript"}
 LANG_NORMAL = {
     "rust": "Rust",
