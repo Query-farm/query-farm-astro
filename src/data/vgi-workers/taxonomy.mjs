@@ -41,7 +41,7 @@ export const categories = [
   {
     id: 'web', group: 'public', name: 'News, social & research', icon: 'ph:newspaper', tint: 'gold',
     description: 'Web search, news, social networks, Wikipedia and scholarly literature.',
-    members: 'search news wikipedia scholar hackernews bluesky opengraph sitemap',
+    members: 'search specstream news wikipedia scholar hackernews bluesky opengraph sitemap',
   },
   {
     id: 'geo', group: 'public', name: 'Maps & places', icon: 'ph:map-trifold', tint: 'field',
@@ -170,6 +170,7 @@ export function familyFor(slug) {
 // Terms people search for that a worker's own metadata may not say.
 export const searchAliases = {
   attio: ['CRM', 'customer relationship management', 'contacts', 'companies', 'sales pipeline', 'custom objects', 'list entries'],
+  specstream: ['web search', 'page extraction', 'Markdown', 'Google Custom Search', 'RAG'],
   rdap: ['WHOIS', 'domain registration', 'IP registration', 'ASN', 'abuse contacts'],
   sitemap: ['XML sitemap', 'sitemap index', 'hreflang', 'SEO', 'URL coverage'],
   dmarc: ['DMARC aggregate reports', 'RUA', 'DKIM', 'SPF', 'email authentication'],
