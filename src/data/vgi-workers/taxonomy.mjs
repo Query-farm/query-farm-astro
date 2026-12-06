@@ -46,7 +46,7 @@ export const categories = [
   {
     id: 'geo', group: 'public', name: 'Maps & places', icon: 'ph:map-trifold', tint: 'field',
     description: 'Geocoding, addresses, map services and tiles, coordinate systems, elevation, point clouds and spatial statistics.',
-    members: 'geocode libpostal proj arcgis mvt overture-maps terrain lidar trajectory ducks pysal',
+    members: 'geocode geo-utils libpostal proj arcgis mvt overture-maps terrain lidar trajectory ducks pysal',
   },
   {
     id: 'weather', group: 'public', name: 'Weather, ocean & earth', icon: 'ph:cloud-sun', tint: 'moss',
@@ -62,7 +62,7 @@ export const categories = [
   {
     id: 'business', group: 'systems', name: 'Business & product apps', icon: 'ph:storefront', tint: 'gold',
     description: 'Payments, CRM and identity (Stripe, Salesforce, Okta), feature flags (LaunchDarkly) and product analytics (Amplitude, Mixpanel, PostHog, Segment, Google Analytics).',
-    members: 'stripe square klaviyo salesforce okta launchdarkly amplitude mixpanel posthog segment google-analytics',
+    members: 'stripe square klaviyo salesforce attio okta launchdarkly amplitude mixpanel posthog segment google-analytics',
   },
   {
     id: 'pipelines', group: 'systems', name: 'Pipelines & ELT', icon: 'ph:flow-arrow', tint: 'field',
@@ -82,7 +82,7 @@ export const categories = [
   {
     id: 'infra', group: 'systems', name: 'Cloud & infrastructure', icon: 'ph:hard-drives', tint: 'slate',
     description: 'Clusters, deploys and infrastructure state: Kubernetes, Terraform, Cloudflare, Netlify and Vercel, FOCUS cloud-cost billing data, and smart homes: Philips Hue and Home Assistant.',
-    members: 'kubernetes terraform cloudflare netlify vercel focus-cost hue-typescript home-assistant',
+    members: 'kubernetes terraform cloudflare cloudflare-services netlify vercel focus-cost hue-typescript home-assistant',
   },
   {
     id: 'cloud', group: 'systems', name: 'Microsoft Azure', icon: 'ph:cloud', tint: 'slate',
@@ -169,6 +169,7 @@ export function familyFor(slug) {
 
 // Terms people search for that a worker's own metadata may not say.
 export const searchAliases = {
+  attio: ['CRM', 'customer relationship management', 'contacts', 'companies', 'sales pipeline', 'custom objects', 'list entries'],
   rdap: ['WHOIS', 'domain registration', 'IP registration', 'ASN', 'abuse contacts'],
   sitemap: ['XML sitemap', 'sitemap index', 'hreflang', 'SEO', 'URL coverage'],
   dmarc: ['DMARC aggregate reports', 'RUA', 'DKIM', 'SPF', 'email authentication'],
