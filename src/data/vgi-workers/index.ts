@@ -59,6 +59,16 @@ export const OPTIONAL_CREDENTIALS: Record<string, string> = {
 
 export type SampleResult = RawResult & { capturedAt: string };
 
+// These credentials are optional in the worker API (functions can use SQL
+// secrets), but its table-based quick start needs them during discovery.
+export const DISCOVERY_CREDENTIALS: Record<string, { option: string; placeholder: string; guidance: string }> = {
+  attio: {
+    option: 'token',
+    placeholder: '<Attio API token>',
+    guidance: 'Supply TOKEN on ATTACH, as shown in the installation recipe, or set ATTIO_API_TOKEN in the worker environment before attaching. This discovers workspace object and list tables. A DuckDB secret created afterward is optional for parameterized functions and cannot supply table discovery. Use object/list configuration read scopes and record/list-entry read permissions; mutations require the corresponding read-write permissions. Each row commits separately, without transaction rollback.',
+  },
+};
+
 // COPY ... FROM / COPY ... TO formats each worker registers (scripts/vgi-workers/copy-formats.py,
 // read from vgi_copy_formats()), keyed by repo. The fleet dump doesn't record them.
 const copyFiles = import.meta.glob('./copy-formats.generated.json', { eager: true, import: 'default' });
@@ -482,9 +492,11 @@ export const VGI_SETUP = {
 } as const;
 
 /** The ATTACH (plus first example query). The extension setup is shown separately, per engine. */
-function attachSql(w: WorkerRecord, location: string, comment?: string) {
-  const required = w.attach_options.filter(o => o.required);
-  const opts = [`TYPE vgi`, `LOCATION ${quote(location)}`, ...required.map(o => `${o.name.toUpperCase()} '…'`)];
+export function attachSql(w: WorkerRecord, location: string, comment?: string) {
+  const discovery = DISCOVERY_CREDENTIALS[w.slug];
+  const required = w.attach_options.filter(o => o.required || o.name.toLowerCase() === discovery?.option);
+  const opts = [`TYPE vgi`, `LOCATION ${quote(location)}`, ...required.map(o =>
+    `${o.name.toUpperCase()} ${quote(o.name.toLowerCase() === discovery?.option ? discovery.placeholder : '…')}`)];
   // ATTACH only: the first query is its own Quick start step, so each block does one thing.
   return [
     ...(comment ? [`-- ${comment}`] : []),

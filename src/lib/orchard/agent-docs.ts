@@ -1,5 +1,5 @@
 // Build-time exports. Never import this module into a Pages Function bundle.
-import { workers, generatedAt, VGI_SETUP, OPTIONAL_CREDENTIALS, pinnedInstallMethods, leadExampleFor, type Worker } from '../../data/vgi-workers';
+import { workers, generatedAt, VGI_SETUP, OPTIONAL_CREDENTIALS, DISCOVERY_CREDENTIALS, pinnedInstallMethods, leadExampleFor, type Worker } from '../../data/vgi-workers';
 import { hostedWorker, consoleNewHref, HOSTED_MONTHLY_MINIMUM_USD } from './hostable';
 import { ORCHARD_RUNTIME } from './runtime';
 import { agentObjects, objectsInExample, type AgentObject } from './agent-objects';
@@ -20,7 +20,7 @@ const releaseFor = (w: Worker) => w.release ? { tag: w.release.tag, publishedAt:
 
 export function authenticationFor(w: Worker) {
   const mode = w.facets.credentialsOptional ? 'optional' : w.facets.needsCredentials ? 'required' : 'none_declared';
-  return { mode, guidance: OPTIONAL_CREDENTIALS[w.slug] ?? (mode === 'required'
+  return { mode, guidance: DISCOVERY_CREDENTIALS[w.slug]?.guidance ?? OPTIONAL_CREDENTIALS[w.slug] ?? (mode === 'required'
     ? 'Supply your own service credentials or required connection options before querying protected data.'
     : 'No service credentials are declared by this connector. Individual datasets, input files or deployments may have their own prerequisites.'),
   interpretation: 'Secret parameter required flags describe the upstream declaration; they do not override the service-level mode above. Keep secrets in environment variables or the deployment secret store. SQL values in angle brackets are placeholders, not automatic environment lookups. Native DuckDB and Haybarn 2.0.1 do not provide a SQL getenv() function, even when worker-supplied snippets mention it. Read environment variables in your application and pass credential values through client parameter bindings (for example, Python con.execute("CREATE SECRET stripe (TYPE stripe, api_key ?)", [os.environ["STRIPE_API_KEY"]]) after attaching the connector. Omit unused optional parameters and keep real values out of saved SQL and logs.',
@@ -47,7 +47,7 @@ export function connectorExport(w: Worker) {
       publicDemo: w.facets.cloudflare ? { url: w.facets.cloudflare, guidance: 'The public endpoint follows its deployed release. This is separate from a private Query Farm hosted deployment.' } : null,
     },
     setup: { extensions: VGI_SETUP, attachSql: w.attachSql, attachOptions: w.attach_options,
-      note: 'Install and load VGI, attach the connector using the catalog alias shown here, then create required secrets. Replace placeholders and omit unused optional secret parameters. Satisfy file, network and credential prerequisites before executing a query.' },
+      note: DISCOVERY_CREDENTIALS[w.slug]?.guidance ?? 'Install and load VGI, attach the connector using the catalog alias shown here, then create required secrets. Replace placeholders and omit unused optional secret parameters. Satisfy file, network and credential prerequisites before executing a query.' },
     example: lead ? { title: lead.title, sql: lead.sql, requiresCredentials: lead.requiresCredentials ?? null, note: lead.note ?? null,
       objects: objectsInExample(w.catalog, objectsFor(w), lead.sql).map(o => ({ name: `${w.catalog}.${o.schema}.${o.name}`, kind: o.kind, links: o.links })),
       evidence: captured ? { status: 'captured_result', capturedAt: captured.capturedAt, engineVersion: captured.engine_version,
@@ -132,7 +132,9 @@ export function connectorMarkdown(w: Worker) {
     ...(doc.deployment.publicDemo ? [`Public demo endpoint: ${doc.deployment.publicDemo.url}. ${doc.deployment.publicDemo.guidance}`, ''] : []),
     '## Service credentials and prerequisites', '', doc.authentication.guidance, '', doc.authentication.interpretation, '',
   ];
-  if (doc.authentication.secrets.length) lines.push('After installing VGI and attaching the connector, create the required secrets using your own values. Replace placeholders and omit unused optional parameters from the templates below.', '');
+  if (doc.authentication.secrets.length) lines.push(DISCOVERY_CREDENTIALS[w.slug]
+    ? 'The SQL secrets below are optional for parameterized functions. Workspace tables use the credential supplied during ATTACH or through the worker environment.'
+    : 'After installing VGI and attaching the connector, create the required secrets using your own values. Replace placeholders and omit unused optional parameters from the templates below.', '');
   for (const secret of doc.authentication.secrets) {
     lines.push(`### ${secret.type}`, '', secret.description ?? '', ...(secret.documentation ? [`[Credential instructions](${secret.documentation})`] : []), '',
       code(secret.parameters), '', code(secret.createSql, 'sql'), '');
