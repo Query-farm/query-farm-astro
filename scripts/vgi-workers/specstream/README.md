@@ -1,55 +1,52 @@
 # SpecStream Orchard registration
 
-Status on 2026-12-06: prepared locally; not published. The worker repository
-`Query-farm/vgi-specstream` and its release are private. The public connector URL
-`https://query.farm/products/orchard/connectors/specstream/` currently returns 404.
+The connector is `Query-farm/vgi-specstream`, catalog and slug `specstream`,
+release [v0.1.0](https://github.com/Query-farm/vgi-specstream/releases/tag/v0.1.0).
+Its Orchard page is generated at `/products/orchard/connectors/specstream/`.
+The repository, release archives and
+`ghcr.io/query-farm/vgi-specstream-worker:0.1.0` are public. The container index
+includes Linux amd64 and arm64.
 
-Anonymous container access also returns HTTP 401.
+The inventory, News/social/research category, search aliases, icon and lead query
+live in the existing Orchard data files. `ATTACH_CREDENTIALS.specstream` keeps
+`API_KEY` in the installation recipes. The human and agent guides explain
+DuckDB secrets as an alternative, including named-secret selection. The secret
+flag on attachment options is preserved in exported declarations.
 
-The inventory entry, News/social/research category, search aliases, icon,
-description and lead SQL query are prepared on `codex/specstream-orchard`.
-The page is not in `catalog.generated.json`; the normal harvest correctly skips
-private repositories. No production hosting availability is claimed.
+## Verification
 
-## Verified release
+The catalog was harvested anonymously from
+`github-auto://Query-farm/vgi-specstream@v0.1.0`, using Orchard's `fetch_github`,
+`from_dump`, `merge_worker` and `apply_listing_facets` adapters. Existing connector
+records were preserved. Only executable archives are listed as platform downloads;
+Sigstore signature and provenance bundles remain available on the release page.
 
-The downloaded macOS ARM64 executable from v0.1.0 was attached through Haybarn
-2.0.1rc3 (engine 2.0.1, VGI extension 9773130dde), advertising VGI protocol 3.4.0.
-Its catalog contains four table functions and the `api_key` and `secret_name`
-attach options. The metadata score is 100/100. The credential-free executable
-schema example passed; no paid API queries were run for this capture.
+On 2026-12-06, the released worker advertised VGI protocol 3.4.0 through Haybarn
+2.0.1rc3 (engine 2.0.1, extension 9773130dde). It exposes four table functions,
+`api_key` and `secret_name` attach options, and the `specstream` secret type.
+Metadata scored 100/100. The credential-free schema example passed.
 
-The record was adapted using Orchard's `from_dump`, `merge_worker` and
-`apply_listing_facets`, then validated against `workerRecordSchema`.
-The capture and record are in the ignored `.cache/specstream/` directory of this
-checkout. They contain local executable paths and must not be copied into the
-public catalog. The published worker's separate stock DuckDB 2.0.1 tests and
-credential tests are recorded in its `VALIDATION.md`.
+Stock DuckDB 2.0.1 separately executed the rendered GitHub installation recipe
+with `ATTACH API_KEY` and the Orchard lead query against a disposable API fixture.
+It also attached the published OCI image, discovered all four functions and
+bound the search schema. Neither check used a production API key or spent credit.
+Fixture output is not published as a live SpecStream result.
 
-## Local checks
+## Refresh
 
-All 50 Orchard tests and `npm run validate` passed, including the production
-build, search index and link checks. This checks the waiting inventory entry;
-the SpecStream page remains unpublished. The proposed README update retains the tested
-`ATTACH API_KEY` quick start and adds the standard Orchard badge and banner.
+Harvest the latest public release and verify its actual distributable artifact
+on engine 2.0.1 / VGI protocol 3.4. Merge only the refreshed connector record,
+keeping other records intact. Confirm anonymous image access before advertising it.
+The README badge, banner and documentation link point to the connector page.
 
-## Publication steps
+```sh
+npm run test:orchard
+npm run check
+npm run validate
+npm run test:orchard-agent-docs
+npm run check:orchard-releases
+```
 
-1. Obtain authorization to make the worker repository and release image public.
-   This exposes the source and Git history; the current release instruction did
-   not settle repository visibility.
-2. Confirm anonymous access to the release and
-   `ghcr.io/query-farm/vgi-specstream-worker:0.1.0`.
-3. Run the normal public release harvest and verification through
-   `github-auto://Query-farm/vgi-specstream@v0.1.0`, and merge only this worker
-   into `catalog.generated.json`. Preserve the other connector records.
-4. Check the generated HTML and agent references, run the Orchard tests and site
-   validation, then publish the site. The lead query requires a customer key;
-   do not publish fixture results as live SpecStream output.
-5. Once the page returns 200, apply `.cache/specstream/readme-orchard.patch` to
-   `vgi-specstream/README.md` and push it. The patch adds the standard Orchard
-   documentation badge, banner and direct connector link while preserving
-   `ATTACH API_KEY` in the quick start.
-
-Offering managed hosting additionally requires the Provisioner's catalog and
-hosted-mode smoke checks. Do not add the worker to `orchard-hostable.json` by hand.
+Managed hosting is a separate registration. Only the Provisioner's generated
+production catalog may mark this connector hostable; do not edit
+`orchard-hostable.json` by hand.
