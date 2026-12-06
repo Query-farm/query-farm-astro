@@ -4,7 +4,7 @@
     "categories": [
       "Render"
     ],
-    "description": "Render a MiniJinja template without a JSON context. The template is the only positional argument — to supply variables, including columns or json_object built from columns, use minijinja_render_with_context. Options are keyword-only named parameters (`name := value`) with defaults; they must be constant expressions, unknown option names or values of the wrong type are rejected when the query is bound, and an explicit NULL option makes the result NULL.",
+    "description": "Render a MiniJinja template without a JSON context. The template is the only positional argument — to supply variables, including columns or json_object built from columns, use minijinja_render_with_context. Options are keyword-only named parameters (`name := value`) with defaults; they must be constant expressions, unknown option names or values of the wrong type are rejected when the query is bound, and an explicit NULL option makes the result NULL.\n\n**DuckDB 2.0 build:** `template_path` files are read through DuckDB's file system, so they are refused when `enable_external_access` is false unless `allowed_directories`/`allowed_paths` cover them, and remote paths such as `s3://` work. `undefined_behavior := 'semi_strict'` now really is semi-strict (earlier builds silently treated it as lenient). Templates are parsed once per query and worker thread, the function is no longer volatile (constant arguments fold), a `fuel` option caps runaway templates, and `tojson`, `urlencode`, `break`/`continue`, Python-style methods (`'x'.upper()`, `d.items()`) and minijinja-contrib filters (`pluralize`, `filesizeformat`, `truncate`, `striptags`, `wordcount`, `wordwrap`) are available.",
     "examples": [
       {
         "description": "Render without context",
@@ -13,6 +13,10 @@
       {
         "description": "Chainable undefined values render empty",
         "code": "SELECT minijinja_render('Hi {{ user.name }}!', undefined_behavior := 'chainable');"
+      },
+      {
+        "description": "Python-style string methods (DuckDB 2.0 build)",
+        "code": "SELECT minijinja_render('{{ \"hello world\".title() }}');"
       }
     ],
     "relatedFunctions": [
@@ -37,14 +41,14 @@
         "type": "VARCHAR",
         "paramType": "named",
         "default": "''",
-        "description": "Directory (or a file, whose directory is used) to load templates from. When set, `template` is the name of a template file there, which enables `{% include %}` / `{% extends %}`. Empty means inline templates only."
+        "description": "A directory (every file below it is loaded, named by its relative path such as `partials/header.html`), a file (the files next to it are loaded) or a glob such as `'./templates/*.html'`. When set, `template` is the name of a template, which enables `{% include %}` / `{% extends %}` / `{% import %}`. Empty means inline templates only. On the DuckDB 2.0 build the files are read once per query through DuckDB's file system, so `enable_external_access`, `allowed_directories` and `allowed_paths` apply."
       },
       {
         "name": "undefined_behavior",
         "type": "VARCHAR",
         "paramType": "named",
         "default": "'lenient'",
-        "description": "How undefined variables are treated: `'lenient'` renders a missing variable as empty but errors on attribute access through it, `'chainable'` also renders attribute access on undefined values as empty, `'semi_strict'` and `'strict'` raise errors. Any other value is a binder error."
+        "description": "How undefined variables are treated: `'lenient'` renders a missing variable as empty but errors on attribute access through it, `'chainable'` also renders attribute access on undefined values as empty, `'semi_strict'` allows undefined values in `{% if %}` tests but errors when they are printed or iterated, and `'strict'` errors on any use. Any other value is a binder error."
       },
       {
         "name": "autoescape_extensions",
@@ -52,6 +56,13 @@
         "paramType": "named",
         "default": "[]",
         "description": "When non-empty, HTML autoescape applies only to templates whose name ends with one of these suffixes (for example `['.html']`), overriding `autoescape` — useful with `template_path`. Must not contain NULL elements."
+      },
+      {
+        "name": "fuel",
+        "type": "UBIGINT",
+        "paramType": "named",
+        "default": "0",
+        "description": "DuckDB 2.0 build: the maximum number of template instructions one render may execute; a render that exceeds it fails with an `OutOfFuel` error. `0` (the default) means unlimited. Use it to bound templates you do not fully control."
       }
     ]
   },
@@ -60,7 +71,7 @@
     "categories": [
       "Render"
     ],
-    "description": "Render a MiniJinja template with a JSON context, including contexts built from columns with json_object. Supports variables, filters, conditionals, for loops and autoescaping. Options are keyword-only named parameters (`name := value`) with defaults; they must be constant expressions, unknown option names or values of the wrong type are rejected when the query is bound, and an explicit NULL option makes the result NULL.",
+    "description": "Render a MiniJinja template with a JSON context, including contexts built from columns with json_object. Supports variables, filters, conditionals, for loops and autoescaping. Options are keyword-only named parameters (`name := value`) with defaults; they must be constant expressions, unknown option names or values of the wrong type are rejected when the query is bound, and an explicit NULL option makes the result NULL.\n\n**DuckDB 2.0 build:** `template_path` files are read through DuckDB's file system, so they are refused when `enable_external_access` is false unless `allowed_directories`/`allowed_paths` cover them, and remote paths such as `s3://` work. `undefined_behavior := 'semi_strict'` now really is semi-strict (earlier builds silently treated it as lenient). Templates are parsed once per query and worker thread, the function is no longer volatile (constant arguments fold), a `fuel` option caps runaway templates, and `tojson`, `urlencode`, `break`/`continue`, Python-style methods (`'x'.upper()`, `d.items()`) and minijinja-contrib filters (`pluralize`, `filesizeformat`, `truncate`, `striptags`, `wordcount`, `wordwrap`) are available.",
     "examples": [
       {
         "description": "Basic substitution",
@@ -77,6 +88,14 @@
       {
         "description": "Disable autoescape for raw text",
         "code": "SELECT minijinja_render_with_context('{{ v }}', '{\"v\":\"B&O\"}', autoescape := false);"
+      },
+      {
+        "description": "A struct as the context",
+        "code": "SELECT minijinja_render_with_context('{{ name }} is {{ age }}', {'name': 'Ada', 'age': 36});"
+      },
+      {
+        "description": "Bound a render with fuel (DuckDB 2.0 build)",
+        "code": "SELECT minijinja_render_with_context('{% for x in xs %}{{ x }}{% endfor %}', '{\"xs\":[1,2,3]}', fuel := 10000);"
       }
     ],
     "relatedFunctions": [
@@ -93,7 +112,7 @@
         "name": "context",
         "type": "JSON",
         "paramType": "positional",
-        "description": "JSON context the template is rendered against — a literal, a JSON column, or `json_object(...)` built from columns."
+        "description": "JSON object the template is rendered against — a literal, a JSON column, `json_object(...)` built from columns, or any value that casts to JSON such as a struct or a whole row. On the DuckDB 2.0 build the context must be a JSON object; arrays, scalars and JSON `null` are rejected."
       },
       {
         "name": "autoescape",
@@ -107,14 +126,14 @@
         "type": "VARCHAR",
         "paramType": "named",
         "default": "''",
-        "description": "Directory (or a file, whose directory is used) to load templates from. When set, `template` is the name of a template file there, which enables `{% include %}` / `{% extends %}`. Empty means inline templates only."
+        "description": "A directory (every file below it is loaded, named by its relative path such as `partials/header.html`), a file (the files next to it are loaded) or a glob such as `'./templates/*.html'`. When set, `template` is the name of a template, which enables `{% include %}` / `{% extends %}` / `{% import %}`. Empty means inline templates only. On the DuckDB 2.0 build the files are read once per query through DuckDB's file system, so `enable_external_access`, `allowed_directories` and `allowed_paths` apply."
       },
       {
         "name": "undefined_behavior",
         "type": "VARCHAR",
         "paramType": "named",
         "default": "'lenient'",
-        "description": "How undefined variables are treated: `'lenient'` renders a missing variable as empty but errors on attribute access through it, `'chainable'` also renders attribute access on undefined values as empty, `'semi_strict'` and `'strict'` raise errors. Any other value is a binder error."
+        "description": "How undefined variables are treated: `'lenient'` renders a missing variable as empty but errors on attribute access through it, `'chainable'` also renders attribute access on undefined values as empty, `'semi_strict'` allows undefined values in `{% if %}` tests but errors when they are printed or iterated, and `'strict'` errors on any use. Any other value is a binder error."
       },
       {
         "name": "autoescape_extensions",
@@ -122,6 +141,13 @@
         "paramType": "named",
         "default": "[]",
         "description": "When non-empty, HTML autoescape applies only to templates whose name ends with one of these suffixes (for example `['.html']`), overriding `autoescape` — useful with `template_path`. Must not contain NULL elements."
+      },
+      {
+        "name": "fuel",
+        "type": "UBIGINT",
+        "paramType": "named",
+        "default": "0",
+        "description": "DuckDB 2.0 build: the maximum number of template instructions one render may execute; a render that exceeds it fails with an `OutOfFuel` error. `0` (the default) means unlimited. Use it to bound templates you do not fully control."
       }
     ]
   }

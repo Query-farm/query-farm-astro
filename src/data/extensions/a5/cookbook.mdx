@@ -330,6 +330,50 @@ FROM zones;
 
 Both arguments must be at the same resolution — combining a resolution-12 covering with a resolution-13 one is an error, not a silent mix. `a5_area` and `a5_count` count overlapping cells more than once, so `a5_union` two regions before measuring their combined size.
 
+## Skip Parquet row groups with a covering
+
+A cell and all of its descendants, at every finer resolution, occupy one unbroken block of cell IDs. [`a5_cover_ranges`](#a5_cover_ranges) turns a covering into those blocks, merged and sorted. The four children of a cell merge back into their parent's single range:
+
+```sql
+SELECT a5_cover_ranges(a5_cell_to_children(a5_lonlat_to_cell(-122.4, 37.8, 9))) AS ranges;
+```
+
+<QueryResult columns={["ranges"]} rows={[["[{'lo': 1936165209722847232, 'hi': 1936169607769358335}]"]]} />
+
+That makes a Parquet file sorted by cell ID searchable by area with no longitude/latitude statistics at all. [`a5_in_cover`](#a5_in_cover) tests a cell against a covering, and when the covering is a constant, DuckDB skips every row group whose range of cell IDs misses it:
+
+```sql
+COPY (
+  SELECT i AS id,
+         -122.52 + (i % 1000) * 0.0003 AS lon,
+         37.70 + (i // 1000) * 0.0003 AS lat,
+         a5_lonlat_to_cell(lon, lat, 24) AS cell
+  FROM range(1000000) t(i)
+  ORDER BY cell
+) TO 'pings_by_cell.parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 16384);
+
+SELECT count(*) AS pings
+FROM 'pings_by_cell.parquet'
+WHERE a5_in_cover(
+        a5_covering_grid_disk_vertex(
+          a5_geometry_to_cells('POLYGON((-122.42 37.77, -122.40 37.77, -122.40 37.79, -122.42 37.79, -122.42 37.77))'::GEOMETRY, 16, true),
+          1),
+        cell)
+  AND lon BETWEEN -122.42 AND -122.40
+  AND lat BETWEEN 37.77 AND 37.79;
+```
+
+<QueryResult columns={[{ name: "pings", align: "right" }]} rows={[[4489]]} />
+
+`EXPLAIN ANALYZE` shows the scan reading 3 of the file's 62 row groups. With only an exact test that DuckDB can't check against statistics, it reads all 62.
+
+Two details matter:
+
+- **Grow the covering by one ring.** A cell's ancestor by ID is not always the coarser cell that holds it by area — about a third of the time it's a neighbor. [`a5_covering_grid_disk_vertex`](#a5_covering_grid_disk_vertex) adds the ring of cells around the covering, so points near its edge aren't missed. Keep an exact test on the coordinates or geometry to drop the extra matches.
+- **Pick a covering resolution finer than the area.** Cells about a sixteenth of the area's width skip far more than cells as wide as it, at the cost of more ranges.
+
+`a5_in_cover` returns NULL instead of raising an error for a cell coarser than the covering or a list that isn't valid cells. That keeps DuckDB pushing it into the scan alongside other filters, so the row groups are still skipped.
+
 ## Migrate cell IDs stored before A5 1.0
 
 A5 1.0 renumbered cells along a new curve. The cells themselves are unchanged at resolution 2 and finer, but their IDs are different — and an old ID is still well-formed, so it silently names a *different* cell instead of failing. [`a5_migrate`](#a5_migrate) converts a pre-1.0 ID to the current one:

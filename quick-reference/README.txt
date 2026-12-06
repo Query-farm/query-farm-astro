@@ -1,7 +1,7 @@
 QUERY.FARM EXTENSION QUICK REFERENCES
 Edition: December 3, 2026
 
-32 public Query.Farm extensions, arranged by extension slug.
+33 public Query.Farm extensions, arranged by extension slug.
 The public filter in src/data/extensions.ts is authoritative. It excludes the
 example template, TODO scaffolds, and the held-back chsql/quackscale entries.
 
@@ -56,14 +56,14 @@ are explicitly classified and not silently counted as executed.
 OUTPUTS
   public/quick-reference/<slug>.pdf                 Individual guides
   public/quick-reference/index.pdf                  Directory with page numbers
-  public/quick-reference/query-farm-extensions.pdf   Combined 34-page collection
+  public/quick-reference/query-farm-extensions.pdf   Combined 35-page collection
   public/quick-reference/query-farm-quick-references.zip
   public/media/posts/duckdb-extension-quick-references/query-farm-duckdb-extensions-linkedin.pdf
 
 All guides are one US Letter page except Stochastic, which is two pages.
-The combined volume has one directory page followed by all 32 guides.
+The combined volume has one directory page followed by all 33 guides.
 Its directory links to adjacent standalone files, available in the ZIP.
-The complete build also regenerates the 35-slide LinkedIn deck and records
+The complete build also regenerates the 36-slide LinkedIn deck and records
 its source/PDF checksums. The layout check verifies its page count, margins
 and installation commands alongside the printable guides.
 
@@ -73,7 +73,7 @@ Open the whole collection on macOS:
 DESIGN AND AUTHORING
   template.typ        Shared masthead, fonts, palette, code, tables, notes
   guide.typ           Two-column renderer for curated extension content
-  content/*.json      Thirty authored guides, examples and result assertions
+  content/*.json      Thirty-one authored guides, examples and result assertions
   lindel.typ          Bespoke curve/type reference
   stochastic.typ      Bespoke two-page distribution reference
   examples.json       Printed SQL shared by the two bespoke sheets and checks
@@ -144,10 +144,13 @@ CONTENT SOURCES AND VERIFIED LIMITS
 Each guide links to its extension's actual GitHub source and Query.Farm docs.
 Local sources: src/data/extensions/<slug>/{generated,augment}, cookbook.mdx,
 technical-details.mdx; runtime catalogs and locally available extension source.
-Four guides require source/manual review rather than runnable local examples:
-Events, HTTP Server, Tributary and VGI. Events, Tributary and VGI have no
+Five guides require source/manual review rather than runnable local examples:
+Events, HTTP Server, Open Prompt, Tributary and VGI. Events, Tributary and VGI have no
 package on the validation host. ADBC Scanner's driver examples and remote
 portions of other connector examples are also deferred.
+Open Prompt describes the DuckDB 2.0 API from the authored documentation and
+recorded signatures; its examples require an external model service. No LLM
+requests or credentialed provider calls were executed for this guide.
 
 The November 2026 edition describes the DuckDB 2.0 builds of ADBC Scanner,
 Cronjob, Evalexpr Rhai, Fuzzycomplete, GeoSilo, Hashfuncs, HTTP Client,

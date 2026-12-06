@@ -968,7 +968,15 @@ def listing_facets(opts: dict[str, Any]) -> dict[str, Any]:
     url = opts.get("cloudflare") or None
     if url is not None and not re.match(r"^https://[\w.-]+(/\S*)?$", str(url)):
         raise SystemExit(f"inventory: cloudflare must be an https URL, got {url!r}")
-    return {"cloudflare": url, "demo": bool(opts.get("demo", False))}
+    facets = {"cloudflare": url, "demo": bool(opts.get("demo", False))}
+    # Some starters publish <repo>-worker instead of <repo>. Keep install recipes
+    # tied to the real registry name rather than inventing a matching image.
+    if "image" in opts:
+        image = opts["image"]
+        if not isinstance(image, str) or not re.fullmatch(r"ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+", image):
+            raise SystemExit(f"inventory: image must be an untagged ghcr.io owner/name, got {image!r}")
+        facets["image"] = image
+    return facets
 
 
 def apply_listing_facets(workers: list[dict[str, Any]], inventory: Path) -> int:

@@ -33,6 +33,15 @@ test('current examples across all extension documentation use the named reposito
   checkExampleRepositories(readPage(`${root}/index.html`), names, `${root}/index.html`);
 });
 
+test('Open Prompt installation uses its published binary name, not its page slug', () => {
+  const extension = extensions.find(extension => extension.slug === 'openprompt');
+  assert.ok(extension);
+  assert.equal(extension.name, 'open_prompt');
+  const html = readPage(extension.path);
+  checkInstallation(html, extension.name);
+  assert.throws(() => checkInstallation(html.replaceAll('open_prompt', 'openprompt'), extension.name), /native installation is missing/);
+});
+
 // Exercise the checks against the actual regression, so a future refactor of
 // the audit cannot quietly turn a missing FROM into a passing test.
 const a5Path = extensions.find(extension => extension.name === 'a5')?.path;

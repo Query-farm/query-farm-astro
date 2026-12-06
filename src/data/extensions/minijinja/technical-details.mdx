@@ -39,7 +39,8 @@ minijinja_render(template VARCHAR, *,
                  autoescape BOOLEAN := true,
                  template_path VARCHAR := '',
                  undefined_behavior VARCHAR := 'lenient',
-                 autoescape_extensions VARCHAR[] := [])
+                 autoescape_extensions VARCHAR[] := [],
+                 fuel UBIGINT := 0)            -- fuel: DuckDB 2.0 build
 
 minijinja_render_with_context(template VARCHAR, context JSON, *, ...same options...)
 ```
@@ -47,9 +48,10 @@ minijinja_render_with_context(template VARCHAR, context JSON, *, ...same options
 | Option | Default | Effect |
 |---|---|---|
 | `autoescape` | `true` | HTML-escape interpolated values. Pass `false` for configs, SQL, JSON or plain text. |
-| `template_path` | `''` | Directory to load templates from; `template` then names a file there, enabling `{% include %}` / `{% extends %}`. |
+| `template_path` | `''` | Directory, file or glob of templates; `template` then names a template, enabling `{% include %}` / `{% extends %}` / `{% import %}`. Read through DuckDB's file system on the DuckDB 2.0 build. |
 | `undefined_behavior` | `'lenient'` | `'lenient'`, `'chainable'`, `'semi_strict'` or `'strict'` — how undefined variables render. Other values are a binder error. |
 | `autoescape_extensions` | `[]` | When non-empty, autoescape only templates whose name ends with one of these suffixes. |
+| `fuel` | `0` | DuckDB 2.0 build: the maximum number of instructions one render may execute (`0` = unlimited). |
 
 - **Keyword-only.** Options are always passed as `name := value`; `minijinja_render('Hello', false)` does not match any signature. The positional arguments can be named too, in any order: `minijinja_render_with_context(context := '{"a": 1}', template := '{{ a }}')`.
 - **Typed.** A value is accepted if DuckDB can cast it implicitly — string literals included, so `autoescape := 'false'` works — while `autoescape := 1` or an unknown name such as `autoescap := false` fails with DuckDB's standard *No function matches the given name and argument types* error.
@@ -59,6 +61,43 @@ minijinja_render_with_context(template VARCHAR, context JSON, *, ...same options
 ```sql
 SELECT minijinja_render('A & B', autoescape := 'false');
 -- 'A & B'
+```
+
+## Changes in the DuckDB 2.0 release
+
+<Callout type="warning" title="Breaking: template_path respects DuckDB's sandbox">
+Earlier builds read `template_path` directly from disk, so a query could read any file on the server even with `enable_external_access = false`. On the DuckDB 2.0 build the files are read through DuckDB's file system when the query is bound: with external access disabled they are refused with a Permission Error unless `allowed_directories` or `allowed_paths` cover them. Remote paths such as `s3://bucket/templates/` now work too.
+</Callout>
+
+`template_path` accepts a directory (every file below it is loaded and named by its relative path, so `partials/header.html` is available to `{% include %}`), a file (the files next to it are loaded, as before) or a glob such as `'./templates/*.html'`. Names cannot reach outside the loaded set.
+
+{/* check: skip needs a template directory and disables external access */}
+```sql
+SET allowed_directories = ['./templates/'];
+SET enable_external_access = false;
+SELECT minijinja_render_with_context('page.html', '{"name": "Ada"}', template_path := './templates/');
+```
+
+Also new in the DuckDB 2.0 build:
+
+- **`semi_strict` is fixed.** `undefined_behavior := 'semi_strict'` used to behave exactly like `'lenient'`. It now allows undefined values in `{% if %}` tests but raises an error when one is printed or iterated.
+- **Templates cannot crash DuckDB.** A NUL character in the output (for example from a JSON `"\u0000"` escape) used to abort the process; NUL characters are now dropped. Tags chaining more than 10,000 operators (such as `{{ 1 + 1 + … }}`) are rejected instead of overflowing the stack, and MiniJinja's recursion limit stops self-including templates and recursive macros.
+- **The context must be a JSON object.** Arrays, numbers, strings and JSON `null` raise an error. Any value that casts to JSON works, so you can pass a struct or a whole row:
+
+```sql
+SELECT minijinja_render_with_context('{{ name }} is {{ age }}', {'name': 'Ada', 'age': 36});
+-- 'Ada is 36'
+```
+
+- **Faster.** Each worker thread parses a template once per query and reuses it for every row (template files are read once, when the query is bound). The functions are no longer volatile, so a render with constant arguments is folded at plan time.
+- **`fuel` bounds runaway templates.** `fuel := N` caps the instructions a single render may execute; nested loops that would run for minutes fail fast with an `OutOfFuel` error instead.
+- **More filters and methods.** MiniJinja 2.24 with `tojson`, `urlencode` and `{% break %}` / `{% continue %}`, Python-style methods (`'x'.upper()`, `s.split(',')`, `d.items()`, …) and the deterministic [minijinja-contrib](https://docs.rs/minijinja-contrib/) extras: `pluralize`, `filesizeformat`, `truncate`, `striptags`, `wordcount`, `wordwrap`, `cycler()` and `joiner()`.
+
+```sql
+SELECT minijinja_render_with_context(
+  '{% for k, v in d.items() %}{{ k }}={{ v | tojson }};{% endfor %}',
+  '{"d": {"a": 1, "b": "x"}}', autoescape := false);
+-- 'a=1;b="x";'
 ```
 
 ## Compared to alternatives

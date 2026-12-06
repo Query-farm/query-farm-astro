@@ -1,0 +1,70 @@
+---
+title: "Analyze DMARC Reports in DuckDB Without Double Counting"
+description: "Read DMARC XML, gzip and ZIP reports from SQL. Separate aggregate message counts from repeated DKIM and SPF results and preserve alignment semantics."
+pubDate: "2026-12-04"
+author: "Query Farm Team"
+tags: ["DuckDB", "SQL", "DMARC", "DKIM", "SPF", "Email authentication"]
+extensions: ["vgi"]
+connectors: ["dmarc"]
+draft: false
+outcome: "Read compressed DMARC reports and investigate authentication outcomes while preserving exact message totals."
+prerequisites: ["Native DuckDB 2.0.1 with VGI protocol 3.4", "Internet access for the released connector and authored sample report"]
+category: "files-formats"
+technologies: ["duckdb", "vgi"]
+estimatedMinutes: 7
+level: "Intermediate"
+runtime: "native"
+showLeadVisual: false
+nextStep:
+  title: "Explore the DMARC connector"
+  pitch: "Inspect aggregate record and authentication-result schemas, supported formats and parser limits."
+  href: "/products/orchard/connectors/dmarc/"
+  cta: "Open DMARC in Orchard"
+---
+
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import QueryResult from '../../components/orchard/QueryResult.astro';
+import demo from '../../data/orchard-tutorials/dmarc.json';
+
+One DMARC report contains 100 messages. Expanding its DKIM and SPF observations and summing the parent count produces 300. The XML is valid; the join changed what one row represents.
+
+The DMARC connector exposes aggregate records and raw authentication results as separate relations. This walkthrough uses an **authored report**, not customer email. Its two records contain 75 and 25 messages, and each has three raw authentication observations.
+
+## Read the compressed report
+
+<CodeBlock code={demo.attach} lang="sql" tryable={false} />
+<CodeBlock code={demo.setup} lang="sql" tryable={false} />
+
+`read_report` and `read_auth_results` accept bytes from `read_blob`: plain XML, gzip XML, or a ZIP containing XML entries. For an uncompressed XML string, use `parse` and `auth_results`. The worker does not interpret input as a file path or connect to a mailbox.
+
+The sample URL is pinned to the release. Substitute a local report path in `read_blob` for your own analysis. Before aggregating, inspect rows where `error IS NOT NULL`. Invalid reports or archives return a diagnostic row atomically instead of apparently complete partial totals.
+
+## Count the reported aligned outcomes
+
+<QueryResult code={demo.queries[0].sql} result={demo.queries[0].result} />
+
+The 75-message record passes reported DMARC alignment. The 25-message record fails both aligned mechanisms. `dmarc_pass` summarizes the receiver's reported alignment results; it is not a new signature or DNS check.
+
+The `message_count` column is an exact `BIGINT`, avoiding floating-point rounding for large counts. Reporting-window timestamps preserve supplied epoch seconds as UTC timestamps; the parser does not invent interval inclusivity or missing optional policy fields.
+
+## See how a valid join triples the total
+
+<QueryResult code={demo.queries[1].sql} result={demo.queries[1].result} />
+
+There are six authentication rows: three attached to each aggregate record. The join repeats the 75-message count three times and the 25-message count three times. Raw authentication rows deliberately have no `message_count` column, but joining back to their parent can still introduce this mistake.
+
+Use `EXISTS` when the question is whether a record has a matching observation:
+
+<QueryResult code={demo.queries[2].sql} result={demo.queries[2].result} />
+
+Both records have a raw pass, but only one passes reported DMARC alignment. The failing record's raw signatures or envelope identity can authenticate a different domain from the message's author domain. Raw pass and aligned pass answer different questions.
+
+## Preserve report identity before combining files
+
+`report_key` combines reporter identity, report ID, policy domain and reporting window. It is an identity hint. `document_sha256` hashes decoded XML, so recompressing the same text keeps its hash while changing whitespace can change it. `record_index` locates a record inside that document; `archive_entry` distinguishes entries inside a ZIP.
+
+The join uses all relevant provenance and compares nullable archive names with `IS NOT DISTINCT FROM`. Exact redeliveries can be investigated by hash, but repeated report identities with different bodies need review. Do not silently deduplicate overlapping windows or conflicting reports just because their keys match.
+
+The reader supports current and legacy aggregate-report namespaces within explicit size, depth and archive limits. It does not authenticate the reporter, validate the complete XSD, verify DKIM signatures, query DNS, or prove final mail delivery.
+
+Download the [complete SQL](/media/tutorials/duckdb-dmarc-report-analysis/audit.sql) and [captured results](/media/tutorials/duckdb-dmarc-report-analysis/evidence.json). These results were executed with stock DuckDB 2.0.1 against `Query-farm/vgi-dmarc@v0.1.0`. The [repository's audit](https://github.com/Query-farm/vgi-dmarc/tree/v0.1.0/examples/audit) includes a reproducible fixture-based walkthrough.

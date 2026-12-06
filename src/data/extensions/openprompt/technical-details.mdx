@@ -1,0 +1,71 @@
+These examples use DuckDB 2.0 or later. Complete the [repository setup and installation](#quick-install) first.
+
+## What one call does
+
+[`open_prompt`](#open_prompt) turns each non-`NULL` prompt into one `POST` to an OpenAI-compatible `/v1/chat/completions` endpoint and returns `choices[0].message.content`:
+
+```json
+{
+  "model": "gpt-4o-mini",
+  "messages": [
+    {"role": "system", "content": "<system_prompt, if given>"},
+    {"role": "user", "content": "<prompt>"}
+  ],
+  "response_format": {"type": "json_schema", "json_schema": {"name": "response", "schema": {}}},
+  "temperature": 0.2,
+  "max_tokens": 100
+}
+```
+
+`response_format`, `temperature` and `max_tokens` are only sent when given. Each row is sent with its own argument values, so any argument can be a column.
+
+## Configuration precedence (DuckDB 2.0)
+
+| Value | 1. `open_prompt` secret | 2. Session helper | 3. Environment | Default |
+| --- | --- | --- | --- | --- |
+| API URL | `api_url` | `set_api_url()` | `OPEN_PROMPT_API_URL` | `http://localhost:11434/v1/chat/completions` |
+| Token | `api_token` | `set_api_token()` (deprecated) | `OPEN_PROMPT_API_TOKEN` | none (no `Authorization` header) |
+| Model | `model_name` | `set_model_name()` | `OPEN_PROMPT_MODEL_NAME` | `qwen2.5:0.5b` |
+| Timeout | `api_timeout` | `set_api_timeout()` | `OPEN_PROMPT_API_TIMEOUT` | DuckDB's `http_timeout` (30 s) |
+
+The `model` argument of a call overrides every row of this table. Secrets are matched against the session/environment/default URL: a secret whose `SCOPE` prefixes it wins over an unscoped secret, and a secret scoped to another URL is ignored.
+
+The Haybarn 1.5 build uses the opposite order (session variable, then environment, then secret), so a stale `set_api_token()` silently overrode a secret there.
+
+## Settings (DuckDB 2.0)
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `open_prompt_null_on_error` | `false` | Return `NULL` for a row whose request fails (connection error, HTTP error status, unusable response) instead of raising. Invalid arguments and `enable_external_access = false` still raise. |
+
+DuckDB's `http_timeout`, `http_retries`, `http_retry_wait_ms`, `http_retry_backoff` and `http_proxy` settings apply to `open_prompt` requests. `429` and `503` responses are retried with backoff, honouring `Retry-After` (at most 60 s per wait).
+
+## Errors
+
+On DuckDB 2.0 failures raise instead of returning text:
+
+- connection failures and unusable responses are `IO Error`s naming the URL;
+- an HTTP error status is an `HTTP Error` carrying the API's own message, e.g. `HTTP 401 (Unauthorized) from "https://api.openai.com/v1/chat/completions": Incorrect API key provided`;
+- a malformed `json_schema`, a negative `temperature`, a non-positive `max_tokens`, an empty `model`, a bad timeout or a URL without `http://`/`https://` are `Invalid Input Error`s raised before any request is sent.
+
+`open_prompt` is `VOLATILE`, so DuckDB refuses to wrap it in `TRY()` (which would re-send the requests of a failing chunk). Use the setting instead:
+
+```sql
+SET open_prompt_null_on_error = true;
+SELECT id, open_prompt('Summarize: ' || body) AS summary FROM articles;
+```
+
+The Haybarn 1.5 build returns failures as a string starting with `Error:`.
+
+## Security notes (DuckDB 2.0)
+
+- `open_prompt` refuses to run when `enable_external_access` is false.
+- `set_api_token()` no longer echoes the token, and keeps it in connection state rather than a variable, so `getvariable()` and `duckdb_variables()` can't read it back. Prefer a secret: `api_token` is redacted in `duckdb_secrets()`.
+- Prompts, including any column values you concatenate into them, are sent to the API provider.
+- A plain `http://` URL sends the token unencrypted; keep it to `localhost` or a trusted network.
+
+## Requirements
+
+- An endpoint that implements OpenAI's `/v1/chat/completions` (OpenAI, Azure-compatible proxies with bearer auth, Ollama, Groq, vLLM, LM Studio, llama.cpp server, ...).
+- DuckDB 2.0: the httpfs extension, which DuckDB installs and loads automatically on first use (`INSTALL httpfs; LOAD httpfs;` where autoloading is disabled).
+- Structured output needs a server that supports `response_format` of type `json_schema` (OpenAI, Ollama 0.5+, vLLM). For servers that only support JSON mode, pass `json_schema := '{"type":"json_object"}'`.

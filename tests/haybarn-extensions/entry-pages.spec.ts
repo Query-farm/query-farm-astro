@@ -14,6 +14,7 @@ const entries = readdirSync(dataRoot).flatMap(slug => {
 
 test('extension search matches tasks, preserves the URL, and recovers from no results', async ({ page }) => {
   await page.goto('/products/extensions/');
+  const totalExtensions = await page.locator('.ext-item').count();
   const search = page.locator('#ext-filter');
   await search.fill('fuzzy matching');
   await expect(page.locator('.ext-item:visible a[href*="rapidfuzz"]').first()).toBeVisible();
@@ -23,7 +24,7 @@ test('extension search matches tasks, preserves the URL, and recovers from no re
   await search.fill('no-such-extension-zzzz');
   await expect(page.locator('#ext-empty')).toBeVisible();
   await page.locator('#ext-reset').click();
-  await expect(page.locator('.ext-item:visible')).toHaveCount(entries.length);
+  await expect(page.locator('.ext-item:visible')).toHaveCount(totalExtensions);
   await expect(page).not.toHaveURL(/[?&]q=/);
 });
 

@@ -1,0 +1,168 @@
+[
+  {
+    "id": "open_prompt(VARCHAR,VARCHAR,VARCHAR,VARCHAR,DOUBLE,INTEGER)",
+    "name": "open_prompt",
+    "type": "scalar",
+    "categories": [
+      "Prompting"
+    ],
+    "returnType": "VARCHAR",
+    "parameters": [
+      {
+        "name": "prompt",
+        "type": "VARCHAR",
+        "paramType": "positional",
+        "description": "The user message. A `NULL` prompt returns `NULL` without sending a request."
+      },
+      {
+        "name": "model",
+        "type": "VARCHAR",
+        "paramType": "positional",
+        "description": "Model name for this call, e.g. `'gpt-4o-mini'` or `'llama3.2'`. Overrides the configured default. Optional."
+      },
+      {
+        "name": "json_schema",
+        "type": "VARCHAR",
+        "paramType": "positional",
+        "description": "A [JSON Schema](https://json-schema.org/) object for structured output. On DuckDB 2.0 it is validated and sent as OpenAI structured output (`response_format` `{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"response\",\"schema\":...}}`); a complete `response_format` object (`{\"type\":\"json_schema\",\"json_schema\":{...,\"strict\":true}}` or `{\"type\":\"json_object\"}`) is passed through unchanged. Optional."
+      },
+      {
+        "name": "system_prompt",
+        "type": "VARCHAR",
+        "paramType": "positional",
+        "description": "A system message sent before the prompt. Optional."
+      },
+      {
+        "name": "temperature",
+        "type": "DOUBLE",
+        "paramType": "positional",
+        "description": "Sampling temperature (non-negative). DuckDB 2.0 only. Optional."
+      },
+      {
+        "name": "max_tokens",
+        "type": "INTEGER",
+        "paramType": "positional",
+        "description": "Upper limit on the reply length in tokens (positive). DuckDB 2.0 only. Optional."
+      }
+    ],
+    "description": "Send `prompt` to an OpenAI-compatible chat completions API and return the reply text (`choices[0].message.content`). Every optional argument can be passed by position or by name (`json_schema := '...'`), and each row uses its own argument values.\n\nThe endpoint, token, default model and timeout come from an `open_prompt` secret, then the `set_*()` helpers, then `OPEN_PROMPT_API_URL` / `OPEN_PROMPT_API_TOKEN` / `OPEN_PROMPT_MODEL_NAME` / `OPEN_PROMPT_API_TIMEOUT` environment variables. Without any configuration it calls Ollama at `http://localhost:11434/v1/chat/completions` with model `qwen2.5:0.5b`.\n\n**DuckDB 2.0 build:** requests go through DuckDB's HTTP stack (httpfs is autoloaded), so `http_proxy`, `http_timeout` and CA certificate settings apply, and `429`/`503` responses are retried `http_retries` times with backoff, honouring `Retry-After`. Failures raise errors that carry the API's own message; `SET open_prompt_null_on_error = true` returns `NULL` for a failed row instead (`TRY()` can't wrap it, because it is `VOLATILE`). It refuses to run when `enable_external_access` is false. The Haybarn 1.5 build returns failures as an `Error: ...` string, and reads `model`, `json_schema` and `system_prompt` from the first row only.",
+    "examples": [
+      {
+        "description": "Ask a question with the configured default model",
+        "code": "SELECT open_prompt('What is DuckDB? Answer in one sentence.');"
+      },
+      {
+        "description": "Pick the model and a system prompt per call",
+        "code": "SELECT open_prompt('Translate to French: good morning',\n                   model := 'gpt-4o-mini',\n                   system_prompt := 'Reply with the translation only',\n                   temperature := 0);"
+      },
+      {
+        "description": "Structured output with a JSON Schema, parsed with the json extension",
+        "code": "SELECT open_prompt(\n  'Extract the person: Alice is 30 and lives in Oslo',\n  json_schema := '{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"age\":{\"type\":\"integer\"},\"city\":{\"type\":\"string\"}},\"required\":[\"name\",\"age\",\"city\"]}'\n)::JSON AS person;"
+      },
+      {
+        "description": "One request per row, NULL for rows whose request fails (DuckDB 2.0)",
+        "code": "SET open_prompt_null_on_error = true;\n\nSELECT id, open_prompt('Summarize in 10 words: ' || body, max_tokens := 30) AS summary\nFROM articles\nLIMIT 5;"
+      }
+    ]
+  },
+  {
+    "id": "set_api_token(VARCHAR)",
+    "name": "set_api_token",
+    "type": "scalar",
+    "categories": [
+      "Configuration"
+    ],
+    "returnType": "VARCHAR",
+    "parameters": [
+      {
+        "name": "token",
+        "type": "VARCHAR",
+        "paramType": "positional",
+        "description": "Bearer token sent as `Authorization: Bearer <token>`."
+      }
+    ],
+    "description": "**Deprecated — use `CREATE SECRET (TYPE open_prompt, api_token '...')`.** Sets the API token for the current connection.\n\n**DuckDB 2.0 build:** returns `API token set` without echoing the token, keeps it out of `getvariable()` / `duckdb_variables()`, and an `open_prompt` secret's `api_token` takes precedence over it. The Haybarn 1.5 build stores it in the `openprompt_api_token` variable and echoes it back.",
+    "examples": [
+      {
+        "description": "Set a token for this connection",
+        "code": "SELECT set_api_token('sk-...');\n-- API token set"
+      }
+    ]
+  },
+  {
+    "id": "set_api_url(VARCHAR)",
+    "name": "set_api_url",
+    "type": "scalar",
+    "categories": [
+      "Configuration"
+    ],
+    "returnType": "VARCHAR",
+    "parameters": [
+      {
+        "name": "url",
+        "type": "VARCHAR",
+        "paramType": "positional",
+        "description": "Full chat completions URL, starting with `http://` or `https://`."
+      }
+    ],
+    "description": "Set the chat completions endpoint for the current connection (stored in the `openprompt_api_url` variable). On DuckDB 2.0 an `open_prompt` secret's `api_url` takes precedence, and the URL must start with `http://` or `https://`. The URL is also what secrets with a `SCOPE` are matched against.",
+    "examples": [
+      {
+        "description": "Point at OpenAI",
+        "code": "SELECT set_api_url('https://api.openai.com/v1/chat/completions');"
+      },
+      {
+        "description": "Point at a local Ollama server",
+        "code": "SELECT set_api_url('http://localhost:11434/v1/chat/completions');"
+      }
+    ]
+  },
+  {
+    "id": "set_model_name(VARCHAR)",
+    "name": "set_model_name",
+    "type": "scalar",
+    "categories": [
+      "Configuration"
+    ],
+    "returnType": "VARCHAR",
+    "parameters": [
+      {
+        "name": "model",
+        "type": "VARCHAR",
+        "paramType": "positional",
+        "description": "Default model name."
+      }
+    ],
+    "description": "Set the default model for the current connection (stored in the `openprompt_model_name` variable). The `model` argument of `open_prompt` overrides it; on DuckDB 2.0 an `open_prompt` secret's `model_name` takes precedence over it.",
+    "examples": [
+      {
+        "description": "Use a hosted model by default",
+        "code": "SELECT set_model_name('gpt-4o-mini');"
+      }
+    ]
+  },
+  {
+    "id": "set_api_timeout(VARCHAR)",
+    "name": "set_api_timeout",
+    "type": "scalar",
+    "categories": [
+      "Configuration"
+    ],
+    "returnType": "VARCHAR",
+    "parameters": [
+      {
+        "name": "timeout_seconds",
+        "type": "VARCHAR",
+        "paramType": "positional",
+        "description": "Timeout in whole seconds, e.g. `'60'`."
+      }
+    ],
+    "description": "Set the request timeout for the current connection (stored in the `openprompt_api_timeout` variable). On DuckDB 2.0 the value must be a positive whole number, an `open_prompt` secret's `api_timeout` takes precedence, and without either DuckDB's `http_timeout` (default 30 s) applies.",
+    "examples": [
+      {
+        "description": "Allow slow local models a minute per request",
+        "code": "SELECT set_api_timeout('60');"
+      }
+    ]
+  }
+]

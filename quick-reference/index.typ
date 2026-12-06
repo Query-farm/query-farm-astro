@@ -1,5 +1,6 @@
 #import "template.typ": *
 #let entries = json("directory.json")
+#let column-break = calc.ceil(entries.len() / 2)
 #show: sheet.with(extension: "DuckDB extension collection", revision: json("edition.json").date + " · Reference collection")
 #masthead("DuckDB extensions", "catalog", "The Query.Farm quick reference collection.", page-label: "REFERENCE COLLECTION")
 
@@ -9,9 +10,9 @@
 #v(12pt)
 
 #grid(columns: (1fr, 1fr), gutter: 24pt,
-  ..(entries.slice(0, 16), entries.slice(16)).map(group => [
+  ..(entries.slice(0, column-break), entries.slice(column-break)).map(group => [
     #for entry in group {
-      block(breakable: false, above: 0pt, below: 10pt)[
+      block(breakable: false, above: 0pt, below: 7pt)[
         #grid(columns: (1fr, auto), gutter: 8pt,
           link(entry.slug + ".pdf")[#text(font: "Petrona", size: 12pt, weight: 600)[#entry.title]],
           text(size: 9pt, fill: gold, str(entry.page)),

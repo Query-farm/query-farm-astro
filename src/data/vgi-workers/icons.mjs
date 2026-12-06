@@ -8,6 +8,8 @@
 // without the `vgi-` prefix); values are `ph:` icon names (https://phosphoricons.com).
 
 export const workerIcons = {
+  rdap: 'ph:globe', sitemap: 'ph:tree-structure', dmarc: 'ph:envelope-simple',
+  square: 'ph:storefront', klaviyo: 'ph:envelope-simple',
   // Added 2026-12-02
   'home-assistant': 'ph:house-line',
   // Added 2026-11-16 (civic & reference wave)

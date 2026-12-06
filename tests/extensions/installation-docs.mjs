@@ -53,7 +53,9 @@ export function publicExtensions() {
   return items.map(item => {
     const slug = new URL(item.url).pathname.match(/^\/products\/extensions\/([a-z0-9_]+)\/?$/)?.[1];
     assert.ok(slug, `Invalid extension link: ${item.url}`);
-    const { name } = JSON.parse(readFileSync(`src/data/extensions/${slug}/augment/metadata.json`, 'utf8'));
+    const metadata = JSON.parse(readFileSync(`src/data/extensions/${slug}/augment/metadata.json`, 'utf8'));
+    // Open Prompt's published binary name differs from its page/metadata slug.
+    const name = slug === 'openprompt' ? 'open_prompt' : metadata.name;
     assert.match(name, /^[a-z0-9_]+$/i);
     return { slug, name, path: `products/extensions/${slug}/index.html` };
   });

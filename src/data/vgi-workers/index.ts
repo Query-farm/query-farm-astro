@@ -233,6 +233,7 @@ export const LANGUAGE_ICON: Record<string, string> = {
 // Readable worker names: "Trading calendar", not "vgi-trading-calendar" (the repo keeps that).
 // Sentence case; acronyms and product names as their owners write them.
 const NAME_OVERRIDES: Record<string, string> = {
+  rdap: 'RDAP', dmarc: 'DMARC', sitemap: 'XML Sitemaps',
   'overture-maps': 'Overture Maps', asn1: 'ASN.1', bgp: 'BGP', bson: 'BSON', cbor: 'CBOR', cve: 'CVE', disasm: 'Disassembler',
   evtx: 'Windows event logs (EVTX)', fhir: 'FHIR', fixedformat: 'Fixed-width files', hl7: 'HL7', ical: 'iCalendar',
   ioc: 'Indicators of compromise', iso20022: 'ISO 20022', libpostal: 'libpostal', llm: 'LLM', mft: 'NTFS MFT',

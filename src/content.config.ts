@@ -20,6 +20,8 @@ const articleSchema = z.object({
     // nextStep.extension is included automatically; list it here only for
     // posts that cover several extensions or have no nextStep card.
     extensions: z.array(z.string()).default([]),
+    // Orchard connectors discussed by this article; their pages link back here.
+    connectors: z.array(z.string()).default([]),
     draft: z.boolean().default(false),
     showDescription: z.boolean().default(true),
     showLeadVisual: z.boolean().default(true),

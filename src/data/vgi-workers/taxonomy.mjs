@@ -36,12 +36,12 @@ export const categories = [
   {
     id: 'economy', group: 'public', name: 'Economy & labour', icon: 'ph:chart-line-up', tint: 'gold',
     description: 'Official economic statistics from central banks and statistical agencies, including wages by occupation and metro area.',
-    members: 'fred bea bls eia treasury ecb boe boj us-wages',
+    members: 'fred bea bls eia treasury ecb boe boj us-wages nyfed philadelphia-fed fed-research fed-payments',
   },
   {
     id: 'web', group: 'public', name: 'News, social & research', icon: 'ph:newspaper', tint: 'gold',
     description: 'Web search, news, social networks, Wikipedia and scholarly literature.',
-    members: 'search news wikipedia scholar hackernews bluesky opengraph',
+    members: 'search news wikipedia scholar hackernews bluesky opengraph sitemap',
   },
   {
     id: 'geo', group: 'public', name: 'Maps & places', icon: 'ph:map-trifold', tint: 'field',
@@ -62,7 +62,7 @@ export const categories = [
   {
     id: 'business', group: 'systems', name: 'Business & product apps', icon: 'ph:storefront', tint: 'gold',
     description: 'Payments, CRM and identity (Stripe, Salesforce, Okta), feature flags (LaunchDarkly) and product analytics (Amplitude, Mixpanel, PostHog, Segment, Google Analytics).',
-    members: 'stripe salesforce okta launchdarkly amplitude mixpanel posthog segment google-analytics',
+    members: 'stripe square klaviyo salesforce okta launchdarkly amplitude mixpanel posthog segment google-analytics',
   },
   {
     id: 'pipelines', group: 'systems', name: 'Pipelines & ELT', icon: 'ph:flow-arrow', tint: 'field',
@@ -118,7 +118,7 @@ export const categories = [
   {
     id: 'security', group: 'compute', name: 'Security & forensics', icon: 'ph:shield-check', tint: 'clay',
     description: 'Threat intel, detection rules, DFIR artefacts, secrets and certificates.',
-    members: 'yara ioc cve threatintel sigma evtx mft reghive disasm pe secretscan saml x509 tlsfp mask',
+    members: 'yara ioc cve threatintel sigma evtx mft reghive disasm pe secretscan saml x509 tlsfp mask dmarc',
   },
   {
     id: 'formats', group: 'compute', name: 'File formats & encodings', icon: 'ph:file-code', tint: 'slate',
@@ -138,7 +138,7 @@ export const categories = [
   {
     id: 'devtools', group: 'compute', name: 'Developer & networking', icon: 'ph:code', tint: 'slate',
     description: 'Source code, profiles, symbolication, logs, and network telemetry: NetFlow, BGP and SNMP devices.',
-    members: 'code pprof perf symbols netflow bgp snmp evtx',
+    members: 'code pprof perf symbols netflow bgp snmp evtx rdap',
   },
 ].map(c => ({ ...c, members: c.members.split(/\s+/).filter(Boolean) }));
 
@@ -169,6 +169,11 @@ export function familyFor(slug) {
 
 // Terms people search for that a worker's own metadata may not say.
 export const searchAliases = {
+  rdap: ['WHOIS', 'domain registration', 'IP registration', 'ASN', 'abuse contacts'],
+  sitemap: ['XML sitemap', 'sitemap index', 'hreflang', 'SEO', 'URL coverage'],
+  dmarc: ['DMARC aggregate reports', 'RUA', 'DKIM', 'SPF', 'email authentication'],
+  square: ['POS', 'point of sale', 'retail', 'orders', 'customer purchases'],
+  klaviyo: ['marketing automation', 'email marketing', 'customer profiles', 'commerce events'],
   earthquakes: ['USGS', 'seismic', 'quakes', 'magnitude'],
   'overture-maps': ['Overture', 'OpenStreetMap', 'buildings', 'POI', 'places', 'GERS'],
   poi: ['Excel', 'xlsx', 'spreadsheet', 'workbook'],

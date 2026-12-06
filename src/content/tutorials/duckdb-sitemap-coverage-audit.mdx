@@ -1,0 +1,64 @@
+---
+title: "Audit XML Sitemap Coverage with DuckDB SQL"
+description: "Find duplicate sitemap URLs and compare them with traffic exports in DuckDB. Keep crawl errors visible before claiming a page is missing."
+pubDate: "2026-12-04"
+author: "Query Farm Team"
+tags: ["DuckDB", "SQL", "XML sitemap", "SEO", "hreflang"]
+extensions: ["vgi"]
+connectors: ["sitemap"]
+draft: false
+outcome: "Find duplicate URLs and compare sitemap coverage with a traffic export without multiplying clicks."
+prerequisites: ["Native DuckDB 2.0.1 with VGI protocol 3.4", "Internet access to install the released connector"]
+category: "analyze-data"
+technologies: ["duckdb", "vgi"]
+estimatedMinutes: 6
+level: "Intermediate"
+runtime: "native"
+showLeadVisual: false
+nextStep:
+  title: "Explore the XML Sitemap connector"
+  pitch: "Inspect URL, index, traversal and hreflang fields and the limits of bounded sitemap crawling."
+  href: "/products/orchard/connectors/sitemap/"
+  cta: "Open Sitemap in Orchard"
+---
+
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import QueryResult from '../../components/orchard/QueryResult.astro';
+import demo from '../../data/orchard-tutorials/sitemap.json';
+
+A sitemap URL can appear twice, have no matching traffic row, or be absent from the sitemap altogether. Those are different observations. A useful audit keeps them separate and checks that the source documents were read successfully.
+
+This example uses an authored XML document with `/a` twice and `/b` once. Its synthetic traffic export contains 80 clicks for `/a` and 20 for `/c`. Everything after installing the released worker runs on supplied data.
+
+## Attach and parse the sample
+
+<CodeBlock code={demo.attach} lang="sql" tryable={false} />
+<CodeBlock code={demo.setup} lang="sql" tryable={false} />
+
+The worker preserves duplicate entries. That makes duplication measurable instead of hiding it during parsing. It also keeps original `lastmod` text and optional priority values; date-only text is not silently converted into a precise timestamp. Hreflang languages and alternate URLs are parallel arrays with matching positions.
+
+## Count before joining
+
+<QueryResult code={demo.queries[0].sql} result={demo.queries[0].result} />
+
+Grouping the sitemap to one row per URL keeps `/a`'s 80 clicks from becoming 160. The full join retains `/b`, which has no traffic row, and `/c`, which does not appear in this supplied XML document.
+
+The zero for `/b` means **no matching row in this export**. It is not proof of zero search demand or a page's indexation status. Production exports may also need aggregation before joining: country, device and date dimensions can give a URL several traffic rows.
+
+## Check diagnostics before claiming completeness
+
+<QueryResult code={demo.queries[1].sql} result={demo.queries[1].result} />
+
+This sample has no parsing errors. When reading a published sitemap tree, materialize the crawl once and inspect its document and error observations:
+
+<CodeBlock code={"CREATE TEMP TABLE crawled AS\nSELECT * FROM sitemap.main.crawl(\n  'https://your-site.example/sitemap-index.xml',\n  max_documents := 20, max_depth := 3, timeout_ms := 30000\n);\n\nSELECT source, error\nFROM crawled\nWHERE error IS NOT NULL\nORDER BY source, error;"} lang="sql" tryable={false} />
+
+Replace the placeholder with a sitemap root you are authorized to read. Missing documents, cycles, duplicate references and traversal limits remain visible. If a child document failed, a URL missing from the successfully read subset may still be present in that unread branch. Resolve those errors before making a complete-coverage claim.
+
+The crawler follows same-origin sitemap references and redirects, including compressed documents. It does not fetch the pages listed by each URL, evaluate robots.txt, submit sitemaps, or determine what a search engine indexed. Cross-origin sitemap references require a separate deliberate collection step.
+
+## Keep matching rules explicit
+
+The SQL above uses exact URL equality. Before normalizing trailing slashes, case or query parameters, decide which differences are meaningful for the site. Aggressive normalization can combine distinct pages and create a false match.
+
+Download the [complete SQL](/media/tutorials/duckdb-sitemap-coverage-audit/audit.sql) and [captured results](/media/tutorials/duckdb-sitemap-coverage-audit/evidence.json). These results were executed with stock DuckDB 2.0.1 against `Query-farm/vgi-sitemap@v0.1.0`. The [repository's traversal audit](https://github.com/Query-farm/vgi-sitemap/tree/v0.1.0/examples/audit) also tests a nested index, gzip URL list, cycle and missing document.

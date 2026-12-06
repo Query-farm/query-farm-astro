@@ -1,0 +1,144 @@
+{
+  "slug": "duckdb-dmarc-report-analysis",
+  "setup": "CREATE TEMP TABLE payload AS\nSELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-dmarc/v0.1.0/test/fixtures/legacy.xml.gz');\nCREATE TEMP TABLE records AS\nSELECT r.* FROM payload f, dmarc.main.read_report(f.content) r;\nCREATE TEMP TABLE auth AS\nSELECT a.* FROM payload f, dmarc.main.read_auth_results(f.content) a;",
+  "queries": [
+    {
+      "id": "alignment",
+      "sql": "SELECT source_ip, dmarc_pass, sum(message_count) AS messages\nFROM records\nWHERE error IS NULL\nGROUP BY source_ip, dmarc_pass\nORDER BY messages DESC, source_ip;",
+      "expected": [
+        [
+          "192.0.2.1",
+          true,
+          75
+        ],
+        [
+          "2001:db8::1",
+          false,
+          25
+        ]
+      ],
+      "result": {
+        "columns": [
+          "source_ip",
+          "dmarc_pass",
+          "messages"
+        ],
+        "types": [
+          "VARCHAR",
+          "BOOLEAN",
+          "HUGEINT"
+        ],
+        "rows": [
+          [
+            "192.0.2.1",
+            true,
+            75
+          ],
+          [
+            "2001:db8::1",
+            false,
+            25
+          ]
+        ],
+        "more": false,
+        "captured_at": "2026-12-06T16:41:36.798721+00:00",
+        "capturedAt": "2026-12-06T16:41:36.798721+00:00",
+        "engine_version": "2.0.1",
+        "protocol_version": "3.4.0",
+        "release_tag": "v0.1.0"
+      }
+    },
+    {
+      "id": "multiplication",
+      "sql": "SELECT\n  (SELECT sum(message_count) FROM records) AS messages,\n  (SELECT count(*) FROM auth) AS raw_auth_rows,\n  sum(r.message_count) AS sum_after_raw_join\nFROM records r\nJOIN auth a ON a.report_key = r.report_key\n           AND a.document_sha256 = r.document_sha256\n           AND a.record_index = r.record_index\n           AND a.archive_entry IS NOT DISTINCT FROM r.archive_entry;",
+      "expected": [
+        [
+          100,
+          6,
+          300
+        ]
+      ],
+      "result": {
+        "columns": [
+          "messages",
+          "raw_auth_rows",
+          "sum_after_raw_join"
+        ],
+        "types": [
+          "HUGEINT",
+          "BIGINT",
+          "HUGEINT"
+        ],
+        "rows": [
+          [
+            100,
+            6,
+            300
+          ]
+        ],
+        "more": false,
+        "captured_at": "2026-12-06T16:41:36.798721+00:00",
+        "capturedAt": "2026-12-06T16:41:36.798721+00:00",
+        "engine_version": "2.0.1",
+        "protocol_version": "3.4.0",
+        "release_tag": "v0.1.0"
+      }
+    },
+    {
+      "id": "safe-filter",
+      "sql": "SELECT r.source_ip, r.message_count, r.dmarc_pass\nFROM records r\nWHERE EXISTS (\n  SELECT 1 FROM auth a\n  WHERE a.report_key = r.report_key\n    AND a.document_sha256 = r.document_sha256\n    AND a.record_index = r.record_index\n    AND a.archive_entry IS NOT DISTINCT FROM r.archive_entry\n    AND a.result = 'pass'\n)\nORDER BY r.source_ip;",
+      "expected": [
+        [
+          "192.0.2.1",
+          75,
+          true
+        ],
+        [
+          "2001:db8::1",
+          25,
+          false
+        ]
+      ],
+      "result": {
+        "columns": [
+          "source_ip",
+          "message_count",
+          "dmarc_pass"
+        ],
+        "types": [
+          "VARCHAR",
+          "BIGINT",
+          "BOOLEAN"
+        ],
+        "rows": [
+          [
+            "192.0.2.1",
+            75,
+            true
+          ],
+          [
+            "2001:db8::1",
+            25,
+            false
+          ]
+        ],
+        "more": false,
+        "captured_at": "2026-12-06T16:41:36.798721+00:00",
+        "capturedAt": "2026-12-06T16:41:36.798721+00:00",
+        "engine_version": "2.0.1",
+        "protocol_version": "3.4.0",
+        "release_tag": "v0.1.0"
+      }
+    }
+  ],
+  "worker": "dmarc",
+  "release": "v0.1.0",
+  "attach": "SET allow_extension_repositories = 'allowed';\nCREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm\nWITH PREFIX 'https://duckdb-extensions.query.farm';\nINSTALL vgi FROM query_farm;\nLOAD vgi FROM query_farm;\nINSTALL httpfs;\nLOAD httpfs;\nATTACH 'dmarc' (TYPE vgi, LOCATION 'github-auto://Query-farm/vgi-dmarc@v0.1.0');",
+  "verified": {
+    "engine": "stock DuckDB",
+    "version": "2.0.1",
+    "protocol": "3.4.0",
+    "location": "github-auto://Query-farm/vgi-dmarc@v0.1.0",
+    "captured_at": "2026-12-06T16:41:36.798721+00:00"
+  }
+}

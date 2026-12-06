@@ -1,0 +1,99 @@
+{
+  "eyebrow": "Technical Overview",
+  "title": "An LLM call as a SQL function",
+  "description": "`open_prompt` sends one chat completion request per row to any API that speaks the OpenAI `/v1/chat/completions` protocol — OpenAI, Ollama, Groq, vLLM, LM Studio, llama.cpp server and others — and returns the reply as a `VARCHAR`. With a JSON Schema the reply is structured JSON you can query with DuckDB's [json extension](https://duckdb.org/docs/data/json/overview).",
+  "sections": [
+    {
+      "icon": "🔌",
+      "title": "How it works",
+      "description": "Each non-`NULL` prompt becomes one `POST` with `model`, `messages` (an optional system message plus the user prompt) and the optional `response_format`, `temperature` and `max_tokens`. The reply text is `choices[0].message.content`.",
+      "bulletPoints": [
+        {
+          "label": "DuckDB's HTTP stack (2.0)",
+          "description": "On DuckDB 2.0 requests go through httpfs (autoloaded), so `http_proxy`, `http_timeout`, CA certificate settings and HTTP secrets apply. `429` and `503` responses are retried `http_retries` times with exponential backoff (`http_retry_wait_ms`, `http_retry_backoff`), honouring `Retry-After`. The Haybarn 1.5 build uses a bundled cpp-httplib client with a 20 s read timeout."
+        },
+        {
+          "label": "Per-row arguments",
+          "description": "`model`, `json_schema`, `system_prompt`, `temperature` and `max_tokens` can be columns: each row is sent with its own values (on DuckDB 2.0; the Haybarn 1.5 build uses the first row's values for the whole chunk)."
+        },
+        {
+          "label": "Structured output",
+          "description": "A JSON Schema is validated, then sent as OpenAI structured output (`{\"type\":\"json_schema\",\"json_schema\":{\"name\":\"response\",\"schema\":...}}`), which OpenAI, Ollama (0.5+) and vLLM understand. Pass a complete `response_format` object to set `strict` or ask for plain JSON mode (`{\"type\":\"json_object\"}`)."
+        },
+        {
+          "label": "Volatile",
+          "description": "`open_prompt` is `VOLATILE`: it is never constant-folded, so `EXPLAIN` and prepared statements don't call the API, and every row is sent separately. Interruption (Ctrl-C) is checked between rows and while waiting to retry."
+        }
+      ]
+    },
+    {
+      "icon": "🔐",
+      "title": "Configuration and credentials",
+      "description": "Settings are looked up per query, highest precedence first (DuckDB 2.0):",
+      "bulletPoints": [
+        {
+          "label": "1. An open_prompt secret",
+          "description": "`CREATE SECRET (TYPE open_prompt, api_token ..., api_url ..., model_name ..., api_timeout ...)`. A secret whose `SCOPE` prefixes the API URL beats an unscoped one. The token is redacted in `duckdb_secrets()`; use `PERSISTENT` to keep it across sessions."
+        },
+        {
+          "label": "2. set_*() helpers",
+          "description": "`set_api_url`, `set_model_name`, `set_api_timeout` (session variables) and the deprecated `set_api_token` (kept in connection state, never echoed or readable with `getvariable()`)."
+        },
+        {
+          "label": "3. Environment variables",
+          "description": "`OPEN_PROMPT_API_URL`, `OPEN_PROMPT_API_TOKEN`, `OPEN_PROMPT_MODEL_NAME`, `OPEN_PROMPT_API_TIMEOUT`."
+        },
+        {
+          "label": "4. Defaults",
+          "description": "`http://localhost:11434/v1/chat/completions` (Ollama) and model `qwen2.5:0.5b`. The `model` argument of a call overrides every default."
+        }
+      ]
+    },
+    {
+      "icon": "🛡️",
+      "title": "Errors, cost and safety",
+      "description": "",
+      "bulletPoints": [
+        {
+          "label": "Errors raise",
+          "description": "On DuckDB 2.0 a connection failure, an HTTP error status (with the API's own message, e.g. `invalid_api_key`) or an unusable response raises an error. `SET open_prompt_null_on_error = true` gives `NULL` for that row instead. The Haybarn 1.5 build returns an `Error: ...` string."
+        },
+        {
+          "label": "Sandboxing",
+          "description": "On DuckDB 2.0 `open_prompt` refuses to run when `enable_external_access` is false."
+        },
+        {
+          "label": "Every row is a request",
+          "description": "A query over a million rows makes a million API calls. Use `LIMIT`, sample first, and materialize results with `CREATE TABLE ... AS` rather than re-running the query."
+        },
+        {
+          "label": "Data leaves DuckDB",
+          "description": "Prompts — including any column values you concatenate into them — are sent to the API provider. Point `api_url` at a local model (Ollama, vLLM) for data that must stay on your machine."
+        }
+      ]
+    },
+    {
+      "icon": "🎯",
+      "title": "Common Use Cases",
+      "description": "",
+      "useCases": [
+        {
+          "title": "Classification and tagging",
+          "description": "Sentiment, topic or intent labels for free-text columns, constrained with a JSON Schema `enum` so the result joins cleanly."
+        },
+        {
+          "title": "Extraction",
+          "description": "Pull structured fields (names, dates, amounts) out of unstructured text into JSON, then `->>` them into columns."
+        },
+        {
+          "title": "Summaries and rewriting",
+          "description": "Short summaries, translations or normalized spellings, materialized once into a table."
+        },
+        {
+          "title": "Local, private inference",
+          "description": "Run against Ollama or vLLM on your own hardware so sensitive data never leaves the network."
+        }
+      ]
+    }
+  ]
+}

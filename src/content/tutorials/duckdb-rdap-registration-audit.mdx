@@ -1,0 +1,69 @@
+---
+title: "Join IP Traffic to RDAP Registrations in DuckDB"
+description: "Enrich IP traffic with authoritative RDAP registration data in SQL, preserve failed lookups, and reconcile request totals before reporting."
+pubDate: "2026-12-04"
+author: "Query Farm Team"
+tags: ["DuckDB", "SQL", "RDAP", "WHOIS", "Network analysis"]
+extensions: ["vgi"]
+connectors: ["rdap"]
+draft: false
+outcome: "Join network registrations to traffic without losing requests whose IP cannot be resolved."
+prerequisites: ["Native DuckDB 2.0.1 with VGI protocol 3.4", "Internet access for released binaries and public RDAP requests"]
+category: "connect-sources"
+technologies: ["duckdb", "vgi"]
+estimatedMinutes: 7
+level: "Intermediate"
+runtime: "native"
+showLeadVisual: false
+nextStep:
+  title: "Explore the RDAP connector"
+  pitch: "Inspect the registration, embedded contact, event and nameserver functions, including their exact SQL schemas."
+  href: "/products/orchard/connectors/rdap/"
+  cta: "Open RDAP in Orchard"
+---
+
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import QueryResult from '../../components/orchard/QueryResult.astro';
+import demo from '../../data/orchard-tutorials/rdap.json';
+
+A traffic report has 1,090 requests. Enriching its IPs should still leave 1,090 requests, even when one input cannot be resolved. Dropping a failed lookup would make the totals look cleaner while hiding part of the traffic.
+
+The RDAP connector discovers authoritative registry endpoints and returns typed registration data. This walkthrough joins two public IP allocations and one deliberately invalid input to **authored traffic counts**. Registration fields are a captured public-data snapshot; the request counts are synthetic.
+
+## Attach the released connector
+
+Run this in native DuckDB. The pinned release supplies the executable for your operating system; Bun and Node.js are not required. These are native queries, not browser exercises.
+
+<CodeBlock code={demo.attach} lang="sql" tryable={false} />
+
+## Resolve each distinct input once
+
+Create the small traffic table, deduplicate the lookup inputs, and materialize the returned registration rows. Materialization avoids repeating HTTP work when the result is reused in several reports.
+
+<CodeBlock code={demo.setup} lang="sql" tryable={false} />
+
+`lookup` returns one row per input, including failures. The `invalid` input becomes an `invalid_query` row without a network request. Valid public inputs can also fail because a registry is unavailable, no authority matches, or a request exceeds its deadline. Inspect `error` instead of treating a missing name as a successful lookup.
+
+## Preserve the traffic relation
+
+<QueryResult code={demo.queries[0].sql} result={demo.queries[0].result} />
+
+The left join keeps the original traffic rows. `network_name` is the registry's allocation name. `country` is registry metadata: it does not establish the physical location of an address, the operator of a request, or the identity of an end user.
+
+The registration relation also exposes `source_url`, `authority_url`, `fetched_at`, cache diagnostics and the original `raw_json`. Retain that provenance when exporting an investigation or comparing observations over time.
+
+## Reconcile the totals
+
+<QueryResult code={demo.queries[1].sql} result={demo.queries[1].result} />
+
+All 1,090 requests remain accounted for; 10 are unresolved. An error bucket is useful reporting information, not a reason to remove a row. If your own join increases the request total, inspect its cardinality before interpreting the result.
+
+The `entities`, `events` and `nameservers` readers return child rows. Joining several contacts to one traffic row can multiply its count. Aggregate child observations to one row per input first, or use `EXISTS` to filter for a condition. Successful empty child sets need `LEFT JOIN LATERAL` when their parent must remain.
+
+## Choose a sensible collection boundary
+
+Anonymous registry requests are paced and bounded. The default process permits 1,000 uncached resource lookups, with one request start per second per origin. Use a resident HTTP or `launch:` worker when a session needs shared cache, pacing and budget state; direct executable attachments can isolate processes between calls. Multiple replicas do not share those limits.
+
+RDAP is current registration evidence. This connector does not supply historical WHOIS snapshots, verify domain availability, resolve nameserver addresses through DNS, or turn missing contact fields into proof of anonymity.
+
+Download the [complete SQL](/media/tutorials/duckdb-rdap-registration-audit/audit.sql) and [captured results](/media/tutorials/duckdb-rdap-registration-audit/evidence.json). The results were executed with stock DuckDB 2.0.1 against `Query-farm/vgi-rdap@v0.1.0`; live registry values can change. The [repository's offline audit](https://github.com/Query-farm/vgi-rdap/tree/v0.1.0/examples/registration-audit) exercises deterministic registration and contact fixtures.

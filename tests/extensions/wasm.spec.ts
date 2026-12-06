@@ -49,6 +49,17 @@ test('Cronjob keeps its SQL documentation without offering unsupported browser e
   }
 });
 
+test('Open Prompt explains endpoint setup and keeps examples copyable without a browser runner', async ({ page }) => {
+  expect(pages.filter(page => page.extension === 'openprompt')).toEqual([]);
+  for (const path of ['/products/extensions/openprompt/', '/products/extensions/openprompt/functions/category/prompting/']) {
+    await page.goto(path);
+    await expect(page.getByText('These examples need a configured LLM endpoint.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Copy code', exact: true }).first()).toBeVisible();
+    await expect(page.locator('astro-island[component-url*="ExampleShellMounter"]')).toHaveCount(0);
+    await expect(page.locator('.example-toolbar-run-button, .example-try-button')).toHaveCount(0);
+  }
+});
+
 for (const { extension, source } of runners) {
   test(`${extension} from ${source}: Run via WASM loads the published extension and executes documented SQL`, async ({ page }, info) => {
     test.setTimeout(120_000);
