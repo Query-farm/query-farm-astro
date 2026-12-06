@@ -117,6 +117,7 @@ export const workerRecordSchema = z.object({
         description: str,
         required: z.boolean().nullable().optional(),
         default: z.unknown().optional(),
+        secret: z.boolean().nullable().optional(),
       }),
     )
     .default([]),

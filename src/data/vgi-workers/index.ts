@@ -69,6 +69,15 @@ export const DISCOVERY_CREDENTIALS: Record<string, { option: string; placeholder
   },
 };
 
+/** Connectors whose quick start supplies an optional secret ATTACH option. */
+export const ATTACH_CREDENTIALS: Record<string, { option: string; placeholder: string; guidance: string }> = {
+  specstream: {
+    option: 'api_key',
+    placeholder: 'your-specstream-api-key',
+    guidance: 'Supply your SpecStream API key in ATTACH API_KEY. To use a DuckDB secret instead, omit API_KEY and create a TYPE specstream secret after attaching. SECRET_NAME selects a named secret and is mutually exclusive with API_KEY. Each query can spend SpecStream credit.',
+  },
+};
+
 // COPY ... FROM / COPY ... TO formats each worker registers (scripts/vgi-workers/copy-formats.py,
 // read from vgi_copy_formats()), keyed by repo. The fleet dump doesn't record them.
 const copyFiles = import.meta.glob('./copy-formats.generated.json', { eager: true, import: 'default' });
@@ -493,7 +502,7 @@ export const VGI_SETUP = {
 
 /** The ATTACH (plus first example query). The extension setup is shown separately, per engine. */
 export function attachSql(w: WorkerRecord, location: string, comment?: string) {
-  const discovery = DISCOVERY_CREDENTIALS[w.slug];
+  const discovery = DISCOVERY_CREDENTIALS[w.slug] ?? ATTACH_CREDENTIALS[w.slug];
   const required = w.attach_options.filter(o => o.required || o.name.toLowerCase() === discovery?.option);
   const opts = [`TYPE vgi`, `LOCATION ${quote(location)}`, ...required.map(o =>
     `${o.name.toUpperCase()} ${quote(o.name.toLowerCase() === discovery?.option ? discovery.placeholder : '…')}`)];
