@@ -24,7 +24,15 @@ const guideLines = guides
 
 export const GET = () => new Response(`# Query.Farm
 
-> Query.Farm makes data, APIs, services, and custom code queryable through DuckDB, extensions, and Arrow-based workers. This file is the stable discovery hub for agents and automated clients.
+> Query.Farm builds data platform tools and services: Orchard connectors, VGI workers, DuckDB extensions, ADBC tools, managed hosting, and custom engineering. This file is the stable discovery hub for agents and automated clients.
+
+## Consulting and engineering
+
+- [DuckDB consulting](${origin}/consulting/): Fixed-scope integrations, custom native extensions, and production readiness. Includes engagement pricing and scope.
+- [DuckDB extension development](${origin}/consulting/duckdb-extension-development/): Native capabilities, platform builds, WebAssembly testing, and release engineering.
+- [DuckDB integrations](${origin}/consulting/duckdb-integrations/): APIs, services, and custom code exposed through VGI workers.
+- [DuckDB production readiness](${origin}/consulting/duckdb-production-readiness/): Haybarn deployment, artifact verification, upgrade planning, and operational handover.
+- [Discuss a project](${origin}/company/schedule/): Schedule a project conversation with Query Farm.
 
 ## Choosing a starting point
 
@@ -47,7 +55,7 @@ export const GET = () => new Response(`# Query.Farm
 
 ## Product and editorial indexes
 
-- [Product map](${origin}/products/): How the Query.Farm products fit together.
+- [Product directory](${origin}/products/): How the Query.Farm products fit together.
 ${productLines}
 - [Blog](${origin}/blog/): Technical articles and release analysis.
 - [Tutorials](${origin}/tutorials/): Practical DuckDB and SQL walkthroughs with sample data, visible results, and browser exercises.

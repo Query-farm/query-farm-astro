@@ -495,6 +495,8 @@ export default defineConfig({
       serialize: withOrchardLastmod(articleSitemap.serialize),
       filter: page => {
         const { pathname } = new URL(page);
+        // Local art-direction studies are deliberately excluded from search.
+        if (pathname.startsWith('/concepts/')) return false;
         // The report's original preview URL redirects to its published blog post.
         if (pathname === '/research/duckdb-2-release-activity/') return false;
         // Orchard catalog-explorer row fragments, fetched on demand by the worker page.
