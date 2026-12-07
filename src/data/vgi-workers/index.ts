@@ -15,16 +15,15 @@ import { anchorFor } from '../../lib/orchard/catalog-links';
 import { ORCHARD_RUNTIME, isOrchardProtocol } from '../../lib/orchard/runtime';
 // The repo list the harvest works from; read here only to check every worker it includes has a category.
 import inventoryToml from '../../../scripts/vgi-workers/inventory.toml?raw';
+import { assembleWorkers } from './catalog-files';
 
-// The harvest is one JSON file per worker (catalog/<repo>.json, plus _meta.json for
-// generated_at): see scripts/vgi-workers/catalog_store.py. Falls back to a two-worker
+// The harvest is one JSON file per worker (catalog/<repo>.json, or a catalog/<repo>/
+// directory split by schema for the largest, plus _meta.json for generated_at): see
+// scripts/vgi-workers/catalog_store.py and catalog-files.ts. Falls back to a two-worker
 // fixture so the pages render before a harvest exists.
-const workerFiles = import.meta.glob<Record<string, unknown>>('./catalog/*.json', { eager: true, import: 'default' });
+const workerFiles = import.meta.glob<Record<string, unknown>>(['./catalog/*.json', './catalog/*/*.json'], { eager: true, import: 'default' });
 const fixture = import.meta.glob('./catalog.fixture.json', { eager: true, import: 'default' });
-const harvested = Object.entries(workerFiles)
-  .filter(([path]) => !path.endsWith('/_meta.json'))
-  .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-  .map(([, w]) => w);
+const harvested = assembleWorkers(workerFiles, './catalog/');
 const raw = harvested.length
   ? { generated_at: (workerFiles['./catalog/_meta.json'] as { generated_at?: string } | undefined)?.generated_at ?? '', workers: harvested }
   : fixture['./catalog.fixture.json'] ?? { generated_at: '', workers: [] };

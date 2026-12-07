@@ -4,14 +4,16 @@
 
 import { workers, categories, getWorker, workersInCategory, showcaseFor, exampleObjects, cloudflareInventory, type Worker } from '../../../data/vgi-workers';
 import { hostedWorker } from '../../../lib/orchard/hostable';
+import { assembleWorkers } from '../../../data/vgi-workers/catalog-files';
 // The raw harvest: its per-worker `counts` carry aggregates and example_queries, which the
 // shared schema (schema.ts) doesn't keep. Read here only for the headline figures.
 // Through import.meta.glob (as index.ts does) so TypeScript never infers types for the
-// per-worker files (catalog/<repo>.json; vgi-aws alone is ~70 MB).
-const catalogFiles = import.meta.glob('../../../data/vgi-workers/catalog/*.json', { eager: true, import: 'default' });
+// per-worker files (catalog/<repo>.json; vgi-aws alone is ~70 MB). Only `counts` is read,
+// so a worker split by schema contributes just its _worker.json.
+const catalogFiles = import.meta.glob(['../../../data/vgi-workers/catalog/*.json', '../../../data/vgi-workers/catalog/*/_worker.json'], { eager: true, import: 'default' });
 const catalogRaw = {
-  workers: Object.entries(catalogFiles).filter(([p]) => !p.endsWith('/_meta.json')).map(([, w]) => w),
-} as { workers: { repo: string; counts?: RawCounts | null }[] };
+  workers: assembleWorkers(catalogFiles, '../../../data/vgi-workers/catalog/', false),
+} as unknown as { workers: { repo: string; counts?: RawCounts | null }[] };
 
 export const DIR = '/products/orchard/connectors/';
 export const workerHref = (slug: string) => `${DIR}${slug}/`;
