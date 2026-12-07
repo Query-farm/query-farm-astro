@@ -63,3 +63,7 @@ uv run --no-project --prerelease=allow --with haybarn==2.0.1rc3 \
 The provisioner's `scripts/build-catalog.py --only vgi-gtfs,vgi-mta,vgi-metro-north,vgi-njtransit` checks public release images, SDK compatibility, HTTP serving, environment requirements, and the published-image smoke evidence. After committing its catalog, use `npm run export:site-catalog` to regenerate `orchard-hostable.json`; do not hand-edit hostability.
 
 `prepare.py` and `validate.mjs` remain available for local pre-release checks. Their ignored `*.local.json` files are staging artifacts, never the public catalog.
+
+## Existing release pins refreshed for deployment
+
+The site's mandatory deployment gate found 73 existing entries behind their latest releases. Those releases were reverified on engine 2.0.1 / protocol 3.4 before updating their catalog records; `freshness-refresh.json` records every prior/new tag and dump hash. Other entries and the provisioner's existing hosted defaults were preserved. The refresh command now loads each published tag's lint policy and grader sidecar so it measures metadata under the worker's own declared policy. It still verifies the actual released worker and enforces the runtime protocol.

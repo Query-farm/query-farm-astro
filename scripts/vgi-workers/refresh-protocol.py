@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import urllib.error
 from pathlib import Path
 
 from harvest import user_location
@@ -32,9 +33,43 @@ def download(url, path):
     return path
 
 
+def release_policy(g, work):
+    """Use the published tag's lint policy and private grader sidecar."""
+    from vgi_lint_check.config import load_config
+
+    policy = work / "policies" / g["repo"] / g["release"]["tag"]
+    policy.mkdir(parents=True, exist_ok=True)
+    base = f"https://raw.githubusercontent.com/Query-farm/{g['repo']}/{g['release']['tag']}/"
+
+    def fetch(name):
+        target = (policy / name).resolve()
+        if not target.is_relative_to(policy.resolve()):
+            raise ValueError("Published grader path must stay inside its repository")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            return download(base + name, target)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            return None
+
+    config = fetch("vgi-lint.toml") or fetch("pyproject.toml")
+    fetch("vgi-agent-tests.yaml")
+    if config is None:
+        config = policy / "vgi-lint.toml"
+        config.write_text("")
+    cfg = load_config(config)
+    if cfg.agent_tasks_file:
+        grader = Path(cfg.agent_tasks_file).resolve()
+        if not grader.is_relative_to(policy.resolve()):
+            raise ValueError("Published grader path must stay inside its repository")
+        if not grader.exists():
+            fetch(grader.relative_to(policy.resolve()).as_posix())
+    return cfg
+
+
 def refresh_one(g, work):
     import haybarn
-    from vgi_lint_check.config import Config
     from vgi_lint_check.dump import dump_worker
 
     use_github_auth()
@@ -55,6 +90,11 @@ def refresh_one(g, work):
         plugin = download(asset["url"], assets / f"{g['repo']}-{g['release']['tag']}-{name}")
         plugin.chmod(0o755)
         options["plugins"] = f"fixture={plugin}"
+    config = release_policy(g, work)
+    config.execute = False
+    config.execute_timeout = 60
+    config.execute_concurrency = 1
+    config.attach_options = options
     with tempfile.TemporaryDirectory(prefix="orchard-refresh-") as directory:
         os.chdir(directory)
         con = haybarn.connect()
@@ -67,8 +107,7 @@ def refresh_one(g, work):
         doc = dump_worker(
             location, alias=g["catalog"], catalog_name=g["catalog"],
             install=False, spatial=True, verify=True,
-            config=Config(execute=False, execute_timeout=60, execute_concurrency=1,
-                          attach_options=options),
+            config=config,
         )
         doc["environment"]["protocol_version"] = protocol
         doc["release_tag"] = g["release"]["tag"]
