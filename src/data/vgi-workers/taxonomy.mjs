@@ -82,7 +82,7 @@ export const categories = [
   {
     id: 'infra', group: 'systems', name: 'Cloud & infrastructure', icon: 'ph:hard-drives', tint: 'slate',
     description: 'Clusters, deploys and infrastructure state: Kubernetes, Terraform, Cloudflare, Netlify and Vercel, FOCUS cloud-cost billing data, and smart homes: Philips Hue and Home Assistant.',
-    members: 'kubernetes terraform aws cloudflare cloudflare-services netlify vercel focus-cost hue-typescript home-assistant',
+    members: 'kubernetes terraform aws cloudflare cloudflare-services cloudflare-agent-memory cloudflare-ai cloudflare-ai-search cloudflare-artifacts cloudflare-basin cloudflare-browser cloudflare-d1 cloudflare-k2 cloudflare-kv cloudflare-queues cloudflare-vectorize netlify vercel focus-cost hue-typescript home-assistant',
   },
   {
     id: 'cloud', group: 'systems', name: 'Microsoft Azure', icon: 'ph:cloud', tint: 'slate',
