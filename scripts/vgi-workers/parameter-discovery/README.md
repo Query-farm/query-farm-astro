@@ -314,3 +314,16 @@ above. The broader prevention rule remains outstanding. Before making a general
 linter rule, retain negative examples: searches, arbitrary URLs, SQL/filter text, and partial
 catalogs must not be rejected for lacking enums. The automated queue contains
 such false positives (for example S3 endpoint URLs and Cloudflare tag/URL lists).
+
+## Website release refresh
+
+The 13 released workers above have now been reverified on engine 2.0.1 / VGI
+protocol 3.4 and merged into the website catalog through the existing harvest
+adapters. [website-refresh.json](website-refresh.json) records the previous and
+new tags, runtime evidence, and dump hashes. All 220 other worker records were
+preserved; all 233 release pins matched GitHub at validation.
+
+The hosted Open-Meteo service was also deployed from the unchanged `v0.6.0` tag.
+A live SQL query against `https://open-meteo.vgi.query.farm` returned model
+selectors for nine endpoint functions, including seven `climate_daily` models.
+The evidence file records the source commit and Cloudflare deployment version.
