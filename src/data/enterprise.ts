@@ -18,7 +18,7 @@ export const enterpriseProducts = [
   { name: 'Rowfence', role: 'Control access to data and functions.', description: 'Apply row, column, and function policies to VGI requests using the caller’s identity, with records of policy decisions.', href: '/products/rowfence/', image: '/rowfence/rowfence-garden-transparent-480.webp' },
   { name: 'Cupola', role: 'Give analysts a place to work.', description: 'Explore catalogs and query data in a browser workspace that can carry your branding and connect to your sources.', href: '/products/cupola/', image: '/cupola/cupola-pavilion-transparent-480.webp' },
   { name: 'Grainlift & SDKs', role: 'Connect warehouses to the systems that use them.', description: 'Grainlift serves installed ADBC drivers over the network. Supported clients and SDKs bring data into applications, agents, and analyst tools.', href: '/products/grainlift/', image: '/grainlift/grainlift-elevator-transparent-480.webp' },
-  { name: 'Haybarn & engineering', role: 'Make the deployment maintainable.', description: 'Agree on builds, supported versions, operational ownership, and an upgrade path. Work directly with the engineers behind the tools.', href: '/products/haybarn/', image: '/haybarn/haybarn-farmyard-transparent-480.webp' },
+  { name: 'Haybarn & engineering', role: 'Make the deployment maintainable.', description: 'Agree on builds, supported versions, operational ownership, and an upgrade path. Work directly with the engineers behind the tools.', href: '/products/haybarn/', image: '/products/haybarn/haybarn-farmyard-transparent-480.webp' },
 ];
 
 export const enterpriseResources = [
