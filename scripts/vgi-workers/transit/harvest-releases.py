@@ -5,10 +5,12 @@ Run with uv --with haybarn==2.0.1rc3 --with 'vgi-lint-check>=2,<3'.
 The released executable is resolved by github-auto, never from a sibling checkout.
 """
 import concurrent.futures
+import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import urllib.request
@@ -27,15 +29,20 @@ CATALOGS = {
     "vgi-metro-north": "metro_north",
     "vgi-njtransit": "njtransit",
 }
-WORK = SITE / ".cache/transit-publication"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--tag", required=True, help="Expected published version tag, for example v0.2.0")
+args = parser.parse_args()
+if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag):
+    parser.error("--tag must be a vX.Y.Z release tag")
+WORK = SITE / ".cache/transit-publication" / args.tag
 WORK.mkdir(parents=True, exist_ok=True)
 
 
 def verify(repo):
     github = fetch_github({"repo": repo, "catalog": CATALOGS[repo], "language": "TypeScript"})
     release = github.get("release")
-    if github.get("visibility") != "public" or not release or release["tag"] != "v0.1.0":
-        raise RuntimeError(f"{repo}: expected public v0.1.0 release")
+    if github.get("visibility") != "public" or not release or release["tag"] != args.tag:
+        raise RuntimeError(f"{repo}: expected public {args.tag} release")
     platforms = {a["platform"] for a in release["assets"]}
     if not {"linux_amd64", "linux_arm64", "osx_arm64", "windows_amd64"} <= platforms:
         raise RuntimeError(f"{repo}: missing release platforms: {platforms}")
@@ -55,7 +62,20 @@ def verify(repo):
         con.execute("INSTALL vgi FROM community; LOAD vgi")
         require_engine(con)
         protocol = require_worker_protocol(con, location)
+        con.execute(f"ATTACH '{CATALOGS[repo]}' (TYPE vgi, LOCATION '{location}')")
+        cases_url = f"https://raw.githubusercontent.com/Query-farm/{repo}/{release['tag']}/test/commuter_cases.json"
+        with urllib.request.urlopen(cases_url, timeout=60) as response:
+            commuter_cases = json.load(response)
+        if len(commuter_cases) != 10:
+            raise RuntimeError(f"{repo}: expected ten published commuter assertions")
+        for case in commuter_cases:
+            actual = [list(row) for row in con.execute(case['sql']).fetchall()]
+            if actual != case['rows']:
+                raise RuntimeError(f"{repo}: released commuter query failed: {case['name']}")
     dump = json.loads(path.read_text())
+    task_names = {task["name"] for task in dump["catalog"]["agent_test_tasks"]}
+    if not {case["name"] for case in commuter_cases} <= task_names:
+        raise RuntimeError(f"{repo}: published catalog is missing commuter agent questions")
     dump["environment"]["protocol_version"] = protocol
     counts = dump["lint"].get("counts", {})
     if not dump.get("verified") or counts.get("error", 0) or counts.get("warning", 0):
@@ -71,6 +91,7 @@ def verify(repo):
         "environment": dump["environment"],
         "verification": dump["verify"],
         "lint": dump["lint"],
+        "commuter_queries_passed": [case["name"] for case in commuter_cases],
     }
 
 
