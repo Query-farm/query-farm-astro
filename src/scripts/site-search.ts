@@ -67,6 +67,11 @@ function excerptFragment(excerpt: string) {
 const genericIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5"/></svg>';
 const numberFormat = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
+// The query behind the results on screen. A grouped Orchard schema record
+// (very large catalogs: one search record per schema, not per object) carries
+// it to the worker page as ?filter=, where the catalog explorer applies it.
+let activeQuery = '';
+
 function resultItem(doc: SearchDocument, extensions: SearchExtension[]) {
   const url = new URL(doc.url, location.origin);
   if (url.origin !== location.origin) return null;
@@ -78,6 +83,7 @@ function resultItem(doc: SearchDocument, extensions: SearchExtension[]) {
         : url.pathname.includes('/docs/') ? 'Documentation'
           : url.pathname.startsWith('/products/') ? 'Product' : 'Page');
   const link = document.createElement('a');
+  if (kind === 'Schema' && activeQuery) url.searchParams.set('filter', activeQuery);
   link.href = url.pathname + url.search + url.hash;
   link.className = 'site-search-result';
   link.dataset.kind = kind;
@@ -124,6 +130,7 @@ function render(documents: SearchDocument[], extensions: SearchExtension[], labe
 async function runSearch(token = ++generation) {
   clearTimeout(timer);
   const query = input.value.trim();
+  activeQuery = query;
   const includeFunctions = fnToggle.checked;
   const current = () => token === generation && !modal.classList.contains('hidden');
   resultsEl.setAttribute('aria-busy', 'true');

@@ -42,6 +42,11 @@ function functionContent(fn) {
   return parts.filter(Boolean).join(' — ').replace(/`/g, '');
 }
 
+
+// Keep in step with LAZY_OVER / schemaAnchor in src/data/vgi-workers/lazy.ts.
+const SCHEMA_RECORDS_OVER = 200;
+const schemaAnchor = (schema) => `schema-${schema}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
+
 async function displayName(slug) {
   try {
     const m = JSON.parse(await readFile(join(EXT_SRC, slug, 'augment', 'metadata.json'), 'utf8'));
@@ -120,11 +125,29 @@ async function main() {
   // 3) Orchard workers: worker pages are crawled as HTML above; add one record
   //    per catalog object (table / function / macro) so ⌘K finds, say,
   //    `delta_e` and lands on its anchor in vgi-color's catalog explorer.
+  //    Pagefind writes one fragment file per record, and Cloudflare Pages caps a
+  //    deployment at 20,000 files, so a worker past SCHEMA_RECORDS_OVER objects
+  //    (vgi-aws: ~8,000) gets one record per schema instead, landing on the
+  //    schema in the explorer. The Orchard directory's own search
+  //    (search.json) still finds every object individually.
   let workerObjects = 0;
+  let schemaRecords = 0;
   const workerDocs = join(DIST, 'products', 'orchard', 'connectors', 'search.json');
   if (existsSync(workerDocs)) {
-    for (const d of JSON.parse(await readFile(workerDocs, 'utf8'))) {
+    const docs = JSON.parse(await readFile(workerDocs, 'utf8'));
+    const perWorker = new Map();
+    for (const d of docs) if (d.type !== 'worker' && d.type !== 'setting' && d.type !== 'copy format') perWorker.set(d.worker, (perWorker.get(d.worker) ?? 0) + 1);
+    const bySchema = new Map();
+    for (const d of docs) {
       if (d.type === 'worker') continue;
+      const schema = /^o:[^:]+:([^.]+)\./.exec(d.id ?? '')?.[1];
+      if (schema != null && (perWorker.get(d.worker) ?? 0) > SCHEMA_RECORDS_OVER) {
+        const key = `${d.worker}\u0000${schema}`;
+        const g = bySchema.get(key) ?? bySchema.set(key, { worker: d.worker, workerName: d.workerName, schema, parts: [] }).get(key);
+        g.parts.push([d.title, String(d.text ?? '').slice(0, 160)].filter(Boolean).join(' '));
+        workerObjects++;
+        continue;
+      }
       await index.addCustomRecord({
         url: `/products/orchard/connectors/${d.worker}#${d.anchor ?? ''}`,
         content: [d.title, d.text, d.keywords].filter(Boolean).join(' — '),
@@ -134,13 +157,23 @@ async function main() {
       });
       workerObjects++;
     }
+    for (const g of bySchema.values()) {
+      await index.addCustomRecord({
+        url: `/products/orchard/connectors/${g.worker}#${schemaAnchor(g.schema)}`,
+        content: [`${g.schema} schema`, ...g.parts].join(' — '),
+        language: 'en',
+        filters: { kind: ['function'] },
+        meta: { title: `${g.schema} (${g.parts.length} objects)`, extension: g.workerName ?? `vgi-${g.worker}`, kind: 'Schema' },
+      });
+      schemaRecords++;
+    }
   }
 
   await indexHaybarnFunctions();
   await indexHaybarnExtensions(index);
   const result = await index.writeFiles({ outputPath: join(DIST, 'pagefind') });
   if (result.errors?.length) throw new Error(result.errors.join('\n'));
-  console.log(`[search] indexed dist/ + ${recordCount} function records across ${extSlugs.length} extensions + ${workerObjects} Orchard worker objects`);
+  console.log(`[search] indexed dist/ + ${recordCount} function records across ${extSlugs.length} extensions + ${workerObjects} Orchard worker objects (${schemaRecords} grouped schema records)`);
 }
 
 try {

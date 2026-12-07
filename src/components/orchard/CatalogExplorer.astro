@@ -10,15 +10,17 @@
 // worker opens its schema by default. Every object keeps a stable anchor —
 // search results deep-link here and the row (and its schema) opens on arrival.
 //
-// A very large catalog (vgi-github: ~800 REST functions) would put megabytes of
-// argument docs into the page, so past LAZY_OVER objects each row's body is a
-// placeholder that fetches its own static fragment on first open.
+// A very large catalog (vgi-github: ~800 REST functions, vgi-aws: ~10,850
+// operations) would put megabytes of argument docs into the page, so past
+// LAZY_OVER objects each row's body is a placeholder. Bodies are rendered into
+// per-schema chunk fragments of up to CHUNK_SIZE rows (see lazy.ts); the first
+// open of any row fetches its chunk once and every row in it fills from that.
 import { marked } from 'marked';
 import { Icon } from 'astro-icon/components';
 import { groupOverloads, objectExamples, type Worker } from '../../data/vgi-workers';
 import ObjectExamples from './ObjectExamples.astro';
 import CatalogObjectBody from './CatalogObjectBody.astro';
-import { lazyCatalog, objectFragmentUrl } from '../../data/vgi-workers/lazy';
+import { lazyCatalog, objectAnchor as anchor, objectChunkUrl, schemaAnchor } from '../../data/vgi-workers/lazy';
 import { typeLabel } from '../../data/vgi-workers/types';
 import type { WorkerSchema } from '../../data/vgi-workers/schema';
 
@@ -38,7 +40,6 @@ const catalogs: CatalogView[] = ((w as unknown as { catalogs?: CatalogView[] }).
   { name: w.catalog, comment: null, schemas: w.schemas },
 ]).map(c => ({ ...c, schemas: c.schemas.filter(s => s.tables.length || s.functions.length) }));
 
-const anchor = (schema: string, name: string) => `obj-${schema}-${name}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
 const qualify = (cat: string, schema: string, name: string) => (schema === 'main' ? `${cat}.${name}` : `${cat}.${schema}.${name}`);
 const md = (s?: string | null) => (s ? (marked.parse(s) as string) : '');
 
@@ -102,7 +103,7 @@ const lazy = lazyCatalog(w);
           const views = s.tables.filter(t => t.kind === 'view').sort((a, b) => byName(a.name, b.name));
           const fnGroups = [...groupOverloads(s.functions)].sort(([a], [b]) => byName(a, b));
           return (
-            <details class="vschema" data-name={s.name.toLowerCase()} open={singleSchema || undefined}>
+            <details class="vschema" id={schemaAnchor(s.name)} data-name={s.name.toLowerCase()} open={singleSchema || undefined}>
               <summary>
                 <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
                 <Icon name="ph:folder-duotone" class="vschema-ic" aria-hidden="true" />
@@ -132,7 +133,7 @@ const lazy = lazyCatalog(w);
                         <span class="vrow-meta">{objectExamples([t]).length > 0 && <span class="vexn">{plural(objectExamples([t]).length, 'example')}</span>}{plural(t.columns.length, 'col')}</span>
                       </summary>
                       {lazy ? (
-                        <div class="vbody vbody-lazy" data-src={objectFragmentUrl(w.slug, anchor(s.name, t.name))}>Loading…</div>
+                        <div class="vbody vbody-lazy" data-src={objectChunkUrl(w, anchor(s.name, t.name))} data-obj={anchor(s.name, t.name)}>Loading…</div>
                       ) : (
                         <CatalogObjectBody repo={w.repo} catalog={c.name} schema={s.name} anchor={anchor(s.name, t.name)} table={t} />
                       )}
@@ -162,7 +163,7 @@ const lazy = lazyCatalog(w);
                             {exs.length > 0 && <span class="vrow-meta"><span class="vexn">{plural(exs.length, 'example')}</span></span>}
                           </summary>
                           {lazy ? (
-                            <div class="vbody vbody-lazy" data-src={objectFragmentUrl(w.slug, anchor(s.name, fname))}>Loading…</div>
+                            <div class="vbody vbody-lazy" data-src={objectChunkUrl(w, anchor(s.name, fname))} data-obj={anchor(s.name, fname)}>Loading…</div>
                           ) : (
                             <CatalogObjectBody repo={w.repo} catalog={c.name} schema={s.name} anchor={anchor(s.name, fname)} group={group} />
                           )}
@@ -274,13 +275,27 @@ const lazy = lazyCatalog(w);
     for (let p: Element | null = el; p; p = p.parentElement) if (p instanceof HTMLDetailsElement) p.open = true;
     el.scrollIntoView({ block: 'start' });
   }
+  // One fetch per chunk fragment, shared by every row in it; a failed fetch is
+  // forgotten so the next open retries.
+  const chunks = new Map<string, Promise<Document>>();
+  function chunk(url: string) {
+    let p = chunks.get(url);
+    if (!p) {
+      p = fetch(url)
+        .then(r => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+        .then(html => new DOMParser().parseFromString(html, 'text/html'));
+      p.catch(() => chunks.delete(url));
+      chunks.set(url, p);
+    }
+    return p;
+  }
   async function loadBody(row: HTMLDetailsElement) {
     const slot = row.querySelector<HTMLElement>(':scope > .vbody-lazy');
     if (!slot || slot.dataset.loading) return;
     slot.dataset.loading = '1';
     try {
-      const html = await (await fetch(slot.dataset.src!)).text();
-      const body = new DOMParser().parseFromString(html, 'text/html').querySelector('.vbody');
+      const doc = await chunk(slot.dataset.src!);
+      const body = doc.querySelector(`[data-obj="${CSS.escape(slot.dataset.obj!)}"] > .vbody`);
       if (!body) throw new Error('no body');
       slot.replaceWith(document.importNode(body, true));
     } catch {
@@ -335,6 +350,26 @@ const lazy = lazyCatalog(w);
         } catch { /* clipboard unavailable */ }
       });
     });
+    // ?filter= (from a grouped site-search schema hit, or a shared link)
+    // pre-fills the filter; an exact object-name match opens that row.
+    const filter = new URLSearchParams(location.search).get('filter')?.trim();
+    const trees = document.querySelectorAll('[data-vtree]');
+    if (filter && trees.length === 1) {
+      const root = trees[0] as HTMLElement;
+      const input = root.querySelector<HTMLInputElement>('[data-vtree-filter]');
+      if (input) {
+        input.value = filter;
+        input.dispatchEvent(new Event('input'));
+        const hash = decodeURIComponent(location.hash.slice(1));
+        const scope = (hash && document.getElementById(hash)) || root;
+        const q = filter.toLowerCase();
+        // The landing schema first, then the whole catalog: site search ranks
+        // grouped schema records loosely, so the hit may be a sibling schema.
+        const exactIn = (el: ParentNode) => [...el.querySelectorAll<HTMLDetailsElement>('details.vrow')].filter(r => (r.dataset.name ?? '').split(' ')[0] === q);
+        const exact = exactIn(scope).length ? exactIn(scope) : exactIn(root);
+        if (exact.length === 1) { openTo(exact[0].id); return; }
+      }
+    }
     openTo(decodeURIComponent(location.hash.slice(1)));
   }
   wireTree();
