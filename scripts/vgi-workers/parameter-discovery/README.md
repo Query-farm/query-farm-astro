@@ -3,7 +3,7 @@
 Reviewed 2026-12-06. The released-catalog findings below are retained as the audit
 baseline. The approved follow-ups have now been implemented in the adjacent
 worker repositories and this website; validation and release details are recorded
-below. These releases do not update the harvested website catalogs automatically;
+below. These releases do not change the recorded harvested catalog snapshot;
 a subsequent harvest remains a separate step.
 
 VGI already has enum-like parameter hints. The gaps are inconsistent use of
@@ -222,11 +222,15 @@ The parameter-discovery changes are included in these worker releases:
 | `vgi-nfl` | [v0.3.2](https://github.com/Query-farm/vgi-nfl/releases/tag/v0.3.2) |
 | `vgi-scikit-bio` | [v0.4.2](https://github.com/Query-farm/vgi-scikit-bio/releases/tag/v0.4.2) |
 | `vgi-cloudflare` | [v0.2.2](https://github.com/Query-farm/vgi-cloudflare/releases/tag/v0.2.2) |
-| `vgi-pysal` | [v0.3.0](https://github.com/Query-farm/vgi-pysal/releases/tag/v0.3.0) |
+| `vgi-pysal` | [v0.3.1](https://github.com/Query-farm/vgi-pysal/releases/tag/v0.3.1) |
 
 New lookup catalogs use minor versions; parameter hints and documentation fixes
 use patch versions. Releases follow each repository's existing distribution
 workflow: GitHub assets where configured, and versioned container images.
+
+PySAL `v0.3.1` supersedes `v0.3.0`: the initial image workflow passed its builds
+but skipped manifest publication when reusing prior CI. The patch makes that
+final job run after successful builds and retains its cancellation/failure gate.
 
 ## Which mechanism to use
 
