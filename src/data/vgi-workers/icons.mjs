@@ -22,7 +22,7 @@ export const workerIcons = {
   fred: 'ph:chart-line', bea: 'ph:buildings', bls: 'ph:briefcase', eia: 'ph:lightning', treasury: 'ph:bank',
   ecb: 'ph:currency-eur', boe: 'ph:currency-gbp', boj: 'ph:currency-jpy',
   ccxt: 'ph:currency-btc', perps: 'ph:arrows-clockwise', polymarket: 'ph:scales',
-  opengraph: 'ph:link', nws: 'ph:cloud-lightning', flightview: 'ph:airplane-tilt', buoys: 'ph:waves', tides: 'ph:waves',
+  opengraph: 'ph:link', nws: 'ph:cloud-lightning', flightview: 'ph:airplane-tilt', ignav: 'ph:airplane-takeoff', buoys: 'ph:waves', tides: 'ph:waves',
   hydrology: 'ph:drop', terrain: 'ph:mountains', lidar: 'ph:scan', 'earth-observation': 'ph:globe-hemisphere-east',
   trajectory: 'ph:path', ducks: 'ph:bird', anthropic: 'ph:robot', cloudflare: 'ph:cloud',
   'google-analytics': 'ph:chart-bar', 'google-search-console': 'ph:magnifying-glass', slack: 'ph:chat-circle-text',
