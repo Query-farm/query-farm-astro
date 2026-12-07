@@ -30,8 +30,11 @@ export const argumentSchema = z.object({
   description: str,
   default: z.unknown().optional(),
   named: z.boolean().nullable().optional(),
-// Preserve native flags (is_named, is_table_input, is_varargs), choices and
-// constraints for machine references even when the HTML renderer ignores them.
+  choices: z.array(z.unknown()).nullable().optional(),
+  value_range: str,
+  pattern: str,
+// Preserve additional native flags (is_named, is_table_input, is_varargs)
+// for machine references as well as the constraints displayed in the catalog.
 }).passthrough();
 
 export const functionSchema = z.object({
