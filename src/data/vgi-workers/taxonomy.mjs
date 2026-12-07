@@ -46,7 +46,7 @@ export const categories = [
   {
     id: 'geo', group: 'public', name: 'Maps & places', icon: 'ph:map-trifold', tint: 'field',
     description: 'Geocoding, addresses, map services and tiles, coordinate systems, elevation, point clouds and spatial statistics.',
-    members: 'geocode geo-utils libpostal proj arcgis mvt overture-maps terrain lidar trajectory ducks pysal mta metro-north njtransit',
+    members: 'geocode geo-utils libpostal proj arcgis mvt overture-maps terrain lidar trajectory ducks pysal mta metro-north njtransit flightview',
   },
   {
     id: 'weather', group: 'public', name: 'Weather, ocean & earth', icon: 'ph:cloud-sun', tint: 'moss',
