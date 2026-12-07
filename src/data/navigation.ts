@@ -4,6 +4,7 @@ import { platformComponents } from './products';
 export const primaryNavigation = [
   { name: 'Products', href: '/products/', products: true },
   { name: 'Orchard', href: '/products/orchard/' },
+  { name: 'Enterprise', href: '/enterprise/' },
   { name: 'Engineering', href: '/consulting/' },
   { name: 'Blog', href: '/blog/' },
   { name: 'Tutorials', href: '/tutorials/' },

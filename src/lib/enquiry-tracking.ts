@@ -1,5 +1,6 @@
 /** Shared, deliberately small vocabulary: never put submitted text in analytics. */
 export const ENQUIRY_TOPICS = [
+  'Enterprise data platform',
   'Consulting', 'A custom DuckDB extension', 'VGI', 'Haybarn', 'Something else',
 ] as const;
 

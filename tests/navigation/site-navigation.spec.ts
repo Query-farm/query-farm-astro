@@ -5,6 +5,7 @@ test('public pages and SDK docs share the same header and active-section behavio
   for (const [path, active] of [
     ['/', null], ['/products/', 'Products'], ['/products/orchard/', 'Orchard'],
     ['/blog/', 'Blog'], ['/consulting/', 'Engineering'], ['/tutorials/', 'Tutorials'],
+    ['/enterprise/', 'Enterprise'], ['/enterprise/implementation/', 'Enterprise'],
     ['/vgi/', 'Products'], ['/vgi/docs/python/', 'Products'],
     ['/products/haybarn/functions/', 'Products'],
   ]) {
@@ -97,7 +98,7 @@ test('search opens across layouts and returns focus to its trigger', async ({ pa
 test('navigation fits narrow, tablet, and desktop viewports', async ({ page }) => {
   for (const path of ['/products/', '/products/orchard/', '/blog/', '/vgi/docs/python/']) {
     await page.goto(path);
-    for (const width of [320, 390, 768, 1024, 1440]) {
+    for (const width of [320, 390, 768, 1024, 1199, 1200, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect(page.locator('.qf-site-header')).toHaveCSS('height', width < 768 ? '76px' : '84px');
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -110,7 +111,7 @@ test('navigation fits narrow, tablet, and desktop viewports', async ({ page }) =
       expect(layout.overlap, `${path} at ${width}`).toBe(false);
       const header = await page.locator('.qf-site-header').boundingBox();
       expect(header!.height).toBe(width < 768 ? 76 : 84);
-      await expect(page.locator('#mobile-menu-button')).toBeVisible({ visible: width < 1024 });
+      await expect(page.locator('#mobile-menu-button')).toBeVisible({ visible: width < 1200 });
     }
   }
 });

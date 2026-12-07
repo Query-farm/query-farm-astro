@@ -1,0 +1,102 @@
+---
+const fields = [
+  {key:'implementation',label:'One-time implementation & transition',unit:'USD',help:'External fees plus internal project labor; include applicable migration, qualification and unavoidable exit costs.'},
+  {key:'annualContract',label:'Annual software & service contracts',unit:'USD / year',help:'Applicable licenses, support and managed service fees. Avoid counting the same service again as internal labor.'},
+  {key:'monthlyRuntime',label:'Client & server runtime',unit:'USD / month',help:'All incremental compute: query engines, workers, gateways, redundancy and storage. Use effective utilization and rates.'},
+  {key:'monthlySource',label:'Source queries & data transfer',unit:'USD / month',help:'Incremental warehouse/API usage, network and egress attributable to this workflow.'},
+  {key:'monthlyOther',label:'Other operating costs',unit:'USD / month',help:'Monitoring, backups and other recurring costs not already counted.'},
+  {key:'monthlyOpsHours',label:'Customer operating effort',unit:'hours / month',help:'Maintenance, qualification, incident response and administration remaining with your team.'},
+];
+---
+<div id="enterprise-cost-calculator" class="cost-calculator">
+  <form data-cost-form>
+    <div class="cost-context">
+      <label>Alternative being evaluated<select name="alternativeName"><option>Starburst Galaxy</option><option>Starburst Enterprise</option><option>Databricks</option><option>Current approach / internal build</option><option>Another deployment</option></select></label>
+      <label>Comparison period<select name="months"><option value="12">1 year</option><option value="36" selected>3 years</option><option value="60">5 years</option></select></label>
+      <label>Loaded operating labor cost <span>(USD / hour)</span><input name="loadedHourlyRate" type="number" min="0" max="1000000" step="any" required inputmode="decimal" autocomplete="off" /></label>
+    </div>
+    <p class="enterprise-caption">Enter estimates or actual quotes for the same workflow and service requirements. Use 0 when a cost does not apply. An empty field means unknown, so no result is calculated. Inputs stay in this page; downloading saves a copy to your device.</p>
+    <div class="cost-options">{[{key:'queryFarm',label:'Query Farm deployment'},{key:'alternative',label:'Alternative deployment'}].map(option=><fieldset>
+      <legend>{option.label}</legend>
+      {fields.map(field=><div class="cost-field"><label for={`${option.key}-${field.key}`}>{field.label}<span>{field.unit}</span></label><input id={`${option.key}-${field.key}`} name={`${option.key}.${field.key}`} type="number" min="0" max="1000000000000" step="any" required inputmode="decimal" autocomplete="off" aria-describedby={`${option.key}-${field.key}-help`} /><p id={`${option.key}-${field.key}-help`}>{field.help}</p></div>)}
+    </fieldset>)}</div>
+    <details class="cost-benefit"><summary>Include an additional business benefit</summary><div><label for="monthlyAdditionalBenefit">Additional benefit from Query Farm, beyond the cost difference <span>(USD / month)</span></label><input id="monthlyAdditionalBenefit" name="monthlyAdditionalBenefit" type="number" min="0" max="1000000000000" step="any" value="0" required inputmode="decimal" aria-describedby="benefit-help" /><p id="benefit-help">Defaults to 0. Use a buyer-supported estimate such as incremental contribution from a new workflow. Do not add labor savings already reflected in operating hours, or count the same benefit on both sides. This affects net benefit and payback, not the cost comparison.</p></div></details>
+    <div class="marketing-actions"><button class="marketing-button" type="submit">Calculate the comparison</button><button class="cost-export" type="button" data-cost-export disabled>Download assumptions & results</button></div>
+  </form>
+  <p data-cost-error role="alert" class="cost-error"></p>
+  <div data-cost-output hidden>
+    <div class="cost-results" aria-live="polite" aria-atomic="true">
+      <div><h3 data-difference-label>Cost difference</h3><p class="cost-number" data-difference></p><p data-difference-detail></p></div>
+      <div><h3>Comparative return</h3><p class="cost-number" data-return></p><p>Net benefit divided by total Query Farm cost for this period.</p></div>
+      <div><h3 data-payback-label>Incremental payback</h3><p class="cost-number" data-payback></p><p data-payback-detail></p></div>
+    </div>
+    <div class="enterprise-table-wrap"><table class="enterprise-table cost-breakdown"><caption data-result-caption>Cost comparison</caption><thead><tr><th scope="col">Cost over the selected period</th><th scope="col">Query Farm</th><th scope="col" data-alternative-heading>Alternative</th></tr></thead><tbody data-cost-breakdown></tbody></table></div>
+    <p class="cost-ceiling" data-cost-ceiling></p>
+    <p class="enterprise-caption">Scenario calculation, not a vendor quote or measured outcome. Assumes constant monthly costs and benefits, with implementation paid at the start. No discounting, inflation, tax or financing is modeled. Include any known commitments and termination costs in the inputs.</p>
+  </div>
+  <noscript><p>The interactive calculation needs JavaScript. The formulas and evaluation method below remain available.</p></noscript>
+</div>
+
+<script>
+  import { compareDeploymentCosts, type CostInputs, type DeploymentCost } from '../../lib/enterprise-cost';
+  const root = document.getElementById('enterprise-cost-calculator');
+  if (root) {
+    const form = root.querySelector<HTMLFormElement>('[data-cost-form]')!;
+    const output = root.querySelector<HTMLElement>('[data-cost-output]')!;
+    const exportButton = root.querySelector<HTMLButtonElement>('[data-cost-export]')!;
+    const error = root.querySelector<HTMLElement>('[data-cost-error]')!;
+    const money = (n:number) => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:0}).format(n);
+    const set = (selector:string,value:string) => { root.querySelector(selector)!.textContent=value; };
+    let snapshot: {inputs:CostInputs;results:ReturnType<typeof compareDeploymentCosts>;alternativeName:string} | null = null;
+    const read = () => {
+      const fd = new FormData(form);
+      const number = (name:string) => {const raw=fd.get(name);if(typeof raw!=='string'||!raw.trim())throw new Error('Complete both cost cases before calculating.');return Number(raw);};
+      const group = (name:string):DeploymentCost => ({implementation:number(`${name}.implementation`),annualContract:number(`${name}.annualContract`),monthlyRuntime:number(`${name}.monthlyRuntime`),monthlySource:number(`${name}.monthlySource`),monthlyOther:number(`${name}.monthlyOther`),monthlyOpsHours:number(`${name}.monthlyOpsHours`)});
+      return {inputs:{queryFarm:group('queryFarm'),alternative:group('alternative'),months:number('months'),loadedHourlyRate:number('loadedHourlyRate'),monthlyAdditionalBenefit:number('monthlyAdditionalBenefit')},alternativeName:String(fd.get('alternativeName'))};
+    };
+    function calculate() {
+      try {
+        const {inputs,alternativeName}=read();
+        const result=compareDeploymentCosts(inputs);
+        snapshot={inputs,results:result,alternativeName};
+        set('[data-difference-label]',result.costDifference>0?'Lower cost with Query Farm':result.costDifference<0?'Higher cost with Query Farm':'Equal modeled cost');
+        set('[data-difference]',money(Math.abs(result.costDifference)));
+        set('[data-difference-detail]',`${inputs.months}-month comparison${result.costReductionPercent===null?'':` · ${Math.abs(result.costReductionPercent).toFixed(1)}% ${result.costDifference>=0?'lower':'higher'} than the alternative`}. Additional business benefits excluded.`);
+        set('[data-return]',result.comparativeReturnPercent===null?'Not defined':`${result.comparativeReturnPercent.toFixed(1)}%`);
+        set('[data-payback-label]',result.payback.kind==='advantage-erodes'?'Upfront advantage lasts':'Incremental payback');
+        const months=result.payback.months;
+        const within=months!==null&&months<=inputs.months;
+        const payback={
+          'payback':[`${months?.toFixed(1)} months`,within?'Additional upfront cost recovered within the selected period.':'Outside the selected period, assuming the same monthly economics continue.'],
+          'no-payback':['No payback','Higher upfront cost is not recovered at these recurring costs and benefits.'],
+          'no-extra-investment':['No extra upfront cost','Query Farm has no greater upfront cost and no worse modeled monthly net economics.'],
+          'advantage-erodes':[`${months?.toFixed(1)} months`,within?'Higher ongoing costs erase the initial advantage within this period.':'Initial advantage persists through this period; higher ongoing costs erase it later if unchanged.'],
+          'higher-running-cost':['Higher ongoing cost','Upfront costs are equal; the alternative has better monthly net economics.'],
+        }[result.payback.kind];
+        set('[data-payback]',payback[0]);set('[data-payback-detail]',payback[1]);
+        set('[data-alternative-heading]',alternativeName);set('[data-result-caption]',`${inputs.months}-month total cost, USD`);
+        const rowData:[string,number,number][]=[
+          ['Implementation & transition',inputs.queryFarm.implementation,inputs.alternative.implementation],
+          ['Software & service contracts',inputs.queryFarm.annualContract*inputs.months/12,inputs.alternative.annualContract*inputs.months/12],
+          ['Client & server runtime',inputs.queryFarm.monthlyRuntime*inputs.months,inputs.alternative.monthlyRuntime*inputs.months],
+          ['Source queries & transfer',inputs.queryFarm.monthlySource*inputs.months,inputs.alternative.monthlySource*inputs.months],
+          ['Other operating costs',inputs.queryFarm.monthlyOther*inputs.months,inputs.alternative.monthlyOther*inputs.months],
+          ['Customer operating labor',result.queryFarm.monthlyLabor*inputs.months,result.alternative.monthlyLabor*inputs.months],
+          ['Total cost',result.queryFarm.total,result.alternative.total],
+        ];
+        const tbody=root!.querySelector('[data-cost-breakdown]')!;tbody.replaceChildren();
+        for(const [label,qf,alt] of rowData){const tr=document.createElement('tr');const th=document.createElement('th');th.scope='row';th.textContent=label;tr.append(th);for(const amount of [qf,alt]){const td=document.createElement('td');td.textContent=money(amount);tr.append(td);}tbody.append(tr);}
+        set('[data-cost-ceiling]',result.queryFarmMonthlyCostCeiling>=0?`To match the alternative’s total cost over ${inputs.months} months, Query Farm’s combined recurring cost must be at or below ${money(result.queryFarmMonthlyCostCeiling)} per month at the entered implementation cost. This excludes additional business benefits.`:'At the entered implementation cost, Query Farm would exceed the alternative’s total cost even with no recurring costs during this period. Additional benefits would need to justify that difference.');
+        error.textContent='';output.hidden=false;exportButton.disabled=false;
+      } catch(e) {snapshot=null;output.hidden=true;exportButton.disabled=true;error.textContent=e instanceof Error?e.message:'Check the supplied values.';}
+    }
+    form.addEventListener('submit',event=>{event.preventDefault();calculate();if(!output.hidden)output.scrollIntoView({block:'start'});});
+    form.addEventListener('input',()=>{if(snapshot){if(form.checkValidity())calculate();else {snapshot=null;output.hidden=true;exportButton.disabled=true;error.textContent='Complete the edited fields to calculate an updated comparison.';}}});
+    form.addEventListener('change',()=>{if(snapshot&&form.checkValidity())calculate();});
+    exportButton.addEventListener('click',()=>{
+      if(!snapshot)return;
+      const blob=new Blob([JSON.stringify({version:'qf-cost-v1',createdAt:new Date().toISOString(),...snapshot,method:'Undiscounted constant monthly scenario; not a quote or measured benchmark. No values are submitted to Query Farm.'},null,2)],{type:'application/json'});
+      const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='query-farm-cost-comparison.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    });
+  }
+</script>

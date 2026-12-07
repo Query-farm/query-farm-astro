@@ -26,9 +26,19 @@ export const GET = () => new Response(`# Query.Farm
 
 > Query.Farm builds data platform tools and services: Orchard connectors, VGI workers, DuckDB extensions, ADBC tools, managed hosting, and custom engineering. This file is the stable discovery hub for agents and automated clients.
 
-## Consulting and engineering
+## Enterprise data platform
 
-- [DuckDB consulting](${origin}/consulting/): Fixed-scope integrations, custom native extensions, and production readiness. Includes engagement pricing and scope.
+- [Enterprise offering](${origin}/enterprise/): Connect existing warehouses to applications, AI agents, and analysts. Shared business definitions, controlled access, implementation, and ongoing support. Warehouse connections use ADBC drivers qualified for the deployment.
+- [Architecture and readiness](${origin}/enterprise/architecture/): Product roles, identity and enforcement boundaries, deployment responsibilities, and evaluation evidence. Crossfield needs a qualified development build; check the selected product versions and deployment requirements.
+- [Enterprise implementation](${origin}/enterprise/implementation/): Scope, acceptance criteria, commercial process, and a direct enterprise enquiry form.
+- [Query Farm and Starburst](${origin}/enterprise/compare/starburst/): Source-linked comparison of VGI workers, custom runtimes, distributed SQL, governance and operating cost. Separates Galaxy from Enterprise.
+- [VGI and Databricks federation](${origin}/enterprise/compare/databricks/): Worker computation and execution placement compared with database federation and adjacent HTTP connectivity.
+- [Cost and ROI calculator](${origin}/enterprise/cost/): Buyer-entered implementation, software, infrastructure, source and operating costs. Scenario results are not quotes or measured savings.
+- [Buyer resources](${origin}/enterprise/#resources): Downloadable platform overview, presentation, technical evaluation guide, and implementation brief.
+
+## Engineering services
+
+- [Data platform engineering & DuckDB consulting](${origin}/consulting/): Existing-warehouse integration, enterprise implementation, custom native extensions, production readiness, and ongoing engineering. Includes scoped project pricing and a direct enquiry form.
 - [DuckDB extension development](${origin}/consulting/duckdb-extension-development/): Native capabilities, platform builds, WebAssembly testing, and release engineering.
 - [DuckDB integrations](${origin}/consulting/duckdb-integrations/): APIs, services, and custom code exposed through VGI workers.
 - [DuckDB production readiness](${origin}/consulting/duckdb-production-readiness/): Haybarn deployment, artifact verification, upgrade planning, and operational handover.
