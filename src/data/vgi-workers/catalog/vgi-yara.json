@@ -1,0 +1,873 @@
+{
+ "slug": "yara",
+ "repo": "vgi-yara",
+ "repo_url": "https://github.com/Query-farm/vgi-yara",
+ "catalog": "yara",
+ "language": "Rust",
+ "title": "YARA Malware Scanning",
+ "tagline": "Scan data/files against YARA rules in DuckDB (Rust, yara-x)",
+ "subtitle": "Scan blobs and text for malware with YARA rules, straight from SQL.",
+ "summary": "Defensive YARA-X malware scanning: compile YARA rules and scan blobs/text for matches, all in SQL over Apache Arrow.",
+ "doc_md": "# YARA Malware Scanning in SQL\n\n![YARA-X logo](https://raw.githubusercontent.com/VirusTotal/yara-x/main/ls/editors/code/images/icon.png)\n\nScan blobs, files, and text columns for malware and indicators of compromise (IOCs) straight from DuckDB SQL by compiling and matching **YARA rules** — no external scanner, no native `libyara`, just functions you can call in a query.\n\nThis extension brings defensive YARA rule matching to the database, so security engineers, threat hunters, and data teams can triage suspicious files, hunt for signatures, and enforce detection rules over data they already have in DuckDB. Instead of exporting samples to a standalone tool, you write a YARA ruleset (or load one from a column) and let SQL fan it across millions of rows: filter a table of email attachments, label artifacts in an object store, or join scan verdicts back onto your metadata — all in one place.\n\nMatching is powered by [YARA-X](https://github.com/VirusTotal/yara-x), VirusTotal's pure-Rust rewrite of the classic YARA engine, embedded directly in the worker so there is no C dependency to install or keep patched. Rules are compiled once per batch and reused, and scanning is *total*: untrusted, garbage, empty, or deliberately hostile data simply yields no matches rather than crashing the worker, so you can point it at live malware safely. The full YARA syntax — string, hex, and regex patterns, conditions, namespaces, tags, and the standard `pe`/`elf`/`hash`/`math` modules — is supported.\n\nTwo shapes of access are offered. Per-row scalar functions test a whole column of blobs or text against a ruleset, giving you a filter predicate, a match count, or the name of the rule that fired — ideal for triaging a table of samples or labelling artifacts in place. Table functions instead expand a single scan into detail rows, one per matching rule or per individual pattern hit (with byte offsets and the matched bytes), for forensics and drill-down. There is also a validation helper for checking that a ruleset compiles before you scan with it, and a `yara_modules` reference table listing the YARA-X modules (`pe`, `elf`, `hash`, `math`, …) a rule may import.\n\nFor rule-writing syntax and module reference see the official [YARA-X documentation](https://virustotal.github.io/yara-x/) and the [yara-x crate docs](https://docs.rs/yara-x).",
+ "keywords": [
+  "yara",
+  "yara-x",
+  "malware",
+  "malware scanning",
+  "threat hunting",
+  "IOC",
+  "indicator of compromise",
+  "signature",
+  "rule",
+  "detection",
+  "security",
+  "antivirus",
+  "blob scan",
+  "pattern matching",
+  "defensive security"
+ ],
+ "categories": [
+  "Scanning",
+  "Match Details",
+  "Rule Validation",
+  "Reference"
+ ],
+ "topics": [
+  "apache-arrow",
+  "dfir",
+  "duckdb",
+  "duckdb-extension",
+  "malware-analysis",
+  "malware-detection",
+  "query-farm",
+  "rust",
+  "security",
+  "sql",
+  "vgi",
+  "yara",
+  "yara-x"
+ ],
+ "license": "MIT",
+ "source_url": "https://github.com/Query-farm/vgi-yara",
+ "release": {
+  "tag": "v0.5.0",
+  "published_at": "2026-11-25T20:41:43Z",
+  "assets": [
+   {
+    "name": "vgi-yara-v0.5.0-linux_amd64.tar.gz",
+    "platform": "linux_amd64",
+    "url": "https://github.com/Query-farm/vgi-yara/releases/download/v0.5.0/vgi-yara-v0.5.0-linux_amd64.tar.gz"
+   },
+   {
+    "name": "vgi-yara-v0.5.0-linux_arm64.tar.gz",
+    "platform": "linux_arm64",
+    "url": "https://github.com/Query-farm/vgi-yara/releases/download/v0.5.0/vgi-yara-v0.5.0-linux_arm64.tar.gz"
+   },
+   {
+    "name": "vgi-yara-v0.5.0-osx_arm64.tar.gz",
+    "platform": "osx_arm64",
+    "url": "https://github.com/Query-farm/vgi-yara/releases/download/v0.5.0/vgi-yara-v0.5.0-osx_arm64.tar.gz"
+   },
+   {
+    "name": "vgi-yara-v0.5.0-windows_amd64.tar.gz",
+    "platform": "windows_amd64",
+    "url": "https://github.com/Query-farm/vgi-yara/releases/download/v0.5.0/vgi-yara-v0.5.0-windows_amd64.tar.gz"
+   },
+   {
+    "name": "vgi-yara-v0.5.0-windows_amd64.zip",
+    "platform": "windows_amd64",
+    "url": "https://github.com/Query-farm/vgi-yara/releases/download/v0.5.0/vgi-yara-v0.5.0-windows_amd64.zip"
+   }
+  ],
+  "versions": [
+   "v0.5.0",
+   "v0.4.4",
+   "v0.4.3",
+   "v0.4.2",
+   "v0.4.1",
+   "v0.4.0",
+   "v0.3.0",
+   "v0.2.0",
+   "v0.1.1"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-yara",
+ "run": {
+  "method": "binary",
+  "command": "./yara-worker",
+  "location_example": "github-auto://Query-farm/vgi-yara@v0.5.0",
+  "github_auto": "github-auto://Query-farm/vgi-yara@v0.5.0"
+ },
+ "readme_sql": "LOAD vgi;\nATTACH 'yara' (TYPE vgi, LOCATION 'github-auto://Query-farm/vgi-yara@v0.5.0');\nSET search_path = 'yara.main';\n\n-- Per-row predicate over a column of blobs/files.\nSELECT path\nFROM files\nWHERE yara_matches(content, 'rule eicar { strings: $a = \"EICAR\" condition: $a }');\n\n-- First matching rule / how many rules matched.\nSELECT yara_first_rule(content, $rules)  FROM files;   -- VARCHAR (NULL if none)\nSELECT yara_match_count(content, $rules) FROM files;   -- INT\n\n-- Validate a ruleset compiles.\nSELECT yara_check('rule r { condition: true }');       -- → true\n\n-- Fan one constant blob into its matches (table functions).\nSELECT * FROM yara_scan(read_blob('sample.bin'), $rules);\n-- rule | namespace | tags\nSELECT * FROM yara_string_matches(read_blob('sample.bin'), $rules);\n-- rule | identifier | offset | matched",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "Validate that a YARA ruleset compiles before scanning with it.",
+   "sql": "SELECT yara.main.yara_check('rule demo { strings: $a = \"malware\" condition: $a }') AS compiles;"
+  },
+  {
+   "title": null,
+   "description": "Predicate: does the text match any rule in a ruleset?",
+   "sql": "SELECT yara.main.yara_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') AS hit;"
+  },
+  {
+   "title": null,
+   "description": "Name the first rule that matches the data.",
+   "sql": "SELECT yara.main.yara_first_rule('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') AS first_rule;"
+  },
+  {
+   "title": null,
+   "description": "Count how many rules in a ruleset match the data.",
+   "sql": "SELECT yara.main.yara_match_count('evil worm', 'rule a { strings: $a = \"evil\" condition: $a } rule b { strings: $b = \"worm\" condition: $b }') AS n;"
+  },
+  {
+   "title": null,
+   "description": "Scan a constant blob into one row per matching rule, with its namespace.",
+   "sql": "SELECT rule, namespace FROM yara.main.yara_scan('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY rule;"
+  },
+  {
+   "title": null,
+   "description": "Locate each pattern hit in the data with its byte offset.",
+   "sql": "SELECT identifier, \"offset\", matched FROM yara.main.yara_string_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY \"offset\";"
+  },
+  {
+   "title": null,
+   "description": "List the YARA-X modules a rule may import on this worker.",
+   "sql": "SELECT module, description FROM yara.main.yara_modules ORDER BY module;"
+  },
+  {
+   "title": null,
+   "description": "Check whether the PE module is available before writing a rule that imports it.",
+   "sql": "SELECT count(*) AS pe_available FROM yara.main.yara_modules WHERE module = 'pe'"
+  },
+  {
+   "title": null,
+   "description": "Scan a constant blob, one row per pattern hit, with the byte offset of each match.",
+   "sql": "SELECT rule, identifier, \"offset\", matched FROM yara.main.yara_string_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY \"offset\""
+  },
+  {
+   "title": null,
+   "description": "Return the identifier of the first YARA rule that matches the data.",
+   "sql": "SELECT yara.main.yara_first_rule('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }');"
+  },
+  {
+   "title": null,
+   "description": "Count how many YARA rules in a ruleset match the data.",
+   "sql": "SELECT yara.main.yara_match_count('evil worm', 'rule a { strings: $a = \"evil\" condition: $a } rule b { strings: $b = \"worm\" condition: $b }');"
+  },
+  {
+   "title": null,
+   "description": "Test whether a blob/text matches any rule in a YARA ruleset.",
+   "sql": "SELECT yara.main.yara_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }');"
+  },
+  {
+   "title": null,
+   "description": "Validate that a YARA ruleset compiles before using it to scan.",
+   "sql": "SELECT yara.main.yara_check('rule demo { strings: $a = \"malware\" condition: $a }');"
+  }
+ ],
+ "agent_tasks": [
+  "I have this YARA rule source: rule demo { strings: $a = \"malware\" condition: $a }. Before I scan anything with it, tell me whether it compiles into a valid ruleset.",
+  "Does the text 'this file contains malware' match the YARA rule rule demo { strings: $a = \"malware\" condition: $a }? I just need a yes/no.",
+  "Given the two YARA rules rule a { strings: $a = \"evil\" condition: $a } and rule b { strings: $b = \"worm\" condition: $b }, how many of them match the text 'evil worm'?",
+  "For the ruleset rule demo { strings: $a = \"malware\" condition: $a }, what is the name of the first rule that matches the text 'this file contains malware'?",
+  "Scan the text 'this file contains malware' with the ruleset rule demo { strings: $a = \"malware\" condition: $a } and list the identifier of every rule that matched.",
+  "Using the ruleset rule demo { strings: $a = \"malware\" condition: $a }, find where the single pattern hits in the text 'this file contains malware': return the pattern identifier and the byte offset of the match. Remember that `offset` is a reserved keyword and must be double-quoted.",
+  "How many YARA-X modules are compiled into this worker and available for a rule to import? Return the total.",
+  "Is the `pe` module (for inspecting Windows PE executables) available to import in a rule on this worker? Answer by listing the module row for it."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "YARA rule compilation and malware-scanning functions.",
+   "tags": {
+    "category": "malware-scanning",
+    "domain": "security",
+    "topic": "yara-rule-matching",
+    "vgi.categories": [
+     {
+      "name": "Scanning",
+      "description": "Per-row scalars that test a column of blobs or text against a YARA ruleset — match predicate, first matching rule, and matching-rule count."
+     },
+     {
+      "name": "Match Details",
+      "description": "Table functions that expand a single scan into detail rows: one per matching rule or per individual pattern hit with byte offsets."
+     },
+     {
+      "name": "Rule Validation",
+      "description": "Check that a YARA ruleset compiles before scanning with it."
+     },
+     {
+      "name": "Reference",
+      "description": "Discover the YARA-X modules compiled into this worker that a rule may import."
+     }
+    ],
+    "vgi.doc_llm": "YARA malware-scanning functions: scan a column of blobs/text against a YARA ruleset (match predicate, first matching rule, match count), validate that a ruleset compiles, and fan a constant blob into per-rule or per-pattern hits.",
+    "vgi.doc_md": "# YARA — `main` schema\n\nThe single schema holding this worker's YARA rule-compilation and malware-scanning functions over Apache Arrow. The functions fall into a few groups:\n\n- **Scanning** — per-row scalars that test a column of blobs or text against a ruleset (match predicate, matching-rule count, first matching rule).\n- **Match Details** — table functions that expand a single scan into detail rows: one per matching rule, or one per individual pattern hit with byte offsets.\n- **Rule Validation** — check that a ruleset compiles before you scan with it.\n- **Reference** — the `yara_modules` table lists the YARA-X modules (`pe`, `elf`, `hash`, `math`, …) compiled into this worker that a rule may import.\n\nScanning is *total*: untrusted or hostile data yields no matches rather than crashing the worker; only an invalid rule source raises an error.",
+    "vgi.example_queries": [
+     {
+      "description": "Validate that a YARA ruleset compiles before scanning with it.",
+      "sql": "SELECT yara.main.yara_check('rule demo { strings: $a = \"malware\" condition: $a }') AS compiles"
+     },
+     {
+      "description": "Predicate: does the data match any rule in a ruleset?",
+      "sql": "SELECT yara.main.yara_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') AS hit"
+     },
+     {
+      "description": "Name the first rule that matches the data.",
+      "sql": "SELECT yara.main.yara_first_rule('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') AS first_rule"
+     },
+     {
+      "description": "Count how many rules in a ruleset match the data.",
+      "sql": "SELECT yara.main.yara_match_count('evil worm', 'rule a { strings: $a = \"evil\" condition: $a } rule b { strings: $b = \"worm\" condition: $b }') AS n"
+     },
+     {
+      "description": "Scan a constant blob into one row per matching rule, with its namespace.",
+      "sql": "SELECT rule, namespace FROM yara.main.yara_scan('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY rule"
+     },
+     {
+      "description": "Locate each pattern hit in the data with its byte offset.",
+      "sql": "SELECT identifier, \"offset\", matched FROM yara.main.yara_string_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY \"offset\""
+     },
+     {
+      "description": "List the YARA-X modules a rule may import on this worker.",
+      "sql": "SELECT module, description FROM yara.main.yara_modules ORDER BY module"
+     }
+    ],
+    "vgi.keywords": [
+     "yara",
+     "malware",
+     "scan",
+     "yara_matches",
+     "yara_first_rule",
+     "yara_match_count",
+     "yara_check",
+     "yara_scan",
+     "yara_string_matches",
+     "yara_modules",
+     "rule compilation",
+     "threat hunting",
+     "IOC",
+     "signature detection"
+    ],
+    "vgi.title": "YARA functions"
+   },
+   "tables": [
+    {
+     "name": "yara_modules",
+     "kind": "table",
+     "comment": "YARA-X modules compiled into this worker that a rule may import, one per row.",
+     "tags": {
+      "domain": "security",
+      "vgi.category": "Reference",
+      "vgi.doc_llm": "The YARA-X modules compiled into this worker, one row per module. Query it to discover which modules a rule can `import` (e.g. `pe`, `elf`, `hash`, `math`, `string`, `time`, `console`) before writing a rule that relies on one — a rule that imports a module not listed here will not compile.",
+      "vgi.doc_md": "# yara_modules\n\nThe YARA-X **modules** built into this worker, one per row: the `module` name a rule may `import` (e.g. `pe`, `elf`, `hash`, `math`, `string`, `time`, `console`) and a `description` of what it inspects. A rule that imports a module not listed here will fail to compile.",
+      "vgi.example_queries": [
+       {
+        "description": "List every YARA-X module a rule may import on this worker, alphabetically.",
+        "sql": "SELECT module, description FROM yara.main.yara_modules ORDER BY module"
+       },
+       {
+        "description": "Check whether the PE module is available before writing a rule that imports it.",
+        "sql": "SELECT count(*) AS pe_available FROM yara.main.yara_modules WHERE module = 'pe'"
+       }
+      ],
+      "vgi.keywords": [
+       "yara modules",
+       "import",
+       "available modules",
+       "pe",
+       "elf",
+       "hash",
+       "math",
+       "string",
+       "time",
+       "console",
+       "module reference",
+       "yara_modules",
+       "discovery",
+       "which modules"
+      ],
+      "vgi.title": "Supported YARA Modules"
+     },
+     "columns": [
+      {
+       "name": "module",
+       "type": "VARCHAR",
+       "comment": "The name of a YARA-X module compiled into this worker — the string a rule may `import`, e.g. `pe`, `elf`, `hash`, `math`.",
+       "nullable": false
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "comment": "What the module lets a rule inspect or compute (its file-format fields, hashes, or math over byte ranges).",
+       "nullable": false
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (module)"
+     ],
+     "estimated_size": 0
+    }
+   ],
+   "functions": [
+    {
+     "name": "yara_string_matches",
+     "kind": "table",
+     "comment": "Scan data against YARA rules; one row per pattern hit (rule, identifier, offset, matched)",
+     "tags": {
+      "vgi.category": "Match Details",
+      "vgi.doc_llm": "Scan a constant blob/text against a YARA ruleset and return one row per individual pattern hit: which rule and string identifier matched, the byte offset of the hit, and the matched bytes (rendered as UTF-8 when printable, else lowercase hex). Both arguments are bind-time constants. An invalid rule source is a clear DuckDB error; no hits, or hostile/NULL data, yields zero rows. Note: the `offset` output column is a DuckDB reserved keyword, so reference it double-quoted (`\"offset\"`) in SQL.",
+      "vgi.doc_md": "Scan a constant blob against a ruleset; one row per pattern hit. Columns: `rule`, `identifier`, `offset`, `matched`.",
+      "vgi.example_queries": [
+       {
+        "description": "Scan a constant blob, one row per pattern hit, with the byte offset of each match.",
+        "sql": "SELECT rule, identifier, \"offset\", matched FROM yara.main.yara_string_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY \"offset\""
+       }
+      ],
+      "vgi.keywords": [
+       "yara_string_matches",
+       "pattern hit",
+       "string match",
+       "offset",
+       "matched bytes",
+       "identifier",
+       "per-pattern",
+       "forensics",
+       "where matched",
+       "table function"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "rule",
+        "type": "VARCHAR",
+        "description": "Identifier of the matching YARA rule."
+       },
+       {
+        "name": "identifier",
+        "type": "VARCHAR",
+        "description": "Pattern/string identifier that hit, e.g. $a."
+       },
+       {
+        "name": "offset",
+        "type": "BIGINT",
+        "description": "Byte offset of the match within the scanned data. 'offset' is a DuckDB reserved keyword — double-quote it in SQL."
+       },
+       {
+        "name": "matched",
+        "type": "VARCHAR",
+        "description": "Matched bytes as UTF-8 when printable, else lowercase hex (NULL if unavailable)."
+       }
+      ],
+      "vgi.title": "Scan Data Into Pattern Hits"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "ANY",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "ANY",
+       "description": "The constant content to scan for malware/IOC signatures",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "rules",
+       "type": "VARCHAR",
+       "description": "YARA rule source whose rules are compiled and matched against the data",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT rule, identifier, \"offset\", matched FROM yara.main.yara_string_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY \"offset\""
+     ],
+     "result_columns": [
+      {
+       "name": "rule",
+       "type": "VARCHAR",
+       "description": "Identifier of the matching YARA rule."
+      },
+      {
+       "name": "identifier",
+       "type": "VARCHAR",
+       "description": "Pattern/string identifier that hit, e.g. $a."
+      },
+      {
+       "name": "offset",
+       "type": "BIGINT",
+       "description": "Byte offset of the match within the scanned data. 'offset' is a DuckDB reserved keyword — double-quote it in SQL."
+      },
+      {
+       "name": "matched",
+       "type": "VARCHAR",
+       "description": "Matched bytes as UTF-8 when printable, else lowercase hex (NULL if unavailable)."
+      }
+     ]
+    },
+    {
+     "name": "yara_scan",
+     "kind": "table",
+     "comment": "Scan data against YARA rules; one row per matching rule (rule, namespace, tags)",
+     "tags": {
+      "vgi.category": "Match Details",
+      "vgi.doc_llm": "Scan a constant blob/text against a YARA ruleset and return one row per matching rule, projecting the rule identifier, the namespace it was compiled under, and the rule's tags as a `VARCHAR[]`. Both arguments are bind-time constants. An invalid rule source is a clear DuckDB error; a ruleset that matches nothing, or hostile/garbage/NULL data, yields zero rows.",
+      "vgi.doc_md": "Scan a constant blob against a ruleset; one row per matching rule. Columns: `rule`, `namespace`, `tags`.",
+      "vgi.example_queries": [
+       {
+        "description": "Scan a constant blob against a ruleset, one row per matching rule with its namespace.",
+        "sql": "SELECT rule, namespace FROM yara.main.yara_scan('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY rule"
+       }
+      ],
+      "vgi.keywords": [
+       "yara_scan",
+       "scan",
+       "matching rules",
+       "rule",
+       "namespace",
+       "tags",
+       "per-rule",
+       "table function",
+       "malware triage",
+       "threat hunting"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "rule",
+        "type": "VARCHAR",
+        "description": "Identifier of the matching YARA rule."
+       },
+       {
+        "name": "namespace",
+        "type": "VARCHAR",
+        "description": "Namespace the rule was compiled under (default 'default')."
+       },
+       {
+        "name": "tags",
+        "type": "VARCHAR[]",
+        "description": "Tags declared on the matching rule (empty list if none)."
+       }
+      ],
+      "vgi.title": "Scan Data Into Matching Rules"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "ANY",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "ANY",
+       "description": "The constant content to scan for malware/IOC signatures",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "rules",
+       "type": "VARCHAR",
+       "description": "YARA rule source whose rules are compiled and matched against the data",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT rule, namespace FROM yara.main.yara_scan('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }') ORDER BY rule"
+     ],
+     "result_columns": [
+      {
+       "name": "rule",
+       "type": "VARCHAR",
+       "description": "Identifier of the matching YARA rule."
+      },
+      {
+       "name": "namespace",
+       "type": "VARCHAR",
+       "description": "Namespace the rule was compiled under (default 'default')."
+      },
+      {
+       "name": "tags",
+       "type": "VARCHAR[]",
+       "description": "Tags declared on the matching rule (empty list if none)."
+      }
+     ]
+    },
+    {
+     "name": "yara_first_rule",
+     "kind": "scalar",
+     "comment": "Identifier of the first matching YARA rule, or NULL if none match",
+     "tags": {
+      "vgi.category": "Scanning",
+      "vgi.doc_llm": "Return the identifier of the first YARA rule that matches the data (`BLOB` or `VARCHAR` bytes), or NULL if no rule matches. Either operand NULL → NULL. Useful for labelling a row with the signature that triggered. An invalid rule source raises a clear error; scanning untrusted data is total.",
+      "vgi.doc_md": "Return the identifier of the first YARA rule that matches the data, or `NULL` if none match (either argument NULL → NULL).",
+      "vgi.example_queries": [
+       {
+        "description": "Return the identifier of the first YARA rule that matches the data.",
+        "sql": "SELECT yara.main.yara_first_rule('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }');"
+       }
+      ],
+      "vgi.keywords": [
+       "yara_first_rule",
+       "first match",
+       "rule name",
+       "label",
+       "which rule",
+       "signature name",
+       "matching rule identifier"
+      ],
+      "vgi.title": "YARA First Matching Rule"
+     },
+     "return_type": "VARCHAR",
+     "return_type_source": "declared",
+     "declared_return_type": "VARCHAR",
+     "parameter_types": [
+      "ANY",
+      "VARCHAR"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "data",
+       "type": "ANY",
+       "description": "The content to scan for malware/IOC signatures",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "rules",
+       "type": "VARCHAR",
+       "description": "YARA rule source whose rules are compiled and matched against the data",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT yara.main.yara_first_rule('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }');"
+     ]
+    },
+    {
+     "name": "yara_match_count",
+     "kind": "scalar",
+     "comment": "Number of YARA rules that match the data (INT)",
+     "tags": {
+      "vgi.category": "Scanning",
+      "vgi.doc_llm": "Return the number of YARA rules in the ruleset that match the data (`BLOB` or `VARCHAR` bytes), as an INT (0 if none match). Either operand NULL → NULL. Useful for ranking rows by how many signatures they trigger. An invalid rule source raises a clear error; scanning untrusted data is total.",
+      "vgi.doc_md": "Return the number of YARA rules in the ruleset that match the data, as an `INT` (0 if none; either argument NULL → NULL).",
+      "vgi.example_queries": [
+       {
+        "description": "Count how many YARA rules in a ruleset match the data.",
+        "sql": "SELECT yara.main.yara_match_count('evil worm', 'rule a { strings: $a = \"evil\" condition: $a } rule b { strings: $b = \"worm\" condition: $b }');"
+       }
+      ],
+      "vgi.keywords": [
+       "yara_match_count",
+       "count",
+       "number of matches",
+       "how many rules",
+       "match tally",
+       "severity ranking"
+      ],
+      "vgi.title": "YARA Matching Rule Count"
+     },
+     "return_type": "INTEGER",
+     "return_type_source": "declared",
+     "declared_return_type": "INTEGER",
+     "parameter_types": [
+      "ANY",
+      "VARCHAR"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "data",
+       "type": "ANY",
+       "description": "The content to scan for malware/IOC signatures",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "rules",
+       "type": "VARCHAR",
+       "description": "YARA rule source whose rules are compiled and matched against the data",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT yara.main.yara_match_count('evil worm', 'rule a { strings: $a = \"evil\" condition: $a } rule b { strings: $b = \"worm\" condition: $b }');"
+     ]
+    },
+    {
+     "name": "yara_matches",
+     "kind": "scalar",
+     "comment": "True if the data matches ANY of the YARA rules (BLOB/VARCHAR data, VARCHAR rules)",
+     "tags": {
+      "vgi.category": "Scanning",
+      "vgi.doc_llm": "Return true if the data (`BLOB` or `VARCHAR` bytes) matches ANY rule in the YARA ruleset, false if none match. Either operand NULL → NULL. A column-friendly predicate for filtering rows whose contents hit a ruleset. An invalid rule source raises a clear error; scanning the untrusted data is total and never crashes the worker.",
+      "vgi.doc_md": "Return `true` if the data matches any rule in the YARA ruleset, else `false` (either argument NULL → NULL).",
+      "vgi.example_queries": [
+       {
+        "description": "Test whether a blob/text matches any rule in a YARA ruleset.",
+        "sql": "SELECT yara.main.yara_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }');"
+       }
+      ],
+      "vgi.keywords": [
+       "yara_matches",
+       "match",
+       "predicate",
+       "scan",
+       "does it match",
+       "malware detection",
+       "filter",
+       "contains malware",
+       "boolean scan"
+      ],
+      "vgi.title": "YARA Matches Any Rule"
+     },
+     "return_type": "BOOLEAN",
+     "return_type_source": "declared",
+     "declared_return_type": "BOOLEAN",
+     "parameter_types": [
+      "ANY",
+      "VARCHAR"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "data",
+       "type": "ANY",
+       "description": "The content to scan for malware/IOC signatures",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "rules",
+       "type": "VARCHAR",
+       "description": "YARA rule source whose rules are compiled and matched against the data",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT yara.main.yara_matches('this file contains malware', 'rule demo { strings: $a = \"malware\" condition: $a }');"
+     ]
+    },
+    {
+     "name": "yara_check",
+     "kind": "scalar",
+     "comment": "True if the YARA rule source compiles, false otherwise (validation)",
+     "tags": {
+      "vgi.category": "Rule Validation",
+      "vgi.doc_llm": "Return true if the given YARA rule source compiles into a valid ruleset, false otherwise. This is the dedicated \"does it compile?\" predicate: unlike the scan scalars, a non-compiling source returns false rather than raising an error. NULL input yields NULL. Use it to validate user-supplied rules before scanning.",
+      "vgi.doc_md": "Return `true` if the YARA rule source compiles, else `false` (NULL → NULL).",
+      "vgi.example_queries": [
+       {
+        "description": "Validate that a YARA ruleset compiles before using it to scan.",
+        "sql": "SELECT yara.main.yara_check('rule demo { strings: $a = \"malware\" condition: $a }');"
+       }
+      ],
+      "vgi.keywords": [
+       "yara_check",
+       "validate",
+       "compile",
+       "rule validation",
+       "lint rules",
+       "syntax check",
+       "ruleset valid",
+       "does it compile"
+      ],
+      "vgi.title": "Validate YARA Ruleset Compiles"
+     },
+     "return_type": "BOOLEAN",
+     "return_type_source": "declared",
+     "declared_return_type": "BOOLEAN",
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "rules",
+       "type": "VARCHAR",
+       "description": "YARA rule source to validate — the text whose rules are compiled",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT yara.main.yara_check('rule demo { strings: $a = \"malware\" condition: $a }');"
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 1,
+  "views": 0,
+  "scalar_functions": 4,
+  "table_functions": 2,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 13,
+  "executable_examples": 7,
+  "agent_tasks": 8,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 85,
+  "level": "L0"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 7,
+  "passed": 7,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "github-auto://Query-farm/vgi-yara@v0.5.0",
+  "transport": "github-auto",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-01T06:22:15+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "github-auto",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

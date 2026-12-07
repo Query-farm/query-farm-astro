@@ -78,7 +78,7 @@ npm run check:orchard-releases
 npm run check:orchard-releases -- --report .cache/orchard-releases.json
 ```
 
-The checker reads the website's `catalog.generated.json` and compares every
+The checker reads the website's worker catalog (`src/data/vgi-workers/catalog/`, one JSON per worker) and compares every
 `release.tag` with GitHub's designated
 [`Repository.latestRelease`](https://docs.github.com/en/graphql/reference/repos#repository) in batches of
 50 repositories. It also checks explicit release pins in generated install

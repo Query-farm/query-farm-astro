@@ -1,0 +1,3766 @@
+{
+ "slug": "pysal",
+ "repo": "vgi-pysal",
+ "repo_url": "https://github.com/Query-farm/vgi-pysal",
+ "catalog": "pysal",
+ "language": "Python",
+ "title": "PySAL Spatial Analysis",
+ "tagline": "A VGI worker exposing PySAL spatial datasets, weights, autocorrelation, classification, and spatial regression to DuckDB/SQL",
+ "subtitle": "Spatial weights, autocorrelation tests, map classification, inequality measures, and spatial regression from PySAL, callable from SQL.",
+ "summary": "PySAL spatial statistics for SQL: datasets, weights, autocorrelation, classification, and regression.",
+ "doc_md": "# PySAL spatial analysis for SQL\n\nThis worker exposes the [PySAL](https://pysal.org/) Python spatial analysis library as DuckDB table functions. Load a bundled example dataset or pass any query with a numeric value and a geometry, and the worker builds spatial weights from the geometries and returns the statistic as rows: global and local spatial autocorrelation, map classification, inequality measures and spatial regression. Permutation p-values depend on the permutation count and seed; all computation is local.\n\n## Sources and references\n\n- [PySAL](https://pysal.org/): the Python Spatial Analysis Library federation this worker wraps.\n- [libpysal](https://pysal.org/libpysal/stable/): spatial weights and the bundled example datasets.\n- [esda](https://pysal.org/esda/): Moran's I, Geary's C and local (LISA) autocorrelation statistics.\n- [spreg](https://pysal.org/spreg/), [mapclassify](https://pysal.org/mapclassify/stable/) and [inequality](https://pysal.org/inequality/): spatial regression, choropleth classification and inequality measures.",
+ "keywords": [],
+ "categories": [],
+ "topics": [],
+ "license": "MIT",
+ "source_url": null,
+ "release": {
+  "tag": "v0.3.1",
+  "published_at": "2026-12-07T04:21:29Z",
+  "assets": [],
+  "versions": [
+   "v0.3.1",
+   "v0.3.0",
+   "v0.2.1",
+   "v0.2.0",
+   "v0.1.2",
+   "v0.1.1",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-pysal",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-pysal@v0.3.1 vgi-pysal",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-pysal@v0.3.1 vgi-pysal",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-pysal@v0.3.1 vgi-pysal",
+  "script": "vgi-pysal"
+ },
+ "readme_sql": "SET allow_extension_repositories = 'allowed';\n\nCREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm\n    WITH PREFIX 'https://duckdb-extensions.query.farm';\n\nINSTALL vgi FROM query_farm;\nLOAD vgi FROM query_farm;\n\nATTACH 'pysal' AS pysal (\n  TYPE vgi,\n  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-pysal@v0.2.1 vgi-pysal'\n);\n\n-- Spatial lag of columbus crime: join the row-standardised queen weights\n-- edge list to the dataset and average each neighbourhood's neighbours'\n-- crime; the five highest-lag neighbourhoods, with their own crime and\n-- neighbour count\nWITH c AS (\n  SELECT id, crime FROM pysal.main.columbus()\n)\nSELECT w.focal::BIGINT AS id, own.crime AS crime,\n  round(sum(w.weight * nb.crime), 2) AS neighbour_crime,\n  count(*) AS neighbours\nFROM pysal.main.weights(\n  (SELECT id, geom FROM pysal.main.columbus()),\n  w_type => 'queen',\n  id => 'id'\n) AS w\nJOIN c AS own ON own.id = w.focal::BIGINT\nJOIN c AS nb ON nb.id = w.neighbor::BIGINT\nGROUP BY w.focal, own.crime\nORDER BY neighbour_crime DESC, id\nLIMIT 5;\n\n-- Profile local Moran crime clusters: join local_moran back to columbus by\n-- id and compare average crime, income, and house value per cluster type\n-- (high-high clusters are the poorer, lower-value neighbourhoods)\nSELECT lm.cluster, count(*) AS neighbourhoods,\n  round(avg(c.crime), 1) AS avg_crime, round(avg(c.inc), 1) AS avg_income,\n  round(avg(c.hoval), 1) AS avg_house_value\nFROM pysal.main.local_moran(\n  (SELECT id, crime AS y, geom FROM pysal.main.columbus()),\n  w_type => 'queen',\n  id => 'id'\n) AS lm\nJOIN pysal.main.columbus() AS c USING (id)\nGROUP BY lm.cluster\nORDER BY avg_crime DESC;\n\n-- Average columbus crime per household-income quintile: classify income\n-- with quantiles, join the classes back to the dataset by id, and aggregate\n-- crime per class\nSELECT q.class AS income_quintile,\n  round(max(q.upper_bound), 2) AS income_upper_bound,\n  count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime\nFROM pysal.main.quantiles(\n  (SELECT id, inc AS y FROM pysal.main.columbus()),\n  value => 'y',\n  k => 5,\n  id => 'id'\n) AS q\nJOIN pysal.main.columbus() AS c USING (id)\nGROUP BY q.class\nORDER BY income_quintile;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "Spatial lag of columbus crime: join the row-standardised queen weights edge list to the dataset and average each neighbourhood's neighbours' crime; the five highest-lag neighbourhoods, with their own crime and neighbour count",
+   "sql": "WITH c AS (SELECT id, crime FROM pysal.main.columbus()) SELECT w.focal::BIGINT AS id, own.crime AS crime, round(sum(w.weight * nb.crime), 2) AS neighbour_crime, count(*) AS neighbours FROM pysal.main.weights((SELECT id, geom FROM pysal.main.columbus()), w_type => 'queen', id => 'id') AS w JOIN c AS own ON own.id = w.focal::BIGINT JOIN c AS nb ON nb.id = w.neighbor::BIGINT GROUP BY w.focal, own.crime ORDER BY neighbour_crime DESC, id LIMIT 5"
+  },
+  {
+   "title": null,
+   "description": "Profile local Moran crime clusters: join local_moran back to columbus by id and compare average crime, income, and house value per cluster type (high-high clusters are the poorer, lower-value neighbourhoods)",
+   "sql": "SELECT lm.cluster, count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime, round(avg(c.inc), 1) AS avg_income, round(avg(c.hoval), 1) AS avg_house_value FROM pysal.main.local_moran((SELECT id, crime AS y, geom FROM pysal.main.columbus()), w_type => 'queen', id => 'id') AS lm JOIN pysal.main.columbus() AS c USING (id) GROUP BY lm.cluster ORDER BY avg_crime DESC"
+  },
+  {
+   "title": null,
+   "description": "Average columbus crime per household-income quintile: classify income with quantiles, join the classes back to the dataset by id, and aggregate crime per class",
+   "sql": "SELECT q.class AS income_quintile, round(max(q.upper_bound), 2) AS income_upper_bound, count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime FROM pysal.main.quantiles((SELECT id, inc AS y FROM pysal.main.columbus()), value => 'y', k => 5, id => 'id') AS q JOIN pysal.main.columbus() AS c USING (id) GROUP BY q.class ORDER BY income_quintile"
+  },
+  {
+   "title": null,
+   "description": "Discover transform names and their normalization",
+   "sql": "SELECT input_value, transform_code, description FROM pysal.main.weight_transforms ORDER BY input_value"
+  },
+  {
+   "title": null,
+   "description": "Queen-contiguity neighbour graph for the columbus polygons",
+   "sql": "SELECT * FROM pysal.weights((SELECT polyid AS id, geom FROM pysal.columbus()), w_type => 'queen', id => 'id')"
+  },
+  {
+   "title": null,
+   "description": "5-nearest-neighbour graph from point coordinates",
+   "sql": "SELECT * FROM pysal.weights((SELECT polyid AS id, x, y FROM pysal.columbus()), w_type => 'knn', k => 5, id => 'id')"
+  },
+  {
+   "title": null,
+   "description": "Load the us_states dataset",
+   "sql": "SELECT * FROM pysal.us_states()"
+  },
+  {
+   "title": null,
+   "description": "Classify columbus crime with std_mean",
+   "sql": "SELECT id, class, upper_bound FROM pysal.std_mean((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')"
+  },
+  {
+   "title": null,
+   "description": "Maximum-likelihood spatial lag model of columbus crime",
+   "sql": "SELECT * FROM pysal.spreg((SELECT crime AS target, inc, hoval, geom FROM pysal.columbus()), model => 'ml_lag', target => 'target', w_type => 'queen')"
+  },
+  {
+   "title": null,
+   "description": "Linear prediction from the stored 'columbus_err' model",
+   "sql": "SELECT * FROM pysal.predict((SELECT id, inc, hoval FROM pysal.columbus()), model_name := 'columbus_err', id := 'id')"
+  },
+  {
+   "title": null,
+   "description": "Load the columbus dataset",
+   "sql": "SELECT * FROM pysal.columbus()"
+  },
+  {
+   "title": null,
+   "description": "Classify columbus crime with natural_breaks",
+   "sql": "SELECT id, class, upper_bound FROM pysal.natural_breaks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)"
+  },
+  {
+   "title": null,
+   "description": "Connectivity summary of queen weights on columbus",
+   "sql": "SELECT * FROM pysal.weights_summary((SELECT geom FROM pysal.columbus()), w_type => 'queen')"
+  },
+  {
+   "title": null,
+   "description": "Significant local crime clusters/outliers on columbus",
+   "sql": "SELECT id, cluster, p_value FROM pysal.local_moran((SELECT id, crime AS y, geom FROM pysal.columbus()), w_type => 'queen', id => 'id') WHERE p_value < 0.05"
+  },
+  {
+   "title": null,
+   "description": "List stored models",
+   "sql": "SELECT * FROM pysal.list_models()"
+  },
+  {
+   "title": null,
+   "description": "Show one model's metadata",
+   "sql": "SELECT * FROM pysal.model_info('columbus_err')"
+  },
+  {
+   "title": null,
+   "description": "General G of crime using 8-nearest-neighbour weights",
+   "sql": "SELECT * FROM pysal.getis_ord_g((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'knn', k => 8)"
+  },
+  {
+   "title": null,
+   "description": "Classify columbus crime with head_tail_breaks",
+   "sql": "SELECT id, class, upper_bound FROM pysal.head_tail_breaks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')"
+  },
+  {
+   "title": null,
+   "description": "Load the georgia dataset",
+   "sql": "SELECT * FROM pysal.georgia()"
+  },
+  {
+   "title": null,
+   "description": "Fit a spatial error model and store it as 'columbus_err'",
+   "sql": "SELECT model_name, model_type, pseudo_r2 FROM pysal.fit((SELECT crime AS target, inc, hoval, geom FROM pysal.columbus()), model => 'ml_error', target => 'target', model_name => 'columbus_err')"
+  },
+  {
+   "title": null,
+   "description": "Classify columbus crime with fisher_jenks",
+   "sql": "SELECT id, class, upper_bound FROM pysal.fisher_jenks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)"
+  },
+  {
+   "title": null,
+   "description": "Classify columbus crime with equal_interval",
+   "sql": "SELECT id, class, upper_bound FROM pysal.equal_interval((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)"
+  },
+  {
+   "title": null,
+   "description": "Load the mexico dataset",
+   "sql": "SELECT * FROM pysal.mexico()"
+  },
+  {
+   "title": null,
+   "description": "Delete a stored model",
+   "sql": "SELECT * FROM pysal.drop_model('columbus_err')"
+  },
+  {
+   "title": null,
+   "description": "Load the sids dataset",
+   "sql": "SELECT * FROM pysal.sids()"
+  },
+  {
+   "title": null,
+   "description": "Classify columbus crime with quantiles",
+   "sql": "SELECT id, class, upper_bound FROM pysal.quantiles((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)"
+  },
+  {
+   "title": null,
+   "description": "Geary's C of neighbourhood crime",
+   "sql": "SELECT * FROM pysal.geary((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'queen')"
+  },
+  {
+   "title": null,
+   "description": "Classify columbus crime with box_plot",
+   "sql": "SELECT id, class, upper_bound FROM pysal.box_plot((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')"
+  },
+  {
+   "title": null,
+   "description": "Moran's I of neighbourhood crime using queen contiguity",
+   "sql": "SELECT * FROM pysal.moran((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'queen')"
+  },
+  {
+   "title": null,
+   "description": "Load the baltim dataset",
+   "sql": "SELECT * FROM pysal.baltim()"
+  },
+  {
+   "title": null,
+   "description": "Crime hot/cold spots using G_i* and 8-nearest-neighbour weights",
+   "sql": "SELECT id, z_score, hotspot FROM pysal.getis_ord_g_local((SELECT id, crime AS y, geom FROM pysal.columbus()), w_type => 'knn', k => 8, id => 'id')"
+  },
+  {
+   "title": null,
+   "description": "Gini coefficient of Mexican state per-capita GDP in 2000",
+   "sql": "SELECT pysal.gini(pcgdp2000) FROM pysal.mexico()"
+  },
+  {
+   "title": null,
+   "description": "Theil index of Mexican state per-capita GDP in 2000",
+   "sql": "SELECT pysal.theil(pcgdp2000) FROM pysal.mexico()"
+  }
+ ],
+ "agent_tasks": [
+  "Find every documented input spelling for the row-standardised weight transform. Return the input spelling and its normalized libpysal code, sorted by spelling.",
+  "Using queen-contiguity spatial weights between the Mexican states in the built-in mexico dataset (row-standardised, the default transform), compute each state's spatial lag of 2000 per-capita GDP (pcgdp2000) — the weighted average over its neighbours. Which state has the highest spatial lag? Return one column: the state name.",
+  "Run a Getis-Ord G_i* hot-spot analysis of crime on the built-in columbus neighbourhoods using 8-nearest-neighbour weights. How many neighbourhoods does the worker label as crime hot spots, and what is their average house value (hoval)? Return two columns: the hot-spot count (integer) and the average house value rounded to 1 decimal place."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "PySAL spatial datasets, weights, autocorrelation, classification, and regression for SQL",
+   "tags": {
+    "vgi.example_queries": [
+     {
+      "description": "Spatial lag of columbus crime: join the row-standardised queen weights edge list to the dataset and average each neighbourhood's neighbours' crime; the five highest-lag neighbourhoods, with their own crime and neighbour count",
+      "sql": "WITH c AS (SELECT id, crime FROM pysal.main.columbus()) SELECT w.focal::BIGINT AS id, own.crime AS crime, round(sum(w.weight * nb.crime), 2) AS neighbour_crime, count(*) AS neighbours FROM pysal.main.weights((SELECT id, geom FROM pysal.main.columbus()), w_type => 'queen', id => 'id') AS w JOIN c AS own ON own.id = w.focal::BIGINT JOIN c AS nb ON nb.id = w.neighbor::BIGINT GROUP BY w.focal, own.crime ORDER BY neighbour_crime DESC, id LIMIT 5"
+     },
+     {
+      "description": "Profile local Moran crime clusters: join local_moran back to columbus by id and compare average crime, income, and house value per cluster type (high-high clusters are the poorer, lower-value neighbourhoods)",
+      "sql": "SELECT lm.cluster, count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime, round(avg(c.inc), 1) AS avg_income, round(avg(c.hoval), 1) AS avg_house_value FROM pysal.main.local_moran((SELECT id, crime AS y, geom FROM pysal.main.columbus()), w_type => 'queen', id => 'id') AS lm JOIN pysal.main.columbus() AS c USING (id) GROUP BY lm.cluster ORDER BY avg_crime DESC"
+     },
+     {
+      "description": "Average columbus crime per household-income quintile: classify income with quantiles, join the classes back to the dataset by id, and aggregate crime per class",
+      "sql": "SELECT q.class AS income_quintile, round(max(q.upper_bound), 2) AS income_upper_bound, count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime FROM pysal.main.quantiles((SELECT id, inc AS y FROM pysal.main.columbus()), value => 'y', k => 5, id => 'id') AS q JOIN pysal.main.columbus() AS c USING (id) GROUP BY q.class ORDER BY income_quintile"
+     }
+    ],
+    "vgi.title": "PySAL Functions"
+   },
+   "tables": [
+    {
+     "name": "weight_transforms",
+     "kind": "view",
+     "comment": "Weight transform codes and accepted aliases",
+     "tags": {
+      "domain": "geospatial",
+      "provider": "PySAL",
+      "vgi.doc_llm": "Accepted weight transform names and aliases, generated from the same map used by the worker. Pass input_value to the transform argument. Matching ignores case and surrounding whitespace. transform_code is the libpysal code after normalization. The default is r (row-standardised).",
+      "vgi.doc_md": "Discover the names accepted by the shared **transform** argument. Each row maps an `input_value` to the normalized libpysal `transform_code`; the `description` explains how the transform changes the weights.\n\nMatching ignores case and surrounding whitespace: `r`, `row`, and ` ROW ` all select row-standardised weights. The default is `r`.",
+      "vgi.example_queries": [
+       {
+        "description": "Discover transform names and their normalization",
+        "sql": "SELECT input_value, transform_code, description FROM pysal.main.weight_transforms ORDER BY input_value"
+       }
+      ],
+      "vgi.keywords": [
+       "weights",
+       "transform",
+       "aliases",
+       "normalization"
+      ],
+      "vgi.title": "Weight Normalization Options"
+     },
+     "columns": [
+      {
+       "name": "input_value",
+       "type": "VARCHAR",
+       "comment": "Accepted transform argument value; matching ignores case and surrounding whitespace.",
+       "nullable": true
+      },
+      {
+       "name": "transform_code",
+       "type": "VARCHAR",
+       "comment": "Normalized libpysal transform code.",
+       "nullable": true
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "comment": "How the transform changes the weights.",
+       "nullable": true
+      }
+     ],
+     "constraints": []
+    }
+   ],
+   "functions": [
+    {
+     "name": "weights",
+     "kind": "table_in_out",
+     "comment": "Build spatial weights and return the neighbour graph as an edge list",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.weights((SELECT polyid AS id, geom FROM pysal.columbus()), w_type => 'queen', id => 'id')",
+        "description": "Queen-contiguity neighbour graph for the columbus polygons"
+       },
+       {
+        "sql": "SELECT * FROM pysal.weights((SELECT polyid AS id, x, y FROM pysal.columbus()), w_type => 'knn', k => 5, id => 'id')",
+        "description": "5-nearest-neighbour graph from point coordinates"
+       },
+       {
+        "sql": "WITH c AS (SELECT id, crime FROM pysal.main.columbus()) SELECT w.focal::BIGINT AS id, own.crime AS crime, round(sum(w.weight * nb.crime), 2) AS neighbour_crime, count(*) AS neighbours FROM pysal.main.weights((SELECT id, geom FROM pysal.main.columbus()), w_type => 'queen', id => 'id') AS w JOIN c AS own ON own.id = w.focal::BIGINT JOIN c AS nb ON nb.id = w.neighbor::BIGINT GROUP BY w.focal, own.crime ORDER BY neighbour_crime DESC, id LIMIT 5",
+        "description": "Spatial lag of columbus crime: join the row-standardised queen weights edge list to the dataset and average each neighbourhood's neighbours' crime; the five highest-lag neighbourhoods, with their own crime and neighbour count"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column; focal/neighbor are mapped to its values (else 0-based position).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.weights((SELECT polyid AS id, geom FROM pysal.columbus()), w_type => 'queen', id => 'id')",
+      "SELECT * FROM pysal.weights((SELECT polyid AS id, x, y FROM pysal.columbus()), w_type => 'knn', k => 5, id => 'id')",
+      "WITH c AS (SELECT id, crime FROM pysal.main.columbus()) SELECT w.focal::BIGINT AS id, own.crime AS crime, round(sum(w.weight * nb.crime), 2) AS neighbour_crime, count(*) AS neighbours FROM pysal.main.weights((SELECT id, geom FROM pysal.main.columbus()), w_type => 'queen', id => 'id') AS w JOIN c AS own ON own.id = w.focal::BIGINT JOIN c AS nb ON nb.id = w.neighbor::BIGINT GROUP BY w.focal, own.crime ORDER BY neighbour_crime DESC, id LIMIT 5"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "us_states",
+     "kind": "table",
+     "comment": "Lower-48 US states boundaries and identifiers (48 polygons)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.us_states()",
+        "description": "Load the us_states dataset"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT * FROM pysal.us_states()"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "std_mean",
+     "kind": "table_in_out",
+     "comment": "Standard-deviation classification (breaks at mean +/- multiples of std)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, class, upper_bound FROM pysal.std_mean((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')",
+        "description": "Classify columbus crime with std_mean"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows containing the value column (and optional id).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of classes (ignored by schemes with data-driven class counts).",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to classify.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, class, upper_bound FROM pysal.std_mean((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "spreg",
+     "kind": "table_in_out",
+     "comment": "Fit a spatial regression (OLS/ML_Lag/ML_Error/GM_Lag) and return the coefficient table",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.spreg((SELECT crime AS target, inc, hoval, geom FROM pysal.columbus()), model => 'ml_lag', target => 'target', w_type => 'queen')",
+        "description": "Maximum-likelihood spatial lag model of columbus crime"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column excluded from the explanatory variables.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model",
+       "type": "VARCHAR",
+       "description": "Estimator: ols, ml_lag, ml_error, or gm_lag.",
+       "default": "\"ols\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "ols",
+        "ml_lag",
+        "ml_error",
+        "gm_lag"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Dependent-variable column name (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.spreg((SELECT crime AS target, inc, hoval, geom FROM pysal.columbus()), model => 'ml_lag', target => 'target', w_type => 'queen')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "predict",
+     "kind": "table_in_out",
+     "comment": "Predict with a stored spatial-regression model (linear/systematic predictor)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.predict((SELECT id, inc, hoval FROM pysal.columbus()), model_name := 'columbus_err', id := 'id')",
+        "description": "Linear prediction from the stored 'columbus_err' model"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BLOB",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Rows to score (must contain the model's explanatory columns).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "A model BLOB (as returned by fit). Provide this OR model_name.",
+       "default": "\"b''\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of a model in the registry. Provide this OR model.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.predict((SELECT id, inc, hoval FROM pysal.columbus()), model_name := 'columbus_err', id := 'id')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "columbus",
+     "kind": "table",
+     "comment": "Columbus, OH neighbourhood crime, income and home value (49 polygons)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.columbus()",
+        "description": "Load the columbus dataset"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT * FROM pysal.columbus()"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "natural_breaks",
+     "kind": "table_in_out",
+     "comment": "Jenks natural-breaks classification (k-means style)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, class, upper_bound FROM pysal.natural_breaks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)",
+        "description": "Classify columbus crime with natural_breaks"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows containing the value column (and optional id).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of classes (ignored by schemes with data-driven class counts).",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to classify.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, class, upper_bound FROM pysal.natural_breaks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "weights_summary",
+     "kind": "table_in_out",
+     "comment": "Structural diagnostics for a spatial weights matrix (connectivity, islands)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.weights_summary((SELECT geom FROM pysal.columbus()), w_type => 'queen')",
+        "description": "Connectivity summary of queen weights on columbus"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.weights_summary((SELECT geom FROM pysal.columbus()), w_type => 'queen')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "local_moran",
+     "kind": "table_in_out",
+     "comment": "Local Moran's I (LISA): per-observation spatial clusters and outliers",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, cluster, p_value FROM pysal.local_moran((SELECT id, crime AS y, geom FROM pysal.columbus()), w_type => 'queen', id => 'id') WHERE p_value < 0.05",
+        "description": "Significant local crime clusters/outliers on columbus"
+       },
+       {
+        "sql": "SELECT lm.cluster, count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime, round(avg(c.inc), 1) AS avg_income, round(avg(c.hoval), 1) AS avg_house_value FROM pysal.main.local_moran((SELECT id, crime AS y, geom FROM pysal.main.columbus()), w_type => 'queen', id => 'id') AS lm JOIN pysal.main.columbus() AS c USING (id) GROUP BY lm.cluster ORDER BY avg_crime DESC",
+        "description": "Profile local Moran crime clusters: join local_moran back to columbus by id and compare average crime, income, and house value per cluster type (high-high clusters are the poorer, lower-value neighbourhoods)"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "permutations",
+       "type": "BIGINT",
+       "description": "Conditional permutations for inference.",
+       "default": "999",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "seed",
+       "type": "BIGINT",
+       "description": "Random seed for reproducible permutation p-values.",
+       "default": "12345",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "significance",
+       "type": "DOUBLE",
+       "description": "Pseudo p-value cutoff for labelling a location significant.",
+       "default": "0.05",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to analyse for local autocorrelation.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, cluster, p_value FROM pysal.local_moran((SELECT id, crime AS y, geom FROM pysal.columbus()), w_type => 'queen', id => 'id') WHERE p_value < 0.05",
+      "SELECT lm.cluster, count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime, round(avg(c.inc), 1) AS avg_income, round(avg(c.hoval), 1) AS avg_house_value FROM pysal.main.local_moran((SELECT id, crime AS y, geom FROM pysal.main.columbus()), w_type => 'queen', id => 'id') AS lm JOIN pysal.main.columbus() AS c USING (id) GROUP BY lm.cluster ORDER BY avg_crime DESC"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "list_models",
+     "kind": "table",
+     "comment": "List all spatial-regression models in the registry",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.list_models()",
+        "description": "List stored models"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT * FROM pysal.list_models()"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "model_info",
+     "kind": "table",
+     "comment": "Describe a single stored model (one row, empty if absent)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.model_info('columbus_err')",
+        "description": "Show one model's metadata"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of a stored model.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.model_info('columbus_err')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "getis_ord_g",
+     "kind": "table_in_out",
+     "comment": "Getis-Ord General G statistic (global concentration of high/low values)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.getis_ord_g((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'knn', k => 8)",
+        "description": "General G of crime using 8-nearest-neighbour weights"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "permutations",
+       "type": "BIGINT",
+       "description": "Conditional permutations for inference.",
+       "default": "999",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "seed",
+       "type": "BIGINT",
+       "description": "Random seed for reproducible permutation p-values.",
+       "default": "12345",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to test for spatial autocorrelation.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.getis_ord_g((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'knn', k => 8)"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "head_tail_breaks",
+     "kind": "table_in_out",
+     "comment": "Head/tail-breaks classification for heavy-tailed (long-tail) distributions",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, class, upper_bound FROM pysal.head_tail_breaks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')",
+        "description": "Classify columbus crime with head_tail_breaks"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows containing the value column (and optional id).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of classes (ignored by schemes with data-driven class counts).",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to classify.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, class, upper_bound FROM pysal.head_tail_breaks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "georgia",
+     "kind": "table",
+     "comment": "Georgia counties educational attainment and demographics (159 polygons)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.georgia()",
+        "description": "Load the georgia dataset"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT * FROM pysal.georgia()"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "fit",
+     "kind": "table_in_out",
+     "comment": "Fit a spatial regression model, store it in the registry, and return a summary + model BLOB",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT model_name, model_type, pseudo_r2 FROM pysal.fit((SELECT crime AS target, inc, hoval, geom FROM pysal.columbus()), model => 'ml_error', target => 'target', model_name => 'columbus_err')",
+        "description": "Fit a spatial error model and store it as 'columbus_err'"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column excluded from the explanatory variables.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model",
+       "type": "VARCHAR",
+       "description": "Estimator: ols, ml_lag, ml_error, or gm_lag.",
+       "default": "\"ols\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "ols",
+        "ml_lag",
+        "ml_error",
+        "gm_lag"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name to store the fitted model under (optional).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Dependent-variable column name (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT model_name, model_type, pseudo_r2 FROM pysal.fit((SELECT crime AS target, inc, hoval, geom FROM pysal.columbus()), model => 'ml_error', target => 'target', model_name => 'columbus_err')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "fisher_jenks",
+     "kind": "table_in_out",
+     "comment": "Fisher-Jenks optimal natural-breaks classification",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, class, upper_bound FROM pysal.fisher_jenks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)",
+        "description": "Classify columbus crime with fisher_jenks"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows containing the value column (and optional id).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of classes (ignored by schemes with data-driven class counts).",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to classify.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, class, upper_bound FROM pysal.fisher_jenks((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "equal_interval",
+     "kind": "table_in_out",
+     "comment": "Equal-interval classification (equal value width per class)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, class, upper_bound FROM pysal.equal_interval((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)",
+        "description": "Classify columbus crime with equal_interval"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows containing the value column (and optional id).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of classes (ignored by schemes with data-driven class counts).",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to classify.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, class, upper_bound FROM pysal.equal_interval((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "mexico",
+     "kind": "table",
+     "comment": "Mexican states regional per-capita GDP, 1940-2000 (32 polygons)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.mexico()",
+        "description": "Load the mexico dataset"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT * FROM pysal.mexico()"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "drop_model",
+     "kind": "table",
+     "comment": "Delete a model from the registry",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.drop_model('columbus_err')",
+        "description": "Delete a stored model"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of the model to delete.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.drop_model('columbus_err')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "sids",
+     "kind": "table",
+     "comment": "North Carolina SIDS (sudden infant death) counts and rates by county (100 polygons)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.sids()",
+        "description": "Load the sids dataset"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT * FROM pysal.sids()"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "quantiles",
+     "kind": "table_in_out",
+     "comment": "Quantile classification (equal number of observations per class)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, class, upper_bound FROM pysal.quantiles((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)",
+        "description": "Classify columbus crime with quantiles"
+       },
+       {
+        "sql": "SELECT q.class AS income_quintile, round(max(q.upper_bound), 2) AS income_upper_bound, count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime FROM pysal.main.quantiles((SELECT id, inc AS y FROM pysal.main.columbus()), value => 'y', k => 5, id => 'id') AS q JOIN pysal.main.columbus() AS c USING (id) GROUP BY q.class ORDER BY income_quintile",
+        "description": "Average columbus crime per household-income quintile: classify income with quantiles, join the classes back to the dataset by id, and aggregate crime per class"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows containing the value column (and optional id).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of classes (ignored by schemes with data-driven class counts).",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to classify.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, class, upper_bound FROM pysal.quantiles((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id', k => 5)",
+      "SELECT q.class AS income_quintile, round(max(q.upper_bound), 2) AS income_upper_bound, count(*) AS neighbourhoods, round(avg(c.crime), 1) AS avg_crime FROM pysal.main.quantiles((SELECT id, inc AS y FROM pysal.main.columbus()), value => 'y', k => 5, id => 'id') AS q JOIN pysal.main.columbus() AS c USING (id) GROUP BY q.class ORDER BY income_quintile"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "geary",
+     "kind": "table_in_out",
+     "comment": "Global Geary's C spatial autocorrelation statistic",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.geary((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'queen')",
+        "description": "Geary's C of neighbourhood crime"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "permutations",
+       "type": "BIGINT",
+       "description": "Conditional permutations for inference.",
+       "default": "999",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "seed",
+       "type": "BIGINT",
+       "description": "Random seed for reproducible permutation p-values.",
+       "default": "12345",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to test for spatial autocorrelation.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.geary((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'queen')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "box_plot",
+     "kind": "table_in_out",
+     "comment": "Box-plot classification (quartiles and whiskers; flags outliers)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, class, upper_bound FROM pysal.box_plot((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')",
+        "description": "Classify columbus crime with box_plot"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows containing the value column (and optional id).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of classes (ignored by schemes with data-driven class counts).",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to classify.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, class, upper_bound FROM pysal.box_plot((SELECT id, crime AS y FROM pysal.columbus()), value => 'y', id => 'id')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "moran",
+     "kind": "table_in_out",
+     "comment": "Global Moran's I spatial autocorrelation statistic",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.moran((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'queen')",
+        "description": "Moran's I of neighbourhood crime using queen contiguity"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "permutations",
+       "type": "BIGINT",
+       "description": "Conditional permutations for inference.",
+       "default": "999",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "seed",
+       "type": "BIGINT",
+       "description": "Random seed for reproducible permutation p-values.",
+       "default": "12345",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to test for spatial autocorrelation.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT * FROM pysal.moran((SELECT crime AS y, geom FROM pysal.columbus()), w_type => 'queen')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "baltim",
+     "kind": "table",
+     "comment": "Baltimore house sales prices and hedonic attributes (211 points)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT * FROM pysal.baltim()",
+        "description": "Load the baltim dataset"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT * FROM pysal.baltim()"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "getis_ord_g_local",
+     "kind": "table_in_out",
+     "comment": "Local Getis-Ord G_i/G_i* hot-spot and cold-spot analysis",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT id, z_score, hotspot FROM pysal.getis_ord_g_local((SELECT id, crime AS y, geom FROM pysal.columbus()), w_type => 'knn', k => 8, id => 'id')",
+        "description": "Crime hot/cold spots using G_i* and 8-nearest-neighbour weights"
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "BOOLEAN",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "BIGINT",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Input rows with a WKB 'geom' column and/or 'x'/'y' coordinate columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geom",
+       "type": "VARCHAR",
+       "description": "WKB geometry column name (for queen/rook).",
+       "default": "\"geom\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through to the output.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "k",
+       "type": "BIGINT",
+       "description": "Number of nearest neighbours (knn, and bandwidth for kernel).",
+       "default": "4",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "kernel_function",
+       "type": "VARCHAR",
+       "description": "Kernel: triangular, uniform, quadratic, quartic, or gaussian.",
+       "default": "\"triangular\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "triangular",
+        "uniform",
+        "quadratic",
+        "quartic",
+        "gaussian"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "permutations",
+       "type": "BIGINT",
+       "description": "Conditional permutations for inference.",
+       "default": "999",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "seed",
+       "type": "BIGINT",
+       "description": "Random seed for reproducible permutation p-values.",
+       "default": "12345",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "significance",
+       "type": "DOUBLE",
+       "description": "Pseudo p-value cutoff for labelling a location significant.",
+       "default": "0.05",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "star",
+       "type": "BOOLEAN",
+       "description": "Use G_i* (include the focal observation) rather than G_i.",
+       "default": "true",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "threshold",
+       "type": "DOUBLE",
+       "description": "Distance band threshold (distance_band; 0 = auto min-nn distance).",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "transform",
+       "type": "VARCHAR",
+       "description": "Weights transform from pysal.main.weight_transforms.input_value: r/row (row-standardised), b/binary, o/original, d (doubly-standardised), v (variance-stabilising). Matching ignores case and surrounding whitespace.",
+       "default": "\"r\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Numeric column to analyse for local autocorrelation.",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "w_type",
+       "type": "VARCHAR",
+       "description": "Weights type: queen, rook, knn, distance_band, or kernel.",
+       "default": "\"queen\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "distance_band",
+        "kernel",
+        "knn",
+        "queen",
+        "rook"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "x",
+       "type": "VARCHAR",
+       "description": "X / longitude coordinate column (for distance weights).",
+       "default": "\"x\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "y",
+       "type": "VARCHAR",
+       "description": "Y / latitude coordinate column (for distance weights).",
+       "default": "\"y\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT id, z_score, hotspot FROM pysal.getis_ord_g_local((SELECT id, crime AS y, geom FROM pysal.columbus()), w_type => 'knn', k => 8, id => 'id')"
+     ],
+     "result_columns": []
+    },
+    {
+     "name": "gini",
+     "kind": "aggregate",
+     "comment": "Gini coefficient of inequality (0 = perfect equality, 1 = maximal inequality)",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT pysal.gini(pcgdp2000) FROM pysal.mexico()",
+        "description": "Gini coefficient of Mexican state per-capita GDP in 2000"
+       }
+      ]
+     },
+     "return_type": "DOUBLE",
+     "return_type_source": "declared",
+     "declared_return_type": "DOUBLE",
+     "parameter_types": [
+      "DOUBLE"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "value",
+       "type": "DOUBLE",
+       "description": "Numeric value whose distribution is measured",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT pysal.gini(pcgdp2000) FROM pysal.mexico()"
+     ]
+    },
+    {
+     "name": "theil",
+     "kind": "aggregate",
+     "comment": "Theil's T entropy index of inequality",
+     "tags": {
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT pysal.theil(pcgdp2000) FROM pysal.mexico()",
+        "description": "Theil index of Mexican state per-capita GDP in 2000"
+       }
+      ]
+     },
+     "return_type": "DOUBLE",
+     "return_type_source": "declared",
+     "declared_return_type": "DOUBLE",
+     "parameter_types": [
+      "DOUBLE"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "value",
+       "type": "DOUBLE",
+       "description": "Numeric value whose distribution is measured",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT pysal.theil(pcgdp2000) FROM pysal.mexico()"
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 0,
+  "views": 1,
+  "scalar_functions": 2,
+  "table_functions": 26,
+  "macros": 0,
+  "aggregates": 2,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 33,
+  "executable_examples": 0,
+  "agent_tasks": 3,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 58,
+  "level": "L0"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "no_examples",
+  "total": 0,
+  "passed": 0,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-pysal@v0.3.1 vgi-pysal",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-07T04:36:18+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { categoryDescription, clipWords, connectorDescription, connectorOgImageAlt, connectorTitle, DESCRIPTION_MAX, TITLE_HEAD_MAX } from '../src/lib/orchard/seo.ts';
 import { categories } from '../src/data/vgi-workers/taxonomy.mjs';
+import { readCatalog } from '../scripts/vgi-workers/catalog-store.mjs';
 
 const SUFFIX = ' | Query.Farm';
 const COUNT = /\d+\+?\s+(?:DuckDB\s+)?connectors/i;
@@ -35,7 +36,7 @@ test('short descriptions are padded and long ones never exceed the max', () => {
 });
 
 test('every catalog connector gets bounded, count-free metadata', () => {
-  const { workers } = JSON.parse(readFileSync(new URL('../src/data/vgi-workers/catalog.generated.json', import.meta.url), 'utf8'));
+  const { workers } = readCatalog();
   for (const w of workers) {
     const like = {
       name: w.slug.replace(/-/g, ' '),

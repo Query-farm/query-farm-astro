@@ -6,6 +6,7 @@
 //   Orchard legal    → the date the page itself states (effective / last updated)
 // Category membership comes from taxonomy.mjs (categoriesFor), as the pages use it.
 import { readFileSync } from 'node:fs';
+import { readCatalog } from './vgi-workers/catalog-store.mjs';
 import { categories, categoriesFor } from '../src/data/vgi-workers/taxonomy.mjs';
 
 const ORCHARD = '/products/orchard/';
@@ -23,7 +24,7 @@ function legalDate(file, constName) {
 }
 
 export function orchardLastmods() {
-  const catalog = JSON.parse(readFileSync(new URL('../src/data/vgi-workers/catalog.generated.json', import.meta.url), 'utf8'));
+  const catalog = readCatalog();
   /** @type {Map<string, string>} path → ISO date */
   const out = new Map();
   const newest = (a, b) => (!a ? b : !b ? a : a > b ? a : b);

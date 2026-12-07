@@ -15,6 +15,8 @@ import json
 import re
 from pathlib import Path
 
+from catalog_store import CATALOG_DIR, read_catalog
+
 ROOT = Path(__file__).resolve().parents[2]
 SELECTOR = re.compile(
     r"^(?:agency|version|flow|codelist|key|database|dataset(?:_id)?|endpoint|route|"
@@ -120,11 +122,14 @@ def audit(catalog: dict, digest: str) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--catalog", type=Path, default=ROOT / "src/data/vgi-workers/catalog.generated.json")
+    parser.add_argument("--catalog", type=Path, default=CATALOG_DIR,
+                        help="catalog directory (one JSON per worker) or a legacy single catalog JSON file")
     parser.add_argument("--output", type=Path, help="Write JSON here instead of stdout")
     args = parser.parse_args()
-    raw = args.catalog.read_bytes()
-    report = audit(json.loads(raw), hashlib.sha256(raw).hexdigest())
+    catalog = read_catalog(args.catalog)
+    # Digest of the assembled catalog, so it doesn't depend on the on-disk layout.
+    canonical = json.dumps(catalog, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    report = audit(catalog, hashlib.sha256(canonical).hexdigest())
     output = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
     if args.output:
         args.output.write_text(output)

@@ -3,9 +3,10 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import { CONSOLE_NEW_URL, HOSTED_FROM_MONTHLY_USD, HOSTED_MONTHLY_MINIMUM_USD, consoleNewHref, hostedWorker } from '../src/lib/orchard/hostable.ts';
+import { readCatalog } from '../scripts/vgi-workers/catalog-store.mjs';
 
 const exported = JSON.parse(readFileSync(new URL('../src/data/vgi-workers/orchard-hostable.json', import.meta.url), 'utf8'));
-const directory = JSON.parse(readFileSync(new URL('../src/data/vgi-workers/catalog.generated.json', import.meta.url), 'utf8')).workers;
+const directory = readCatalog().workers;
 const directoryRepos = new Set(directory.map(w => w.repo));
 
 test('the hostable export comes from a committed Provisioner and has prices', () => {

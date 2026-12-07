@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Harvest the public Query.Farm VGI worker directory into one JSON data file.
 
-Produces ``src/data/vgi-workers/catalog.generated.json`` for the website's
+Produces ``src/data/vgi-workers/catalog/<repo>.json`` (one file per worker, see catalog_store.py) for the website's
 worker directory. Three phases, each runnable on its own:
 
 ``inventory`` (needs an authenticated ``gh``)
@@ -63,11 +63,13 @@ import tempfile
 from pathlib import Path
 from typing import Any
 from runtime_policy import require_engine, require_worker_protocol, require_protocol_version
+from catalog_store import CATALOG_DIR, read_catalog, write_catalog
 
 ORG = "Query-farm"
 HERE = Path(__file__).resolve().parent
 REPO_ROOT = HERE.parent.parent
-DEFAULT_OUT = REPO_ROOT / "src" / "data" / "vgi-workers" / "catalog.generated.json"
+# One JSON file per worker (catalog_store.py); a legacy single .json path still works.
+DEFAULT_OUT = CATALOG_DIR
 DEFAULT_INVENTORY = HERE / "inventory.toml"
 DEFAULT_FLEET = Path.home() / "Development" / "vgi-fleet-report" / "fleet.json"
 DEFAULT_WORK = Path(tempfile.gettempdir()) / "vgi-workers-harvest"
@@ -335,7 +337,7 @@ def phase_github(args: argparse.Namespace) -> None:
     work.mkdir(parents=True, exist_ok=True)
     rows = resolve_inventory(args)
     if getattr(args, "existing_only", False):
-        existing = {w["repo"] for w in json.loads(DEFAULT_OUT.read_text())["workers"]}
+        existing = {w["repo"] for w in read_catalog(DEFAULT_OUT)["workers"]}
         rows = [row for row in rows if row["repo"] in existing]
     with cf.ThreadPoolExecutor(12) as ex:
         results = list(ex.map(fetch_github, rows))
@@ -1004,9 +1006,9 @@ def apply_listing_facets(workers: list[dict[str, Any]], inventory: Path) -> int:
 
 def phase_facets(args: argparse.Namespace) -> None:
     out = Path(args.out)
-    doc = json.loads(out.read_text())
+    doc = read_catalog(out)
     n = apply_listing_facets(doc["workers"], Path(args.inventory))
-    out.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    write_catalog(doc, out)
     cf_n = sum(1 for w in doc["workers"] if w.get("cloudflare"))
     log(f"facets: {n} records changed; {cf_n} run on Cloudflare ({out})")
 
@@ -1023,7 +1025,7 @@ def phase_merge(args: argparse.Namespace) -> None:
     # records the transport LOCATION it attached with).
     prev_out = Path(args.out)
     if prev_out.exists():
-        for w in json.loads(prev_out.read_text()).get("workers", []):
+        for w in read_catalog(prev_out).get("workers", []):
             if w.get("run", {}).get("method") == "binary" and w["repo"] in plan:
                 plan[w["repo"]]["prev_run"] = w["run"]
     workers = []
@@ -1050,7 +1052,9 @@ def phase_merge(args: argparse.Namespace) -> None:
     }
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+    # Like the single file it replaced, a merge writes the complete set: workers
+    # absent from github.json lose their file.
+    write_catalog(doc, out)
     ok = sum(1 for w in workers if w["harvest"]["status"] == "ok")
     log(f"merge: wrote {out} ({len(workers)} workers, {ok} ok)")
 

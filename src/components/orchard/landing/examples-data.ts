@@ -1,6 +1,6 @@
 // Every example on the Orchard landing picker: one-connector LATERAL/scalar examples and
 // cross-connector joins. Function, argument and column names are checked against the
-// harvested catalogs (catalog.generated.json).
+// harvested catalogs (src/data/vgi-workers/catalog/<repo>.json).
 export type Shape = 'table' | 'scalar' | 'join';
 export interface Example { id: string; kind: 'single' | 'join'; shape: Shape; label: string; question: string; workers: string[]; yours?: string; fetches?: string; gives?: string; answer?: string; note?: string; live?: boolean; sql: string; }
 

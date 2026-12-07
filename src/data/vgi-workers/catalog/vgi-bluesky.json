@@ -1,0 +1,4793 @@
+{
+ "slug": "bluesky",
+ "repo": "vgi-bluesky",
+ "repo_url": "https://github.com/Query-farm/vgi-bluesky",
+ "catalog": "bluesky",
+ "language": "Python",
+ "title": "Bluesky Social",
+ "tagline": "Bluesky as ordinary DuckDB tables — a read-only VGI worker. Posts, threads, profiles, followers, likes, feeds, trends and the Jetstream firehose, over SQL.",
+ "subtitle": "Query Bluesky posts, threads, profiles, followers, feeds, trending topics and the live firehose.",
+ "summary": "Read-only Bluesky data: posts, threads, profiles, followers, likes, feeds and trending topics",
+ "doc_md": "Bluesky is a decentralised social network built on the AT Protocol. This catalog reads its public AppView — the service that indexes the whole network — and returns what it serves as ordinary tables.\n\n### Identifiers\n\n- **Actors** are accounts. Each has a permanent `did` (`did:plc:...`) and a `handle` (`bsky.app`) that it can change. Every function taking an actor accepts either, as well as `@handle` or a pasted `https://bsky.app/profile/...` URL. Join and store on `did`.\n- **Posts** are addressed by AT-URI, `at://<did>/app.bsky.feed.post/<rkey>`. Functions taking a post also accept the `https://bsky.app/profile/<handle>/post/<rkey>` URL the app shows.\n\n### Timestamps\n\n`created_at` on a post is what the author's app claimed and can be backdated; `indexed_at` is when Bluesky first saw it, and is the one to trust for ordering.\n\n### Access and limits\n\nNo credentials are needed and none are accepted. Bluesky rate-limits anonymous traffic per IP; requests are retried with backoff, and the AppView's own 30-second `Cache-Control` is forwarded to the result cache, so repeating a query within half a minute is free.",
+ "keywords": [
+  "bluesky",
+  "atproto",
+  "social media",
+  "posts",
+  "followers",
+  "trending",
+  "feeds",
+  "search",
+  "firehose",
+  "jetstream"
+ ],
+ "categories": [
+  "Accounts",
+  "Social Graph",
+  "Posts & Threads",
+  "Engagement",
+  "Custom Feeds",
+  "Live Firehose",
+  "Trending"
+ ],
+ "topics": [
+  "apache-arrow",
+  "arrow",
+  "atproto",
+  "bluesky",
+  "duckdb",
+  "firehose",
+  "jetstream",
+  "query-farm",
+  "social-media",
+  "sql",
+  "vgi"
+ ],
+ "license": "MIT",
+ "source_url": "https://github.com/Query-farm/vgi-bluesky",
+ "release": {
+  "tag": "v0.5.1",
+  "published_at": "2026-11-29T20:28:59Z",
+  "assets": [],
+  "versions": [
+   "v0.5.1",
+   "v0.5.0",
+   "v0.4.2",
+   "v0.4.1",
+   "v0.4.0",
+   "v0.3.1",
+   "v0.3.0",
+   "v0.2.0",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-bluesky",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-bluesky@v0.5.1 vgi-bluesky",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-bluesky@v0.5.1 vgi-bluesky",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-bluesky@v0.5.1 vgi-bluesky",
+  "script": "vgi-bluesky"
+ },
+ "readme_sql": "INSTALL vgi FROM community;\nLOAD vgi;\n\nATTACH 'bluesky' (TYPE vgi,\n  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-bluesky vgi-bluesky');\n\n-- What's trending right now\nSELECT rank, display_name, category, post_count FROM bluesky.trends ORDER BY rank;\n\n-- Accounts about DuckDB, ranked by audience\nSELECT p.handle, p.followers_count\nFROM (SELECT did FROM bluesky.search_actors('duckdb') LIMIT 20) a,\n     LATERAL bluesky.profile(a.did) p\nORDER BY p.followers_count DESC;\n\n-- Ten seconds of the whole network, by record type\nSELECT collection, count(*) AS events\nFROM bluesky.jetstream()\nGROUP BY ALL ORDER BY events DESC;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": "trends_are_ranked_from_one",
+   "description": "The trends table is populated and ranked from 1.",
+   "sql": "SELECT min(rank) = 1 AND count(*) > 0 FROM bluesky.main.trends;"
+  },
+  {
+   "title": "trends_and_scan_function_agree",
+   "description": "The `trends` table and the `all_trends` function behind it have the same shape.",
+   "sql": "SELECT (SELECT count(*) FROM bluesky.main.trends) > 0 AND (SELECT count(*) FROM bluesky.main.all_trends()) > 0;"
+  },
+  {
+   "title": "profile_resolves_a_handle_to_its_did",
+   "description": "A handle resolves to the account's permanent DID.",
+   "sql": "SELECT did FROM bluesky.main.profile('bsky.app');"
+  },
+  {
+   "title": "profile_accepts_a_web_url",
+   "description": "A pasted bsky.app profile URL is accepted as an actor.",
+   "sql": "SELECT handle FROM bluesky.main.profile('https://bsky.app/profile/bsky.app');"
+  },
+  {
+   "title": "author_feed_is_the_authors",
+   "description": "Without reposts, an author feed holds only that author's posts.",
+   "sql": "SELECT bool_and(author_handle = 'bsky.app') FROM (SELECT author_handle FROM bluesky.main.author_feed('bsky.app') WHERE reason IS NULL LIMIT 50);"
+  },
+  {
+   "title": "a_limit_stops_the_scan_early",
+   "description": "A paged scan over an account with millions of followers yields its first rows without walking every page.",
+   "sql": "SELECT count(*) FROM (SELECT did FROM bluesky.main.followers('bsky.app') LIMIT 5);"
+  },
+  {
+   "title": "jetstream_delivers_live_events",
+   "description": "A few seconds of the firehose always holds events; the network never goes quiet.",
+   "sql": "SELECT count(*) > 0 FROM bluesky.main.jetstream(seconds => 3);"
+  },
+  {
+   "title": "jetstream_collection_filter_holds",
+   "description": "A collection filter keeps only that record type among commits.",
+   "sql": "SELECT bool_and(collection = 'app.bsky.feed.post') FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post', seconds => 3) WHERE kind = 'commit';"
+  },
+  {
+   "title": "thread_anchor_is_depth_zero",
+   "description": "A thread always contains the anchor post, at depth 0.",
+   "sql": "SELECT count(*) FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1), depth => 0) WHERE depth = 0;"
+  },
+  {
+   "title": null,
+   "description": "What is trending on Bluesky right now",
+   "sql": "SELECT rank, display_name, category, post_count FROM bluesky.main.trends ORDER BY rank"
+  },
+  {
+   "title": null,
+   "description": "The latest posts mentioning DuckDB",
+   "sql": "SELECT created_at, author_handle, text FROM bluesky.main.search_posts('duckdb') LIMIT 25"
+  },
+  {
+   "title": null,
+   "description": "One account's profile and counts",
+   "sql": "SELECT handle, display_name, followers_count, posts_count FROM bluesky.main.profile('bsky.app')"
+  },
+  {
+   "title": null,
+   "description": "An account's recent original posts and how they performed",
+   "sql": "SELECT created_at, text, like_count, repost_count FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 20"
+  },
+  {
+   "title": null,
+   "description": "Follower counts for everyone a search finds, via LATERAL",
+   "sql": "SELECT p.handle, p.followers_count FROM (SELECT did FROM bluesky.main.search_actors('duckdb') LIMIT 20) a, LATERAL bluesky.main.profile(a.did) p ORDER BY p.followers_count DESC"
+  },
+  {
+   "title": null,
+   "description": "The most-liked replies in a conversation",
+   "sql": "SELECT author_handle, text, like_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1)) WHERE depth > 0 ORDER BY like_count DESC LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "The best-followed accounts posting about DuckDB, with how many of the latest 100 matches each wrote",
+   "sql": "SELECT p.handle, p.followers_count, count(*) AS posts FROM (SELECT author_did FROM bluesky.main.search_posts('duckdb') LIMIT 100) s, LATERAL bluesky.main.profile(s.author_did) p GROUP BY p.handle, p.followers_count ORDER BY p.followers_count DESC, p.handle LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "The biggest accounts among the 100 that most recently followed an account",
+   "sql": "SELECT p.handle, p.display_name, p.followers_count FROM (SELECT did FROM bluesky.main.followers('bsky.app') LIMIT 100) f, LATERAL bluesky.main.profile(f.did) p ORDER BY p.followers_count DESC, p.did LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "Replies under the official account's latest post from its best-followed repliers, biggest first",
+   "sql": "SELECT t.author_handle, t.text, p.followers_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1)) t, LATERAL bluesky.main.profile(t.author_did) p WHERE t.depth > 0 ORDER BY p.followers_count DESC, t.uri LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "What the Discover feed is showing",
+   "sql": "SELECT author_handle, text FROM bluesky.main.feed('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot') LIMIT 20"
+  },
+  {
+   "title": null,
+   "description": "What is trending right now",
+   "sql": "SELECT rank, display_name, description, post_count FROM bluesky.main.trends ORDER BY rank"
+  },
+  {
+   "title": null,
+   "description": "Trending topics by category",
+   "sql": "SELECT category, count(*) AS trends, sum(post_count) AS posts FROM bluesky.main.trends GROUP BY category ORDER BY posts DESC"
+  },
+  {
+   "title": null,
+   "description": "Accounts that talk about DuckDB",
+   "sql": "SELECT handle, display_name, description FROM bluesky.main.search_actors('duckdb') LIMIT 20"
+  },
+  {
+   "title": null,
+   "description": "Who reposted bsky.app's pinned welcome post",
+   "sql": "SELECT handle, display_name FROM bluesky.main.reposted_by('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') LIMIT 50"
+  },
+  {
+   "title": null,
+   "description": "The most-liked quotes of bsky.app's pinned welcome post",
+   "sql": "SELECT author_handle, text, like_count FROM bluesky.main.quotes('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') ORDER BY like_count DESC LIMIT 20"
+  },
+  {
+   "title": null,
+   "description": "The most popular custom feeds",
+   "sql": "SELECT display_name, creator_handle, like_count FROM bluesky.main.popular_feeds() LIMIT 25"
+  },
+  {
+   "title": null,
+   "description": "Feeds about science",
+   "sql": "SELECT display_name, description, uri FROM bluesky.main.popular_feeds(query => 'science') LIMIT 25"
+  },
+  {
+   "title": null,
+   "description": "The official Bluesky account's counts",
+   "sql": "SELECT handle, display_name, followers_count, follows_count, posts_count FROM bluesky.main.profile('bsky.app')"
+  },
+  {
+   "title": null,
+   "description": "Feeds published by the official Bluesky account",
+   "sql": "SELECT display_name, description, like_count, uri FROM bluesky.main.actor_feeds('bsky.app')"
+  },
+  {
+   "title": null,
+   "description": "Who most recently liked bsky.app's pinned welcome post",
+   "sql": "SELECT handle, interacted_at FROM bluesky.main.likes('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') LIMIT 50"
+  },
+  {
+   "title": null,
+   "description": "Engagement on the official account's latest post",
+   "sql": "SELECT text, like_count, repost_count, reply_count FROM bluesky.main.post((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1))"
+  },
+  {
+   "title": null,
+   "description": "Hydrate the posts that search results are quoting",
+   "sql": "SELECT q.author_handle, q.text, q.like_count FROM (SELECT quoted_uri FROM bluesky.main.search_posts('duckdb') WHERE quoted_uri LIKE '%app.bsky.feed.post%' LIMIT 25) s, LATERAL bluesky.main.post(s.quoted_uri) q"
+  },
+  {
+   "title": null,
+   "description": "Ten seconds of new posts from across the whole network",
+   "sql": "SELECT event_time, did, text, langs FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post') WHERE operation = 'create'"
+  },
+  {
+   "title": null,
+   "description": "What the network is doing right now, by record type",
+   "sql": "SELECT collection, operation, count(*) AS events FROM bluesky.main.jetstream(seconds => 5) GROUP BY ALL ORDER BY events DESC"
+  },
+  {
+   "title": null,
+   "description": "Posting volume by language over the last minute, replayed",
+   "sql": "SELECT lang, count(*) AS posts FROM (SELECT unnest(langs) AS lang FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post', seconds => 60) WHERE event_time >= now() - INTERVAL 1 MINUTE AND event_time < now()) GROUP BY lang ORDER BY posts DESC LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "Hashtags trending in the live stream",
+   "sql": "SELECT tag, count(*) AS uses FROM (SELECT unnest(hashtags) AS tag FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post', seconds => 20)) GROUP BY tag ORDER BY uses DESC LIMIT 15"
+  },
+  {
+   "title": null,
+   "description": "The most-liked posts of the last 15 seconds, hydrated with post()",
+   "sql": "SELECT p.author_handle, p.text, j.likes FROM (SELECT subject_uri, count(*) AS likes FROM bluesky.main.jetstream(collections => 'app.bsky.feed.like', seconds => 15) WHERE subject_uri LIKE '%/app.bsky.feed.post/%' GROUP BY subject_uri ORDER BY likes DESC LIMIT 5) j, LATERAL bluesky.main.post(j.subject_uri) p ORDER BY j.likes DESC"
+  },
+  {
+   "title": null,
+   "description": "Accounts the official Bluesky account follows",
+   "sql": "SELECT handle, display_name FROM bluesky.main.follows('bsky.app') LIMIT 100"
+  },
+  {
+   "title": null,
+   "description": "The most-liked direct replies to the official account's latest post",
+   "sql": "SELECT author_handle, text, like_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1), depth => 1) WHERE depth = 1 ORDER BY like_count DESC LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "The 50 most recent followers of an account",
+   "sql": "SELECT handle, display_name FROM bluesky.main.followers('bsky.app') LIMIT 50"
+  },
+  {
+   "title": null,
+   "description": "What the Discover feed is showing right now",
+   "sql": "SELECT author_handle, text, like_count FROM bluesky.main.feed('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot') LIMIT 30"
+  },
+  {
+   "title": null,
+   "description": "Trending topics, read straight from the scan function",
+   "sql": "SELECT rank, display_name, post_count FROM bluesky.main.all_trends() ORDER BY rank"
+  },
+  {
+   "title": null,
+   "description": "The official account's 20 most recent original posts",
+   "sql": "SELECT created_at, text, like_count FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL ORDER BY created_at DESC LIMIT 20"
+  },
+  {
+   "title": null,
+   "description": "Which hashtags an account uses most in its recent posts",
+   "sql": "SELECT tag, count(*) AS uses FROM (SELECT unnest(hashtags) AS tag FROM (SELECT hashtags FROM bluesky.main.author_feed('bsky.app') LIMIT 300)) GROUP BY tag ORDER BY uses DESC"
+  },
+  {
+   "title": null,
+   "description": "The most-engaged posts on a topic this week",
+   "sql": "SELECT author_handle, text, like_count, repost_count FROM bluesky.main.search_posts('duckdb', sort => 'top', since => CAST(current_date - 7 AS VARCHAR)) ORDER BY like_count DESC LIMIT 20"
+  },
+  {
+   "title": null,
+   "description": "Who posted most about a topic among the latest 100 matches",
+   "sql": "SELECT author_handle, count(*) AS posts FROM bluesky.main.search_posts('duckdb') GROUP BY author_handle ORDER BY posts DESC LIMIT 10"
+  }
+ ],
+ "agent_tasks": [
+  "What are the top five things trending on Bluesky right now?",
+  "How many followers does the Bluesky account bsky.app have?",
+  "Show the ten most recent posts the account bsky.app wrote itself — not things it reposted.",
+  "Find recent Bluesky posts about DuckDB and who wrote them.",
+  "What is the most-liked reply to bsky.app's most recent original post?",
+  "What did people say when they quote-posted the post bsky.app has pinned to its profile?",
+  "Find accounts about DuckDB on Bluesky and rank the first twenty by how many followers they have.",
+  "What is Bluesky's own Discover feed showing right now?",
+  "Who are the ten most recent accounts to follow bsky.app on Bluesky?",
+  "Which accounts does bsky.app follow? List a few by handle.",
+  "Which accounts most recently liked the post bsky.app has pinned to its profile, and when?",
+  "Which accounts reposted the post bsky.app has pinned to its profile?",
+  "Given the post https://bsky.app/profile/bsky.app/post/3mw2cdr44fc2a, how many likes, reposts and replies does it have right now?",
+  "Which are the most popular Bluesky custom feeds about science?",
+  "Which custom feeds has the bsky.app account published, and how many likes does each have?",
+  "Of the 50 accounts that most recently liked the post bsky.app has pinned to its profile, which five have the most followers of their own? Give each handle and follower count.",
+  "Group what is trending on Bluesky right now by category, with the post count for each.",
+  "Which languages are people posting in on Bluesky right now, across the whole network?"
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Bluesky public AppView data — no credentials required",
+   "tags": {
+    "domain": "social-media",
+    "provider": "bluesky",
+    "vgi.categories": [
+     {
+      "name": "actors",
+      "title": "Accounts",
+      "description": "Profiles and account search — where handles become DIDs and counts.",
+      "keywords": [
+       "profile",
+       "account",
+       "handle",
+       "did",
+       "search"
+      ]
+     },
+     {
+      "name": "graph",
+      "title": "Social Graph",
+      "description": "Who follows whom.",
+      "keywords": [
+       "followers",
+       "follows",
+       "graph",
+       "audience"
+      ]
+     },
+     {
+      "name": "posts",
+      "title": "Posts & Threads",
+      "description": "Individual posts, whole conversations, account timelines and full-text search.",
+      "keywords": [
+       "posts",
+       "threads",
+       "replies",
+       "search",
+       "timeline"
+      ]
+     },
+     {
+      "name": "interactions",
+      "title": "Engagement",
+      "description": "Who liked, reposted or quoted a post.",
+      "keywords": [
+       "likes",
+       "reposts",
+       "quotes",
+       "engagement"
+      ]
+     },
+     {
+      "name": "feeds",
+      "title": "Custom Feeds",
+      "description": "Discovering and reading Bluesky's algorithmic custom feeds.",
+      "keywords": [
+       "feeds",
+       "feed generators",
+       "discover",
+       "algorithm"
+      ]
+     },
+     {
+      "name": "firehose",
+      "title": "Live Firehose",
+      "description": "Every event on the network as it happens, via Jetstream, in time-boxed reads.",
+      "keywords": [
+       "firehose",
+       "jetstream",
+       "stream",
+       "live",
+       "realtime"
+      ]
+     },
+     {
+      "name": "trends",
+      "title": "Trending",
+      "description": "What Bluesky currently reports as trending.",
+      "keywords": [
+       "trending",
+       "topics",
+       "news"
+      ]
+     }
+    ],
+    "vgi.doc_llm": "The whole read-only Bluesky surface, in one schema. The `trends` table needs no arguments; everything else is a function keyed by a search query, an actor or a post. Point lookups — `profile()`, `post()`, `thread()` — compose under a correlated LATERAL; list functions stream a page at a time so a LIMIT stops them early, and drive joins rather than sit inside them.",
+    "vgi.doc_md": "One schema holding the whole read-only Bluesky surface.\n\n### Where to start\n\nStart from what you have. A topic leads to `trends` or post search; a name leads to account search and then a profile; an account leads to its timeline, its graph and its feeds; a post leads to its conversation and to who engaged with it.\n\n### Two kinds of function\n\n**Lookups** — a profile, a post, a thread — are blended: one registration serves a literal call and a correlated `LATERAL`, and they batch their requests, 25 profiles or posts per call.\n\n**Listings** follow Bluesky's cursor one page per batch, so a `LIMIT` stops them early. That streaming is also why they cannot be the inner side of a `LATERAL`: drive a join from them, not into them.\n\n### Counts versus listings\n\nA large account has millions of followers and a viral post hundreds of thousands of likes. Profiles and posts carry the totals; list the individual accounts only when you need them, and put a `LIMIT` on it.",
+    "vgi.example_queries": [
+     {
+      "description": "What is trending on Bluesky right now",
+      "sql": "SELECT rank, display_name, category, post_count FROM bluesky.main.trends ORDER BY rank"
+     },
+     {
+      "description": "The latest posts mentioning DuckDB",
+      "sql": "SELECT created_at, author_handle, text FROM bluesky.main.search_posts('duckdb') LIMIT 25"
+     },
+     {
+      "description": "One account's profile and counts",
+      "sql": "SELECT handle, display_name, followers_count, posts_count FROM bluesky.main.profile('bsky.app')"
+     },
+     {
+      "description": "An account's recent original posts and how they performed",
+      "sql": "SELECT created_at, text, like_count, repost_count FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 20"
+     },
+     {
+      "description": "Follower counts for everyone a search finds, via LATERAL",
+      "sql": "SELECT p.handle, p.followers_count FROM (SELECT did FROM bluesky.main.search_actors('duckdb') LIMIT 20) a, LATERAL bluesky.main.profile(a.did) p ORDER BY p.followers_count DESC"
+     },
+     {
+      "description": "The most-liked replies in a conversation",
+      "sql": "SELECT author_handle, text, like_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1)) WHERE depth > 0 ORDER BY like_count DESC LIMIT 10"
+     },
+     {
+      "description": "The best-followed accounts posting about DuckDB, with how many of the latest 100 matches each wrote",
+      "sql": "SELECT p.handle, p.followers_count, count(*) AS posts FROM (SELECT author_did FROM bluesky.main.search_posts('duckdb') LIMIT 100) s, LATERAL bluesky.main.profile(s.author_did) p GROUP BY p.handle, p.followers_count ORDER BY p.followers_count DESC, p.handle LIMIT 10"
+     },
+     {
+      "description": "The biggest accounts among the 100 that most recently followed an account",
+      "sql": "SELECT p.handle, p.display_name, p.followers_count FROM (SELECT did FROM bluesky.main.followers('bsky.app') LIMIT 100) f, LATERAL bluesky.main.profile(f.did) p ORDER BY p.followers_count DESC, p.did LIMIT 10"
+     },
+     {
+      "description": "Replies under the official account's latest post from its best-followed repliers, biggest first",
+      "sql": "SELECT t.author_handle, t.text, p.followers_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1)) t, LATERAL bluesky.main.profile(t.author_did) p WHERE t.depth > 0 ORDER BY p.followers_count DESC, t.uri LIMIT 10"
+     },
+     {
+      "description": "What the Discover feed is showing",
+      "sql": "SELECT author_handle, text FROM bluesky.main.feed('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot') LIMIT 20"
+     }
+    ],
+    "vgi.keywords": [
+     "bluesky",
+     "atproto",
+     "posts",
+     "profiles",
+     "followers",
+     "feeds",
+     "trends"
+    ],
+    "vgi.title": "Bluesky Public Data"
+   },
+   "tables": [
+    {
+     "name": "trends",
+     "kind": "table",
+     "comment": "What Bluesky currently reports as trending, in rank order",
+     "tags": {
+      "domain": "social-media",
+      "provider": "bluesky",
+      "vgi.category": "trends",
+      "vgi.doc_llm": "What Bluesky currently reports as trending, up to 25 topics in rank order, with a headline, a one-line summary, a category and how many posts it has drawn. Reach for this first when asked what people are talking about. `status` says where each trend is in its lifecycle — 'trending', 'saturating' or 'cooling'.",
+      "vgi.doc_md": "Bluesky's current trending topics, one row per trend.\n\n### Why this is a table and everything else is a function\n\nIt needs no key, it is small — never more than 25 rows — and it is a single unpaginated request. Nothing else here is any of those things.\n\n### Going deeper\n\nEach trend is backed by a feed in the web app (`trend_url`). To read what people are saying, pass the trend's `display_name` to `search_posts()`.\n\n### Freshness\n\nThe AppView declares a 30-second `Cache-Control`, which is forwarded to the result cache.",
+      "vgi.example_queries": [
+       {
+        "description": "What is trending right now",
+        "sql": "SELECT rank, display_name, description, post_count FROM bluesky.main.trends ORDER BY rank"
+       },
+       {
+        "description": "Trending topics by category",
+        "sql": "SELECT category, count(*) AS trends, sum(post_count) AS posts FROM bluesky.main.trends GROUP BY category ORDER BY posts DESC"
+       }
+      ],
+      "vgi.keywords": [
+       "trending",
+       "topics",
+       "news",
+       "bluesky",
+       "discovery"
+      ],
+      "vgi.title": "Trending Topics"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "BIGINT",
+       "comment": "Position in Bluesky's trending list, 1 being the top trend.",
+       "nullable": false
+      },
+      {
+       "name": "topic",
+       "type": "VARCHAR",
+       "comment": "Bluesky's opaque identifier for the trend.",
+       "nullable": true
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "comment": "The trend's headline, e.g. 'Justin Verlander retires from MLB'.",
+       "nullable": true
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "comment": "One-sentence summary of what the trend is about.",
+       "nullable": true
+      },
+      {
+       "name": "category",
+       "type": "VARCHAR",
+       "comment": "Bluesky's category for the trend, e.g. 'sports', 'politics'.",
+       "nullable": true
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "comment": "Where the trend is in its lifecycle, as Bluesky labels it: e.g. 'trending' while growing, 'saturating' near its peak, 'cooling' after it.",
+       "nullable": true
+      },
+      {
+       "name": "post_count",
+       "type": "BIGINT",
+       "comment": "Count of posts Bluesky has attributed to the trend so far.",
+       "nullable": true
+      },
+      {
+       "name": "started_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When Bluesky first detected the trend.",
+       "nullable": true
+      },
+      {
+       "name": "actor_handles",
+       "type": "VARCHAR[]",
+       "comment": "Handles of accounts Bluesky associates with the trend.",
+       "nullable": true
+      },
+      {
+       "name": "trend_url",
+       "type": "VARCHAR",
+       "comment": "Link to the trend's feed in the Bluesky web app.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (rank)"
+     ],
+     "estimated_size": 0
+    }
+   ],
+   "functions": [
+    {
+     "name": "search_actors",
+     "kind": "table",
+     "comment": "Search Bluesky accounts by handle, display name and bio",
+     "tags": {
+      "vgi.category": "actors",
+      "vgi.doc_llm": "Find accounts by name or topic. Matches handles, display names and bios, and returns them in Bluesky's relevance order. This is how to get from a name to a `did` or `handle` when you do not already know it; feed that into `profile()` for counts or `author_feed()` for posts.",
+      "vgi.doc_md": "Account search, in Bluesky's own relevance order.\n\n### Streaming\n\nRows arrive one API page (100 accounts) at a time, so a `LIMIT` stops early. The cost is that this cannot be the inner side of a correlated `LATERAL` — drive a join from it, not into it.\n\n### Counts are not here\n\nSearch returns the basic actor view, which carries no follower counts. Join to `profile()` under a LATERAL to add them.",
+      "vgi.example_queries": [
+       {
+        "description": "Accounts that talk about DuckDB",
+        "sql": "SELECT handle, display_name, description FROM bluesky.main.search_actors('duckdb') LIMIT 20"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "did",
+        "type": "VARCHAR",
+        "description": "Permanent account identifier (DID); stable across handle changes."
+       },
+       {
+        "name": "handle",
+        "type": "VARCHAR",
+        "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "Free-form display name the account chose."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "Profile bio text."
+       },
+       {
+        "name": "avatar_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the avatar image."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the account's profile was created."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView last indexed this profile."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+       },
+       {
+        "name": "profile_url",
+        "type": "VARCHAR",
+        "description": "Link to the profile in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "query",
+       "type": "VARCHAR",
+       "description": "Search terms matched against handles, names and bios",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT handle, display_name, description FROM bluesky.main.search_actors('duckdb') LIMIT 20"
+     ],
+     "result_columns": [
+      {
+       "name": "did",
+       "type": "VARCHAR",
+       "description": "Permanent account identifier (DID); stable across handle changes."
+      },
+      {
+       "name": "handle",
+       "type": "VARCHAR",
+       "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "Free-form display name the account chose."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "Profile bio text."
+      },
+      {
+       "name": "avatar_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the avatar image."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the account's profile was created."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView last indexed this profile."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+      },
+      {
+       "name": "profile_url",
+       "type": "VARCHAR",
+       "description": "Link to the profile in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "reposted_by",
+     "kind": "table",
+     "comment": "Accounts that reposted a Bluesky post",
+     "tags": {
+      "vgi.category": "interactions",
+      "vgi.doc_llm": "Who reposted (boosted) a post. Reach for this to see who spread a post to their own followers. The endpoint does not timestamp reposts, so `interacted_at` is NULL. For just the total, use `post().repost_count`; for quote posts, `quotes()`.",
+      "vgi.doc_md": "Accounts that reposted the given post.\n\n### The post must be a literal\n\nPass the post as a literal AT-URI or bsky.app URL. DuckDB does not accept a subquery as this function's argument, and because it streams it cannot be the inner side of a `LATERAL` either — look the URI up first, then call this with it.\n\n### Streaming\n\nRows arrive 100 at a time, most recent first, so a `LIMIT` stops early. For just the number, `post()` already carries the count.",
+      "vgi.example_queries": [
+       {
+        "description": "Who reposted bsky.app's pinned welcome post",
+        "sql": "SELECT handle, display_name FROM bluesky.main.reposted_by('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') LIMIT 50"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "subject_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post that was liked or reposted."
+       },
+       {
+        "name": "interacted_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the like was made. NULL for reposts, which the endpoint does not timestamp."
+       },
+       {
+        "name": "did",
+        "type": "VARCHAR",
+        "description": "Permanent account identifier (DID); stable across handle changes."
+       },
+       {
+        "name": "handle",
+        "type": "VARCHAR",
+        "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "Free-form display name the account chose."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "Profile bio text."
+       },
+       {
+        "name": "avatar_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the avatar image."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the account's profile was created."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView last indexed this profile."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+       },
+       {
+        "name": "profile_url",
+        "type": "VARCHAR",
+        "description": "Link to the profile in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "Post AT-URI or bsky.app post URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT handle, display_name FROM bluesky.main.reposted_by('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') LIMIT 50"
+     ],
+     "result_columns": [
+      {
+       "name": "subject_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post that was liked or reposted."
+      },
+      {
+       "name": "interacted_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the like was made. NULL for reposts, which the endpoint does not timestamp."
+      },
+      {
+       "name": "did",
+       "type": "VARCHAR",
+       "description": "Permanent account identifier (DID); stable across handle changes."
+      },
+      {
+       "name": "handle",
+       "type": "VARCHAR",
+       "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "Free-form display name the account chose."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "Profile bio text."
+      },
+      {
+       "name": "avatar_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the avatar image."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the account's profile was created."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView last indexed this profile."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+      },
+      {
+       "name": "profile_url",
+       "type": "VARCHAR",
+       "description": "Link to the profile in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "quotes",
+     "kind": "table",
+     "comment": "Posts quoting a Bluesky post, most recent first",
+     "tags": {
+      "vgi.category": "interactions",
+      "vgi.doc_llm": "Every post that quotes a given post, with its text and engagement. Reach for this to see what people said *about* a post, as opposed to replies (use `thread()`) or plain reposts (use `reposted_by()`). Each row's `quoted_uri` is the input post.",
+      "vgi.doc_md": "Quote posts of the given post, as full post rows.\n\n### The post must be a literal\n\nPass the post as a literal AT-URI or bsky.app URL. DuckDB does not accept a subquery as this function's argument, and because it streams it cannot be the inner side of a `LATERAL` either — look the URI up first, then call this with it.\n\n### Streaming\n\nRows arrive 100 at a time, most recent first, so a `LIMIT` stops early. For just the number, `post()` already carries the count.",
+      "vgi.example_queries": [
+       {
+        "description": "The most-liked quotes of bsky.app's pinned welcome post",
+        "sql": "SELECT author_handle, text, like_count FROM bluesky.main.quotes('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') ORDER BY like_count DESC LIMIT 20"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+       },
+       {
+        "name": "cid",
+        "type": "VARCHAR",
+        "description": "Content hash of this exact version of the post record."
+       },
+       {
+        "name": "author_did",
+        "type": "VARCHAR",
+        "description": "DID of the author."
+       },
+       {
+        "name": "author_handle",
+        "type": "VARCHAR",
+        "description": "Handle of the author at the time of the query."
+       },
+       {
+        "name": "author_display_name",
+        "type": "VARCHAR",
+        "description": "Display name of the author."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "The post's text."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView first saw the post — the trustworthy clock."
+       },
+       {
+        "name": "langs",
+        "type": "VARCHAR[]",
+        "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+       },
+       {
+        "name": "reply_count",
+        "type": "BIGINT",
+        "description": "Replies to this post."
+       },
+       {
+        "name": "repost_count",
+        "type": "BIGINT",
+        "description": "Reposts of this post."
+       },
+       {
+        "name": "like_count",
+        "type": "BIGINT",
+        "description": "Likes of this post."
+       },
+       {
+        "name": "quote_count",
+        "type": "BIGINT",
+        "description": "Quote posts of this post."
+       },
+       {
+        "name": "bookmark_count",
+        "type": "BIGINT",
+        "description": "Times this post has been bookmarked."
+       },
+       {
+        "name": "reply_parent_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post this replies to; NULL for a top-level post."
+       },
+       {
+        "name": "reply_root_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the first post in the thread this reply belongs to."
+       },
+       {
+        "name": "embed_type",
+        "type": "VARCHAR",
+        "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+       },
+       {
+        "name": "quoted_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the quoted post or feed, when this is a quote post."
+       },
+       {
+        "name": "external_url",
+        "type": "VARCHAR",
+        "description": "URL of the attached link card, when there is one."
+       },
+       {
+        "name": "image_count",
+        "type": "BIGINT",
+        "description": "Number of attached images (0 when none)."
+       },
+       {
+        "name": "hashtags",
+        "type": "VARCHAR[]",
+        "description": "Hashtags in the text or the post's tag list, without the '#'."
+       },
+       {
+        "name": "mentions",
+        "type": "VARCHAR[]",
+        "description": "DIDs of accounts mentioned in the text."
+       },
+       {
+        "name": "links",
+        "type": "VARCHAR[]",
+        "description": "URLs linked from the text."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the post."
+       },
+       {
+        "name": "post_url",
+        "type": "VARCHAR",
+        "description": "Link to the post in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "Post AT-URI or bsky.app post URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT author_handle, text, like_count FROM bluesky.main.quotes('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') ORDER BY like_count DESC LIMIT 20"
+     ],
+     "result_columns": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+      },
+      {
+       "name": "cid",
+       "type": "VARCHAR",
+       "description": "Content hash of this exact version of the post record."
+      },
+      {
+       "name": "author_did",
+       "type": "VARCHAR",
+       "description": "DID of the author."
+      },
+      {
+       "name": "author_handle",
+       "type": "VARCHAR",
+       "description": "Handle of the author at the time of the query."
+      },
+      {
+       "name": "author_display_name",
+       "type": "VARCHAR",
+       "description": "Display name of the author."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "The post's text."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView first saw the post — the trustworthy clock."
+      },
+      {
+       "name": "langs",
+       "type": "VARCHAR[]",
+       "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+      },
+      {
+       "name": "reply_count",
+       "type": "BIGINT",
+       "description": "Replies to this post."
+      },
+      {
+       "name": "repost_count",
+       "type": "BIGINT",
+       "description": "Reposts of this post."
+      },
+      {
+       "name": "like_count",
+       "type": "BIGINT",
+       "description": "Likes of this post."
+      },
+      {
+       "name": "quote_count",
+       "type": "BIGINT",
+       "description": "Quote posts of this post."
+      },
+      {
+       "name": "bookmark_count",
+       "type": "BIGINT",
+       "description": "Times this post has been bookmarked."
+      },
+      {
+       "name": "reply_parent_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post this replies to; NULL for a top-level post."
+      },
+      {
+       "name": "reply_root_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the first post in the thread this reply belongs to."
+      },
+      {
+       "name": "embed_type",
+       "type": "VARCHAR",
+       "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+      },
+      {
+       "name": "quoted_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the quoted post or feed, when this is a quote post."
+      },
+      {
+       "name": "external_url",
+       "type": "VARCHAR",
+       "description": "URL of the attached link card, when there is one."
+      },
+      {
+       "name": "image_count",
+       "type": "BIGINT",
+       "description": "Number of attached images (0 when none)."
+      },
+      {
+       "name": "hashtags",
+       "type": "VARCHAR[]",
+       "description": "Hashtags in the text or the post's tag list, without the '#'."
+      },
+      {
+       "name": "mentions",
+       "type": "VARCHAR[]",
+       "description": "DIDs of accounts mentioned in the text."
+      },
+      {
+       "name": "links",
+       "type": "VARCHAR[]",
+       "description": "URLs linked from the text."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the post."
+      },
+      {
+       "name": "post_url",
+       "type": "VARCHAR",
+       "description": "Link to the post in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "popular_feeds",
+     "kind": "table",
+     "comment": "Bluesky custom feeds by popularity, optionally searched by name",
+     "tags": {
+      "vgi.category": "feeds",
+      "vgi.doc_llm": "Discover custom feeds: the most popular ones overall, or those matching `query => '...'`. Reach for this to find a feed's `uri` to pass to `feed()`.",
+      "vgi.doc_md": "Feed generators in Bluesky's popularity order, or matching a search when `query` is given.\n\n### Streaming\n\nRows arrive 100 at a time, so a `LIMIT` stops early.",
+      "vgi.example_queries": [
+       {
+        "description": "The most popular custom feeds",
+        "sql": "SELECT display_name, creator_handle, like_count FROM bluesky.main.popular_feeds() LIMIT 25"
+       },
+       {
+        "description": "Feeds about science",
+        "sql": "SELECT display_name, description, uri FROM bluesky.main.popular_feeds(query => 'science') LIMIT 25"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the feed (at://<did>/app.bsky.feed.generator/<rkey>); the key feed() takes."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "The feed's name as shown in the app."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "What the feed says it shows."
+       },
+       {
+        "name": "creator_did",
+        "type": "VARCHAR",
+        "description": "DID of the account that published the feed."
+       },
+       {
+        "name": "creator_handle",
+        "type": "VARCHAR",
+        "description": "Handle of that account."
+       },
+       {
+        "name": "service_did",
+        "type": "VARCHAR",
+        "description": "DID of the service that computes the feed's contents."
+       },
+       {
+        "name": "like_count",
+        "type": "BIGINT",
+        "description": "Likes of the feed itself — the usual popularity measure."
+       },
+       {
+        "name": "accepts_interactions",
+        "type": "BOOLEAN",
+        "description": "Whether the feed accepts 'show more/less like this' feedback."
+       },
+       {
+        "name": "content_mode",
+        "type": "VARCHAR",
+        "description": "Declared content mode, e.g. video-only, when the feed sets one."
+       },
+       {
+        "name": "avatar_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the feed's avatar image."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView last indexed the feed's declaration."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the feed."
+       },
+       {
+        "name": "feed_url",
+        "type": "VARCHAR",
+        "description": "Link to the feed in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "query",
+       "type": "VARCHAR",
+       "description": "Search feed names and descriptions (empty = most popular overall)",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT display_name, creator_handle, like_count FROM bluesky.main.popular_feeds() LIMIT 25",
+      "SELECT display_name, description, uri FROM bluesky.main.popular_feeds(query => 'science') LIMIT 25"
+     ],
+     "result_columns": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the feed (at://<did>/app.bsky.feed.generator/<rkey>); the key feed() takes."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "The feed's name as shown in the app."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "What the feed says it shows."
+      },
+      {
+       "name": "creator_did",
+       "type": "VARCHAR",
+       "description": "DID of the account that published the feed."
+      },
+      {
+       "name": "creator_handle",
+       "type": "VARCHAR",
+       "description": "Handle of that account."
+      },
+      {
+       "name": "service_did",
+       "type": "VARCHAR",
+       "description": "DID of the service that computes the feed's contents."
+      },
+      {
+       "name": "like_count",
+       "type": "BIGINT",
+       "description": "Likes of the feed itself — the usual popularity measure."
+      },
+      {
+       "name": "accepts_interactions",
+       "type": "BOOLEAN",
+       "description": "Whether the feed accepts 'show more/less like this' feedback."
+      },
+      {
+       "name": "content_mode",
+       "type": "VARCHAR",
+       "description": "Declared content mode, e.g. video-only, when the feed sets one."
+      },
+      {
+       "name": "avatar_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the feed's avatar image."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView last indexed the feed's declaration."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the feed."
+      },
+      {
+       "name": "feed_url",
+       "type": "VARCHAR",
+       "description": "Link to the feed in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "profile",
+     "kind": "table",
+     "comment": "One Bluesky account's profile and follower counts, by handle or DID",
+     "tags": {
+      "vgi.category": "actors",
+      "vgi.doc_llm": "The full profile of one account — bio, follower/following/post counts, and verification — by handle or DID. Reach for this to size up an account or to turn a handle into the permanent `did`. It composes under a correlated LATERAL, so it enriches the actors any other function returns with their counts.",
+      "vgi.doc_md": "One row per account that exists; an unknown or deleted account returns no row rather than an error.\n\n### Handles versus DIDs\n\nA handle (`bsky.app`) is a DNS name the account can change at any time; the `did` is permanent. Store and join on `did`. The `actor` column echoes the input exactly, so a LATERAL can still be matched back to what was passed in.\n\n### Cost under LATERAL\n\nProfiles are fetched 25 per request, so a LATERAL over 100 actors is four calls, not a hundred. Results are cached for the 30 seconds the AppView declares.",
+      "vgi.example_queries": [
+       {
+        "description": "The official Bluesky account's counts",
+        "sql": "SELECT handle, display_name, followers_count, follows_count, posts_count FROM bluesky.main.profile('bsky.app')"
+       },
+       {
+        "description": "Follower counts for every account a search finds, via LATERAL",
+        "sql": "SELECT p.handle, p.followers_count FROM (SELECT did FROM bluesky.main.search_actors('duckdb') LIMIT 20) a, LATERAL bluesky.main.profile(a.did) p ORDER BY p.followers_count DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "actor",
+        "type": "VARCHAR",
+        "description": "The actor exactly as it was passed in — a handle, DID or profile URL — so a LATERAL can join back on its input."
+       },
+       {
+        "name": "did",
+        "type": "VARCHAR",
+        "description": "Permanent account identifier (DID); stable across handle changes."
+       },
+       {
+        "name": "handle",
+        "type": "VARCHAR",
+        "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "Free-form display name the account chose."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "Profile bio text."
+       },
+       {
+        "name": "avatar_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the avatar image."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the account's profile was created."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView last indexed this profile."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+       },
+       {
+        "name": "profile_url",
+        "type": "VARCHAR",
+        "description": "Link to the profile in the Bluesky web app."
+       },
+       {
+        "name": "banner_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the profile banner image."
+       },
+       {
+        "name": "pronouns",
+        "type": "VARCHAR",
+        "description": "Pronouns the account lists on its profile."
+       },
+       {
+        "name": "website",
+        "type": "VARCHAR",
+        "description": "Website the account lists on its profile."
+       },
+       {
+        "name": "followers_count",
+        "type": "BIGINT",
+        "description": "Accounts following this one."
+       },
+       {
+        "name": "follows_count",
+        "type": "BIGINT",
+        "description": "Accounts this one follows."
+       },
+       {
+        "name": "posts_count",
+        "type": "BIGINT",
+        "description": "Posts this account has made (including replies)."
+       },
+       {
+        "name": "lists_count",
+        "type": "BIGINT",
+        "description": "Lists this account has created."
+       },
+       {
+        "name": "feeds_count",
+        "type": "BIGINT",
+        "description": "Custom feeds this account has published."
+       },
+       {
+        "name": "starter_packs_count",
+        "type": "BIGINT",
+        "description": "Starter packs this account has created."
+       },
+       {
+        "name": "is_labeler",
+        "type": "BOOLEAN",
+        "description": "Whether this account runs a moderation labeling service."
+       },
+       {
+        "name": "verified_status",
+        "type": "VARCHAR",
+        "description": "Bluesky's blue-check verification state: 'valid', 'invalid' or 'none'."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "actor",
+       "type": "VARCHAR",
+       "description": "Handle, DID, @handle or bsky.app profile URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT handle, display_name, followers_count, follows_count, posts_count FROM bluesky.main.profile('bsky.app')",
+      "SELECT p.handle, p.followers_count FROM (SELECT did FROM bluesky.main.search_actors('duckdb') LIMIT 20) a, LATERAL bluesky.main.profile(a.did) p ORDER BY p.followers_count DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "actor",
+       "type": "VARCHAR",
+       "description": "The actor exactly as it was passed in — a handle, DID or profile URL — so a LATERAL can join back on its input."
+      },
+      {
+       "name": "did",
+       "type": "VARCHAR",
+       "description": "Permanent account identifier (DID); stable across handle changes."
+      },
+      {
+       "name": "handle",
+       "type": "VARCHAR",
+       "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "Free-form display name the account chose."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "Profile bio text."
+      },
+      {
+       "name": "avatar_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the avatar image."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the account's profile was created."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView last indexed this profile."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+      },
+      {
+       "name": "profile_url",
+       "type": "VARCHAR",
+       "description": "Link to the profile in the Bluesky web app."
+      },
+      {
+       "name": "banner_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the profile banner image."
+      },
+      {
+       "name": "pronouns",
+       "type": "VARCHAR",
+       "description": "Pronouns the account lists on its profile."
+      },
+      {
+       "name": "website",
+       "type": "VARCHAR",
+       "description": "Website the account lists on its profile."
+      },
+      {
+       "name": "followers_count",
+       "type": "BIGINT",
+       "description": "Accounts following this one."
+      },
+      {
+       "name": "follows_count",
+       "type": "BIGINT",
+       "description": "Accounts this one follows."
+      },
+      {
+       "name": "posts_count",
+       "type": "BIGINT",
+       "description": "Posts this account has made (including replies)."
+      },
+      {
+       "name": "lists_count",
+       "type": "BIGINT",
+       "description": "Lists this account has created."
+      },
+      {
+       "name": "feeds_count",
+       "type": "BIGINT",
+       "description": "Custom feeds this account has published."
+      },
+      {
+       "name": "starter_packs_count",
+       "type": "BIGINT",
+       "description": "Starter packs this account has created."
+      },
+      {
+       "name": "is_labeler",
+       "type": "BOOLEAN",
+       "description": "Whether this account runs a moderation labeling service."
+      },
+      {
+       "name": "verified_status",
+       "type": "VARCHAR",
+       "description": "Bluesky's blue-check verification state: 'valid', 'invalid' or 'none'."
+      }
+     ]
+    },
+    {
+     "name": "actor_feeds",
+     "kind": "table",
+     "comment": "Custom feeds a Bluesky account has published",
+     "tags": {
+      "vgi.category": "feeds",
+      "vgi.doc_llm": "The custom feeds one account has published. Reach for this when you know who runs a feed but not its URI; pass the `uri` to `feed()` to read it.",
+      "vgi.doc_md": "Feed generators published by the given account. Most accounts publish none, so an empty result is normal.",
+      "vgi.example_queries": [
+       {
+        "description": "Feeds published by the official Bluesky account",
+        "sql": "SELECT display_name, description, like_count, uri FROM bluesky.main.actor_feeds('bsky.app')"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the feed (at://<did>/app.bsky.feed.generator/<rkey>); the key feed() takes."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "The feed's name as shown in the app."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "What the feed says it shows."
+       },
+       {
+        "name": "creator_did",
+        "type": "VARCHAR",
+        "description": "DID of the account that published the feed."
+       },
+       {
+        "name": "creator_handle",
+        "type": "VARCHAR",
+        "description": "Handle of that account."
+       },
+       {
+        "name": "service_did",
+        "type": "VARCHAR",
+        "description": "DID of the service that computes the feed's contents."
+       },
+       {
+        "name": "like_count",
+        "type": "BIGINT",
+        "description": "Likes of the feed itself — the usual popularity measure."
+       },
+       {
+        "name": "accepts_interactions",
+        "type": "BOOLEAN",
+        "description": "Whether the feed accepts 'show more/less like this' feedback."
+       },
+       {
+        "name": "content_mode",
+        "type": "VARCHAR",
+        "description": "Declared content mode, e.g. video-only, when the feed sets one."
+       },
+       {
+        "name": "avatar_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the feed's avatar image."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView last indexed the feed's declaration."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the feed."
+       },
+       {
+        "name": "feed_url",
+        "type": "VARCHAR",
+        "description": "Link to the feed in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "actor",
+       "type": "VARCHAR",
+       "description": "Handle, DID, @handle or bsky.app profile URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT display_name, description, like_count, uri FROM bluesky.main.actor_feeds('bsky.app')"
+     ],
+     "result_columns": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the feed (at://<did>/app.bsky.feed.generator/<rkey>); the key feed() takes."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "The feed's name as shown in the app."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "What the feed says it shows."
+      },
+      {
+       "name": "creator_did",
+       "type": "VARCHAR",
+       "description": "DID of the account that published the feed."
+      },
+      {
+       "name": "creator_handle",
+       "type": "VARCHAR",
+       "description": "Handle of that account."
+      },
+      {
+       "name": "service_did",
+       "type": "VARCHAR",
+       "description": "DID of the service that computes the feed's contents."
+      },
+      {
+       "name": "like_count",
+       "type": "BIGINT",
+       "description": "Likes of the feed itself — the usual popularity measure."
+      },
+      {
+       "name": "accepts_interactions",
+       "type": "BOOLEAN",
+       "description": "Whether the feed accepts 'show more/less like this' feedback."
+      },
+      {
+       "name": "content_mode",
+       "type": "VARCHAR",
+       "description": "Declared content mode, e.g. video-only, when the feed sets one."
+      },
+      {
+       "name": "avatar_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the feed's avatar image."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView last indexed the feed's declaration."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the feed."
+      },
+      {
+       "name": "feed_url",
+       "type": "VARCHAR",
+       "description": "Link to the feed in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "likes",
+     "kind": "table",
+     "comment": "Accounts that liked a Bluesky post, most recent first",
+     "tags": {
+      "vgi.category": "interactions",
+      "vgi.doc_llm": "Who liked a post, and when. Reach for this to see the audience a post reached or how quickly it was liked. `interacted_at` is the time of each like. For just the total, use `post().like_count`.",
+      "vgi.doc_md": "Accounts that liked the given post.\n\n### The post must be a literal\n\nPass the post as a literal AT-URI or bsky.app URL. DuckDB does not accept a subquery as this function's argument, and because it streams it cannot be the inner side of a `LATERAL` either — look the URI up first, then call this with it.\n\n### Streaming\n\nRows arrive 100 at a time, most recent first, so a `LIMIT` stops early. For just the number, `post()` already carries the count.",
+      "vgi.example_queries": [
+       {
+        "description": "Who most recently liked bsky.app's pinned welcome post",
+        "sql": "SELECT handle, interacted_at FROM bluesky.main.likes('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') LIMIT 50"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "subject_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post that was liked or reposted."
+       },
+       {
+        "name": "interacted_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the like was made. NULL for reposts, which the endpoint does not timestamp."
+       },
+       {
+        "name": "did",
+        "type": "VARCHAR",
+        "description": "Permanent account identifier (DID); stable across handle changes."
+       },
+       {
+        "name": "handle",
+        "type": "VARCHAR",
+        "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "Free-form display name the account chose."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "Profile bio text."
+       },
+       {
+        "name": "avatar_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the avatar image."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the account's profile was created."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView last indexed this profile."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+       },
+       {
+        "name": "profile_url",
+        "type": "VARCHAR",
+        "description": "Link to the profile in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "Post AT-URI or bsky.app post URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT handle, interacted_at FROM bluesky.main.likes('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3l6oveex3ii2l') LIMIT 50"
+     ],
+     "result_columns": [
+      {
+       "name": "subject_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post that was liked or reposted."
+      },
+      {
+       "name": "interacted_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the like was made. NULL for reposts, which the endpoint does not timestamp."
+      },
+      {
+       "name": "did",
+       "type": "VARCHAR",
+       "description": "Permanent account identifier (DID); stable across handle changes."
+      },
+      {
+       "name": "handle",
+       "type": "VARCHAR",
+       "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "Free-form display name the account chose."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "Profile bio text."
+      },
+      {
+       "name": "avatar_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the avatar image."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the account's profile was created."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView last indexed this profile."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+      },
+      {
+       "name": "profile_url",
+       "type": "VARCHAR",
+       "description": "Link to the profile in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "post",
+     "kind": "table",
+     "comment": "One Bluesky post with its current like, repost and reply counts",
+     "tags": {
+      "vgi.category": "posts",
+      "vgi.doc_llm": "A single post's text, author and live engagement counts, by AT-URI or bsky.app URL. Reach for this to check how a known post is doing, or to hydrate URIs that another query produced — the `quoted_uri` and `reply_parent_uri` columns, say. It composes under a correlated LATERAL.",
+      "vgi.doc_md": "One row per post that exists; a deleted or unknown post returns no row.\n\n### Accepted references\n\nEither the AT-URI (`at://did:plc:.../app.bsky.feed.post/3k...`) or the web URL the app shows (`https://bsky.app/profile/<handle>/post/<rkey>`). A handle is resolved to its DID first, because the batch endpoint behind this answers HTTP 500 to a handle-based URI.\n\n### Cost under LATERAL\n\nPosts are fetched 25 per request.",
+      "vgi.example_queries": [
+       {
+        "description": "Engagement on the official account's latest post",
+        "sql": "SELECT text, like_count, repost_count, reply_count FROM bluesky.main.post((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1))"
+       },
+       {
+        "description": "Hydrate the posts that search results are quoting",
+        "sql": "SELECT q.author_handle, q.text, q.like_count FROM (SELECT quoted_uri FROM bluesky.main.search_posts('duckdb') WHERE quoted_uri LIKE '%app.bsky.feed.post%' LIMIT 25) s, LATERAL bluesky.main.post(s.quoted_uri) q"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+       },
+       {
+        "name": "cid",
+        "type": "VARCHAR",
+        "description": "Content hash of this exact version of the post record."
+       },
+       {
+        "name": "author_did",
+        "type": "VARCHAR",
+        "description": "DID of the author."
+       },
+       {
+        "name": "author_handle",
+        "type": "VARCHAR",
+        "description": "Handle of the author at the time of the query."
+       },
+       {
+        "name": "author_display_name",
+        "type": "VARCHAR",
+        "description": "Display name of the author."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "The post's text."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView first saw the post — the trustworthy clock."
+       },
+       {
+        "name": "langs",
+        "type": "VARCHAR[]",
+        "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+       },
+       {
+        "name": "reply_count",
+        "type": "BIGINT",
+        "description": "Replies to this post."
+       },
+       {
+        "name": "repost_count",
+        "type": "BIGINT",
+        "description": "Reposts of this post."
+       },
+       {
+        "name": "like_count",
+        "type": "BIGINT",
+        "description": "Likes of this post."
+       },
+       {
+        "name": "quote_count",
+        "type": "BIGINT",
+        "description": "Quote posts of this post."
+       },
+       {
+        "name": "bookmark_count",
+        "type": "BIGINT",
+        "description": "Times this post has been bookmarked."
+       },
+       {
+        "name": "reply_parent_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post this replies to; NULL for a top-level post."
+       },
+       {
+        "name": "reply_root_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the first post in the thread this reply belongs to."
+       },
+       {
+        "name": "embed_type",
+        "type": "VARCHAR",
+        "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+       },
+       {
+        "name": "quoted_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the quoted post or feed, when this is a quote post."
+       },
+       {
+        "name": "external_url",
+        "type": "VARCHAR",
+        "description": "URL of the attached link card, when there is one."
+       },
+       {
+        "name": "image_count",
+        "type": "BIGINT",
+        "description": "Number of attached images (0 when none)."
+       },
+       {
+        "name": "hashtags",
+        "type": "VARCHAR[]",
+        "description": "Hashtags in the text or the post's tag list, without the '#'."
+       },
+       {
+        "name": "mentions",
+        "type": "VARCHAR[]",
+        "description": "DIDs of accounts mentioned in the text."
+       },
+       {
+        "name": "links",
+        "type": "VARCHAR[]",
+        "description": "URLs linked from the text."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the post."
+       },
+       {
+        "name": "post_url",
+        "type": "VARCHAR",
+        "description": "Link to the post in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "Post AT-URI or bsky.app post URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT text, like_count, repost_count, reply_count FROM bluesky.main.post((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1))",
+      "SELECT q.author_handle, q.text, q.like_count FROM (SELECT quoted_uri FROM bluesky.main.search_posts('duckdb') WHERE quoted_uri LIKE '%app.bsky.feed.post%' LIMIT 25) s, LATERAL bluesky.main.post(s.quoted_uri) q"
+     ],
+     "result_columns": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+      },
+      {
+       "name": "cid",
+       "type": "VARCHAR",
+       "description": "Content hash of this exact version of the post record."
+      },
+      {
+       "name": "author_did",
+       "type": "VARCHAR",
+       "description": "DID of the author."
+      },
+      {
+       "name": "author_handle",
+       "type": "VARCHAR",
+       "description": "Handle of the author at the time of the query."
+      },
+      {
+       "name": "author_display_name",
+       "type": "VARCHAR",
+       "description": "Display name of the author."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "The post's text."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView first saw the post — the trustworthy clock."
+      },
+      {
+       "name": "langs",
+       "type": "VARCHAR[]",
+       "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+      },
+      {
+       "name": "reply_count",
+       "type": "BIGINT",
+       "description": "Replies to this post."
+      },
+      {
+       "name": "repost_count",
+       "type": "BIGINT",
+       "description": "Reposts of this post."
+      },
+      {
+       "name": "like_count",
+       "type": "BIGINT",
+       "description": "Likes of this post."
+      },
+      {
+       "name": "quote_count",
+       "type": "BIGINT",
+       "description": "Quote posts of this post."
+      },
+      {
+       "name": "bookmark_count",
+       "type": "BIGINT",
+       "description": "Times this post has been bookmarked."
+      },
+      {
+       "name": "reply_parent_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post this replies to; NULL for a top-level post."
+      },
+      {
+       "name": "reply_root_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the first post in the thread this reply belongs to."
+      },
+      {
+       "name": "embed_type",
+       "type": "VARCHAR",
+       "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+      },
+      {
+       "name": "quoted_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the quoted post or feed, when this is a quote post."
+      },
+      {
+       "name": "external_url",
+       "type": "VARCHAR",
+       "description": "URL of the attached link card, when there is one."
+      },
+      {
+       "name": "image_count",
+       "type": "BIGINT",
+       "description": "Number of attached images (0 when none)."
+      },
+      {
+       "name": "hashtags",
+       "type": "VARCHAR[]",
+       "description": "Hashtags in the text or the post's tag list, without the '#'."
+      },
+      {
+       "name": "mentions",
+       "type": "VARCHAR[]",
+       "description": "DIDs of accounts mentioned in the text."
+      },
+      {
+       "name": "links",
+       "type": "VARCHAR[]",
+       "description": "URLs linked from the text."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the post."
+      },
+      {
+       "name": "post_url",
+       "type": "VARCHAR",
+       "description": "Link to the post in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "jetstream",
+     "kind": "table",
+     "comment": "Bluesky's live firehose via Jetstream: every post, like, follow and more, time-boxed",
+     "tags": {
+      "vgi.category": "firehose",
+      "vgi.doc_llm": "Everything happening on Bluesky right now — every post, like, repost, follow, block and profile change across the whole network — read live from Jetstream, Bluesky's JSON firehose. Reach for this for network-wide activity that no lookup can answer: what is being posted this minute, posting volume by language, which hashtags are spiking, the like rate. It listens for `seconds` (default 10) and ends, so every result is a time-boxed sample of a stream about 400 events a second strong. Filter with `collections`, or replay a recent window with `cursor` or a WHERE on `event_time`.",
+      "vgi.doc_md": "A bounded read of Bluesky's firehose, via Jetstream.\n\n### What an event is\n\nNearly every row is a **commit**: a record created, updated or deleted in someone's repository. `collection` says what kind — `app.bsky.feed.post`, `app.bsky.feed.like`, `app.bsky.feed.repost`, `app.bsky.graph.follow`, `app.bsky.graph.block`, `app.bsky.actor.profile` and more. The whole record is in `record` as JSON; the post columns (`text`, `langs`, `hashtags`, …) are filled for posts, and `subject_uri` / `subject_did` for likes, reposts, follows and blocks. A few rows are `identity` or `account` events, which arrive regardless of any collection filter.\n\nEvents are raw: there are no author handles and no like counts here. Join a post's `uri` to `post()` or a `did` to `profile()` under a LATERAL to hydrate them.\n\n### How long it runs\n\nIt stops at the first of: `seconds` of wall-clock listening (default 10), `max_events`, a `LIMIT`, or an upper bound on `event_time` / `time_us` in the WHERE clause. Rows arrive about once a second while it listens. The `seconds` clock starts once the connection is open, so connecting is not counted: each attempt times out after 10 seconds, and a live read moves on to another Jetstream instance (a read with a cursor stays on its own).\n\n### Running without an end\n\n`seconds => 0` streams until the query is cancelled, one batch per `batch_ms`. From a DuckDB client, run `SET streaming_buffer_size = '1KB'` and `SET enable_caching_operators = false` first. DuckDB otherwise buffers about 1 MB of a streaming result before handing it over, and caches the small chunks a selective filter (a keyword match) produces until it has 2048 rows — either way, rows would not reach you as they arrive.\n\n### Listening for a topic\n\nJetstream filters by collection and account, not content. Match a topic in the WHERE clause — `text ILIKE '%duckdb%'` or `list_contains(hashtags, 'art')` — over `collections => 'app.bsky.feed.post'`. A niche topic can be quiet for minutes; replay a longer window with a WHERE on `event_time` to check.\n\n### Replaying the recent past\n\nJetstream buffers roughly the last day and a half. Pass `cursor => epoch_us(now() - INTERVAL 10 MINUTE)`, or simply `WHERE event_time >= ...`, to start there; a range such as `WHERE event_time BETWEEN now() - INTERVAL 2 MINUTE AND now() - INTERVAL 1 MINUTE` replays exactly that minute and stops. Replay runs far faster than real time, but a long window still needs a larger `seconds`. A cursor older than the buffer starts at the oldest event without an error.\n\n### Filters that are pushed to Jetstream\n\n`WHERE collection = '...'` and `WHERE did = '...'` become Jetstream's own filters, so the unwanted events never cross the network. `collections` also takes a prefix wildcard, e.g. `'app.bsky.graph.*'`.\n\n### Polling continuously\n\n`time_us` is the cursor. Remember the highest `time_us` you have read and pass it back as `cursor`: the next call resumes with the event after it, so successive calls neither skip nor repeat anything. Each call returns up to `max_events` events or `seconds` of listening, whichever comes first, so `cursor => <last>, max_events => 1000` is one page of the stream. A call that finds nothing new returns no rows; keep the old cursor.\n\n`time_us` is not unique: every operation of one commit (a post with its threadgate, say) is its own event with the same `time_us`. A call never stops partway through a commit — it may return a few events past `max_events` to finish one — so the cursor stays exact. A `LIMIT` can cut a commit, so page with `max_events`, not `LIMIT`.\n\nPrefer `cursor =>` over `WHERE time_us > <last>` for this: `max_events` counts events read *before* any WHERE is applied, so the WHERE form spends one of them on the event you already have. Cursors are points on one Jetstream instance's clock, so a call with a cursor never fails over to another instance; set `BLUESKY_JETSTREAM_URL` to choose which one.",
+      "vgi.example_queries": [
+       {
+        "description": "Ten seconds of new posts from across the whole network",
+        "sql": "SELECT event_time, did, text, langs FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post') WHERE operation = 'create'"
+       },
+       {
+        "description": "What the network is doing right now, by record type",
+        "sql": "SELECT collection, operation, count(*) AS events FROM bluesky.main.jetstream(seconds => 5) GROUP BY ALL ORDER BY events DESC"
+       },
+       {
+        "description": "Posting volume by language over the last minute, replayed",
+        "sql": "SELECT lang, count(*) AS posts FROM (SELECT unnest(langs) AS lang FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post', seconds => 60) WHERE event_time >= now() - INTERVAL 1 MINUTE AND event_time < now()) GROUP BY lang ORDER BY posts DESC LIMIT 10"
+       },
+       {
+        "description": "Hashtags trending in the live stream",
+        "sql": "SELECT tag, count(*) AS uses FROM (SELECT unnest(hashtags) AS tag FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post', seconds => 20)) GROUP BY tag ORDER BY uses DESC LIMIT 15"
+       },
+       {
+        "description": "The most-liked posts of the last 15 seconds, hydrated with post()",
+        "sql": "SELECT p.author_handle, p.text, j.likes FROM (SELECT subject_uri, count(*) AS likes FROM bluesky.main.jetstream(collections => 'app.bsky.feed.like', seconds => 15) WHERE subject_uri LIKE '%/app.bsky.feed.post/%' GROUP BY subject_uri ORDER BY likes DESC LIMIT 5) j, LATERAL bluesky.main.post(j.subject_uri) p ORDER BY j.likes DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "time_us",
+        "type": "BIGINT",
+        "description": "Jetstream's cursor: microseconds since the Unix epoch at which this Jetstream instance received the event. Strictly increasing, and the value to pass as `cursor` to resume."
+       },
+       {
+        "name": "event_time",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "`time_us` as a timestamp — when the event reached Jetstream."
+       },
+       {
+        "name": "kind",
+        "type": "VARCHAR",
+        "description": "'commit' for a record created, updated or deleted; 'identity' for a handle or DID document change; 'account' for an account activated, deactivated or taken down."
+       },
+       {
+        "name": "did",
+        "type": "VARCHAR",
+        "description": "DID of the repository (account) the event belongs to."
+       },
+       {
+        "name": "operation",
+        "type": "VARCHAR",
+        "description": "For commits: 'create', 'update' or 'delete'. NULL otherwise."
+       },
+       {
+        "name": "collection",
+        "type": "VARCHAR",
+        "description": "For commits: the record type, e.g. 'app.bsky.feed.post', 'app.bsky.feed.like', 'app.bsky.graph.follow'. NULL otherwise."
+       },
+       {
+        "name": "rkey",
+        "type": "VARCHAR",
+        "description": "For commits: the record key within its collection."
+       },
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "For commits: the record's AT-URI (at://<did>/<collection>/<rkey>) — for a post, the key post() and thread() take."
+       },
+       {
+        "name": "cid",
+        "type": "VARCHAR",
+        "description": "For creates and updates: content hash of the new record version."
+       },
+       {
+        "name": "rev",
+        "type": "VARCHAR",
+        "description": "For commits: the repository revision the change was committed in."
+       },
+       {
+        "name": "record",
+        "type": "VARCHAR",
+        "description": "For creates and updates: the full record as JSON text. Query it with DuckDB's JSON functions, e.g. record->>'$.subject.uri'. NULL for deletes, which carry no record."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "For a post: its text."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "The record's own createdAt, as the author's client wrote it; can be backdated."
+       },
+       {
+        "name": "langs",
+        "type": "VARCHAR[]",
+        "description": "For a post: the language tags its client declared."
+       },
+       {
+        "name": "reply_parent_uri",
+        "type": "VARCHAR",
+        "description": "For a reply: AT-URI of the post it replies to."
+       },
+       {
+        "name": "reply_root_uri",
+        "type": "VARCHAR",
+        "description": "For a reply: AT-URI of the thread's first post."
+       },
+       {
+        "name": "embed_type",
+        "type": "VARCHAR",
+        "description": "For a post: what is attached — 'images', 'video', 'external', 'record', 'recordWithMedia' — or NULL."
+       },
+       {
+        "name": "quoted_uri",
+        "type": "VARCHAR",
+        "description": "For a quote post: AT-URI of the quoted record."
+       },
+       {
+        "name": "external_url",
+        "type": "VARCHAR",
+        "description": "For a post with a link card: its URL."
+       },
+       {
+        "name": "image_count",
+        "type": "BIGINT",
+        "description": "For a post: number of attached images (0 when none)."
+       },
+       {
+        "name": "hashtags",
+        "type": "VARCHAR[]",
+        "description": "For a post: its hashtags, without '#'."
+       },
+       {
+        "name": "mentions",
+        "type": "VARCHAR[]",
+        "description": "For a post: DIDs mentioned in its text."
+       },
+       {
+        "name": "links",
+        "type": "VARCHAR[]",
+        "description": "For a post: URLs linked from its text."
+       },
+       {
+        "name": "subject_uri",
+        "type": "VARCHAR",
+        "description": "For a like or repost: AT-URI of the post (or feed) acted on."
+       },
+       {
+        "name": "subject_did",
+        "type": "VARCHAR",
+        "description": "The account acted on: the followed/blocked DID for a follow or block, the author of the liked or reposted record for a like or repost."
+       },
+       {
+        "name": "handle",
+        "type": "VARCHAR",
+        "description": "For an identity event: the handle, when the event carries one."
+       },
+       {
+        "name": "active",
+        "type": "BOOLEAN",
+        "description": "For an account event: whether the account is now active."
+       },
+       {
+        "name": "account_status",
+        "type": "VARCHAR",
+        "description": "For an inactive account: why — e.g. 'deactivated', 'takendown', 'suspended', 'deleted'."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "batch_events",
+       "type": "BIGINT",
+       "description": "Close a batch after this many events",
+       "default": "1000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, 100000]",
+       "pattern": null
+      },
+      {
+       "name": "batch_ms",
+       "type": "BIGINT",
+       "description": "Close a batch after this many milliseconds, even if it is short or empty",
+       "default": "1000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[50, 60000]",
+       "pattern": null
+      },
+      {
+       "name": "collections",
+       "type": "VARCHAR",
+       "description": "Comma-separated record types to keep, e.g. 'app.bsky.feed.post,app.bsky.feed.like'; a trailing '.*' matches a prefix, e.g. 'app.bsky.graph.*' (empty = every collection)",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cursor",
+       "type": "BIGINT",
+       "description": "Resume after this time_us: pass the highest time_us already read, or epoch_us(now() - INTERVAL 10 MINUTE) to replay (0 = start live, now)",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "dids",
+       "type": "VARCHAR",
+       "description": "Comma-separated account DIDs to keep (empty = every account)",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_events",
+       "type": "BIGINT",
+       "description": "Stop after this many events, finishing the commit the last one is in (0 = no cap)",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "seconds",
+       "type": "BIGINT",
+       "description": "How long to listen, wall-clock from when the connection opens, before the scan ends (0 = never: stream batches until the caller stops asking)",
+       "default": "10",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT event_time, did, text, langs FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post') WHERE operation = 'create'",
+      "SELECT collection, operation, count(*) AS events FROM bluesky.main.jetstream(seconds => 5) GROUP BY ALL ORDER BY events DESC",
+      "SELECT lang, count(*) AS posts FROM (SELECT unnest(langs) AS lang FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post', seconds => 60) WHERE event_time >= now() - INTERVAL 1 MINUTE AND event_time < now()) GROUP BY lang ORDER BY posts DESC LIMIT 10",
+      "SELECT tag, count(*) AS uses FROM (SELECT unnest(hashtags) AS tag FROM bluesky.main.jetstream(collections => 'app.bsky.feed.post', seconds => 20)) GROUP BY tag ORDER BY uses DESC LIMIT 15",
+      "SELECT p.author_handle, p.text, j.likes FROM (SELECT subject_uri, count(*) AS likes FROM bluesky.main.jetstream(collections => 'app.bsky.feed.like', seconds => 15) WHERE subject_uri LIKE '%/app.bsky.feed.post/%' GROUP BY subject_uri ORDER BY likes DESC LIMIT 5) j, LATERAL bluesky.main.post(j.subject_uri) p ORDER BY j.likes DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "time_us",
+       "type": "BIGINT",
+       "description": "Jetstream's cursor: microseconds since the Unix epoch at which this Jetstream instance received the event. Strictly increasing, and the value to pass as `cursor` to resume."
+      },
+      {
+       "name": "event_time",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "`time_us` as a timestamp — when the event reached Jetstream."
+      },
+      {
+       "name": "kind",
+       "type": "VARCHAR",
+       "description": "'commit' for a record created, updated or deleted; 'identity' for a handle or DID document change; 'account' for an account activated, deactivated or taken down."
+      },
+      {
+       "name": "did",
+       "type": "VARCHAR",
+       "description": "DID of the repository (account) the event belongs to."
+      },
+      {
+       "name": "operation",
+       "type": "VARCHAR",
+       "description": "For commits: 'create', 'update' or 'delete'. NULL otherwise."
+      },
+      {
+       "name": "collection",
+       "type": "VARCHAR",
+       "description": "For commits: the record type, e.g. 'app.bsky.feed.post', 'app.bsky.feed.like', 'app.bsky.graph.follow'. NULL otherwise."
+      },
+      {
+       "name": "rkey",
+       "type": "VARCHAR",
+       "description": "For commits: the record key within its collection."
+      },
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "For commits: the record's AT-URI (at://<did>/<collection>/<rkey>) — for a post, the key post() and thread() take."
+      },
+      {
+       "name": "cid",
+       "type": "VARCHAR",
+       "description": "For creates and updates: content hash of the new record version."
+      },
+      {
+       "name": "rev",
+       "type": "VARCHAR",
+       "description": "For commits: the repository revision the change was committed in."
+      },
+      {
+       "name": "record",
+       "type": "VARCHAR",
+       "description": "For creates and updates: the full record as JSON text. Query it with DuckDB's JSON functions, e.g. record->>'$.subject.uri'. NULL for deletes, which carry no record."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "For a post: its text."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "The record's own createdAt, as the author's client wrote it; can be backdated."
+      },
+      {
+       "name": "langs",
+       "type": "VARCHAR[]",
+       "description": "For a post: the language tags its client declared."
+      },
+      {
+       "name": "reply_parent_uri",
+       "type": "VARCHAR",
+       "description": "For a reply: AT-URI of the post it replies to."
+      },
+      {
+       "name": "reply_root_uri",
+       "type": "VARCHAR",
+       "description": "For a reply: AT-URI of the thread's first post."
+      },
+      {
+       "name": "embed_type",
+       "type": "VARCHAR",
+       "description": "For a post: what is attached — 'images', 'video', 'external', 'record', 'recordWithMedia' — or NULL."
+      },
+      {
+       "name": "quoted_uri",
+       "type": "VARCHAR",
+       "description": "For a quote post: AT-URI of the quoted record."
+      },
+      {
+       "name": "external_url",
+       "type": "VARCHAR",
+       "description": "For a post with a link card: its URL."
+      },
+      {
+       "name": "image_count",
+       "type": "BIGINT",
+       "description": "For a post: number of attached images (0 when none)."
+      },
+      {
+       "name": "hashtags",
+       "type": "VARCHAR[]",
+       "description": "For a post: its hashtags, without '#'."
+      },
+      {
+       "name": "mentions",
+       "type": "VARCHAR[]",
+       "description": "For a post: DIDs mentioned in its text."
+      },
+      {
+       "name": "links",
+       "type": "VARCHAR[]",
+       "description": "For a post: URLs linked from its text."
+      },
+      {
+       "name": "subject_uri",
+       "type": "VARCHAR",
+       "description": "For a like or repost: AT-URI of the post (or feed) acted on."
+      },
+      {
+       "name": "subject_did",
+       "type": "VARCHAR",
+       "description": "The account acted on: the followed/blocked DID for a follow or block, the author of the liked or reposted record for a like or repost."
+      },
+      {
+       "name": "handle",
+       "type": "VARCHAR",
+       "description": "For an identity event: the handle, when the event carries one."
+      },
+      {
+       "name": "active",
+       "type": "BOOLEAN",
+       "description": "For an account event: whether the account is now active."
+      },
+      {
+       "name": "account_status",
+       "type": "VARCHAR",
+       "description": "For an inactive account: why — e.g. 'deactivated', 'takendown', 'suspended', 'deleted'."
+      }
+     ]
+    },
+    {
+     "name": "follows",
+     "kind": "table",
+     "comment": "Accounts a Bluesky account follows, most recent first",
+     "tags": {
+      "vgi.category": "graph",
+      "vgi.doc_llm": "Who an account follows, most recently followed first. Reach for this to see what an account reads or to find related accounts. For just the number, use `profile().follows_count`.",
+      "vgi.doc_md": "Accounts the given actor follows, most recent first.\n\n### Streaming, and why that matters here\n\nA large account has millions of followers. Rows arrive one API page (100 accounts) at a time, so a `LIMIT` stops the walk early — but an aggregate such as `count(*)` over a large account will walk every page. Use `profile()`'s `followers_count` / `follows_count` for counts.\n\nBecause it streams, this cannot be the inner side of a correlated `LATERAL`.",
+      "vgi.example_queries": [
+       {
+        "description": "Accounts the official Bluesky account follows",
+        "sql": "SELECT handle, display_name FROM bluesky.main.follows('bsky.app') LIMIT 100"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "subject_did",
+        "type": "VARCHAR",
+        "description": "DID of the account whose followers or follows these are."
+       },
+       {
+        "name": "subject_handle",
+        "type": "VARCHAR",
+        "description": "Handle of that account."
+       },
+       {
+        "name": "did",
+        "type": "VARCHAR",
+        "description": "Permanent account identifier (DID); stable across handle changes."
+       },
+       {
+        "name": "handle",
+        "type": "VARCHAR",
+        "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "Free-form display name the account chose."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "Profile bio text."
+       },
+       {
+        "name": "avatar_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the avatar image."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the account's profile was created."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView last indexed this profile."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+       },
+       {
+        "name": "profile_url",
+        "type": "VARCHAR",
+        "description": "Link to the profile in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "actor",
+       "type": "VARCHAR",
+       "description": "Handle, DID, @handle or bsky.app profile URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT handle, display_name FROM bluesky.main.follows('bsky.app') LIMIT 100"
+     ],
+     "result_columns": [
+      {
+       "name": "subject_did",
+       "type": "VARCHAR",
+       "description": "DID of the account whose followers or follows these are."
+      },
+      {
+       "name": "subject_handle",
+       "type": "VARCHAR",
+       "description": "Handle of that account."
+      },
+      {
+       "name": "did",
+       "type": "VARCHAR",
+       "description": "Permanent account identifier (DID); stable across handle changes."
+      },
+      {
+       "name": "handle",
+       "type": "VARCHAR",
+       "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "Free-form display name the account chose."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "Profile bio text."
+      },
+      {
+       "name": "avatar_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the avatar image."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the account's profile was created."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView last indexed this profile."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+      },
+      {
+       "name": "profile_url",
+       "type": "VARCHAR",
+       "description": "Link to the profile in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "thread",
+     "kind": "table",
+     "comment": "A Bluesky post's full conversation: ancestors and replies, one row per post",
+     "tags": {
+      "vgi.category": "posts",
+      "vgi.doc_llm": "The whole conversation around one post, flattened to one row per post with a `depth` column: negative for the posts it replies to, 0 for the post itself, positive for replies. Reach for this to read a discussion, find the most-liked reply, or trace a reply back to the post that started it.",
+      "vgi.doc_md": "Bluesky returns a thread as a tree; this flattens it to rows ordered ancestors-first, then the post, then its replies depth-first.\n\n### Reading `depth`\n\n`0` is the post you asked about. `-1` is its parent, `-2` the grandparent, and so on up to the thread root. `1` is a direct reply, `2` a reply to a reply. `reply_parent_uri` links each row to the row above it in the tree.\n\n### What is left out\n\nDeleted posts and posts hidden by a block have no content, so they produce no row; replies beneath them still appear. Replies deeper than `depth` (default 6) are not fetched — raise it, up to 1000, for long chains.",
+      "vgi.example_queries": [
+       {
+        "description": "The most-liked direct replies to the official account's latest post",
+        "sql": "SELECT author_handle, text, like_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1), depth => 1) WHERE depth = 1 ORDER BY like_count DESC LIMIT 10"
+       },
+       {
+        "description": "Replies under the official account's latest post from its best-followed repliers, biggest first",
+        "sql": "SELECT t.author_handle, t.text, p.followers_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1)) t, LATERAL bluesky.main.profile(t.author_did) p WHERE t.depth > 0 ORDER BY p.followers_count DESC, t.uri LIMIT 10"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "anchor",
+        "type": "VARCHAR",
+        "description": "The post reference exactly as it was passed in, so a LATERAL can join back on its input."
+       },
+       {
+        "name": "depth",
+        "type": "BIGINT",
+        "description": "Position relative to the anchor post: 0 is the anchor, negative numbers are its ancestors (-1 the parent), positive numbers are replies (1 a direct reply)."
+       },
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+       },
+       {
+        "name": "cid",
+        "type": "VARCHAR",
+        "description": "Content hash of this exact version of the post record."
+       },
+       {
+        "name": "author_did",
+        "type": "VARCHAR",
+        "description": "DID of the author."
+       },
+       {
+        "name": "author_handle",
+        "type": "VARCHAR",
+        "description": "Handle of the author at the time of the query."
+       },
+       {
+        "name": "author_display_name",
+        "type": "VARCHAR",
+        "description": "Display name of the author."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "The post's text."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView first saw the post — the trustworthy clock."
+       },
+       {
+        "name": "langs",
+        "type": "VARCHAR[]",
+        "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+       },
+       {
+        "name": "reply_count",
+        "type": "BIGINT",
+        "description": "Replies to this post."
+       },
+       {
+        "name": "repost_count",
+        "type": "BIGINT",
+        "description": "Reposts of this post."
+       },
+       {
+        "name": "like_count",
+        "type": "BIGINT",
+        "description": "Likes of this post."
+       },
+       {
+        "name": "quote_count",
+        "type": "BIGINT",
+        "description": "Quote posts of this post."
+       },
+       {
+        "name": "bookmark_count",
+        "type": "BIGINT",
+        "description": "Times this post has been bookmarked."
+       },
+       {
+        "name": "reply_parent_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post this replies to; NULL for a top-level post."
+       },
+       {
+        "name": "reply_root_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the first post in the thread this reply belongs to."
+       },
+       {
+        "name": "embed_type",
+        "type": "VARCHAR",
+        "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+       },
+       {
+        "name": "quoted_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the quoted post or feed, when this is a quote post."
+       },
+       {
+        "name": "external_url",
+        "type": "VARCHAR",
+        "description": "URL of the attached link card, when there is one."
+       },
+       {
+        "name": "image_count",
+        "type": "BIGINT",
+        "description": "Number of attached images (0 when none)."
+       },
+       {
+        "name": "hashtags",
+        "type": "VARCHAR[]",
+        "description": "Hashtags in the text or the post's tag list, without the '#'."
+       },
+       {
+        "name": "mentions",
+        "type": "VARCHAR[]",
+        "description": "DIDs of accounts mentioned in the text."
+       },
+       {
+        "name": "links",
+        "type": "VARCHAR[]",
+        "description": "URLs linked from the text."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the post."
+       },
+       {
+        "name": "post_url",
+        "type": "VARCHAR",
+        "description": "Link to the post in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR",
+      "BIGINT",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "Post AT-URI or bsky.app post URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "depth",
+       "type": "BIGINT",
+       "description": "Levels of replies to include below the post",
+       "default": "6",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, 1000]",
+       "pattern": null
+      },
+      {
+       "name": "parent_height",
+       "type": "BIGINT",
+       "description": "Levels of ancestors to include above the post",
+       "default": "80",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, 1000]",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT author_handle, text, like_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1), depth => 1) WHERE depth = 1 ORDER BY like_count DESC LIMIT 10",
+      "SELECT t.author_handle, t.text, p.followers_count FROM bluesky.main.thread((SELECT uri FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL LIMIT 1)) t, LATERAL bluesky.main.profile(t.author_did) p WHERE t.depth > 0 ORDER BY p.followers_count DESC, t.uri LIMIT 10"
+     ],
+     "result_columns": [
+      {
+       "name": "anchor",
+       "type": "VARCHAR",
+       "description": "The post reference exactly as it was passed in, so a LATERAL can join back on its input."
+      },
+      {
+       "name": "depth",
+       "type": "BIGINT",
+       "description": "Position relative to the anchor post: 0 is the anchor, negative numbers are its ancestors (-1 the parent), positive numbers are replies (1 a direct reply)."
+      },
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+      },
+      {
+       "name": "cid",
+       "type": "VARCHAR",
+       "description": "Content hash of this exact version of the post record."
+      },
+      {
+       "name": "author_did",
+       "type": "VARCHAR",
+       "description": "DID of the author."
+      },
+      {
+       "name": "author_handle",
+       "type": "VARCHAR",
+       "description": "Handle of the author at the time of the query."
+      },
+      {
+       "name": "author_display_name",
+       "type": "VARCHAR",
+       "description": "Display name of the author."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "The post's text."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView first saw the post — the trustworthy clock."
+      },
+      {
+       "name": "langs",
+       "type": "VARCHAR[]",
+       "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+      },
+      {
+       "name": "reply_count",
+       "type": "BIGINT",
+       "description": "Replies to this post."
+      },
+      {
+       "name": "repost_count",
+       "type": "BIGINT",
+       "description": "Reposts of this post."
+      },
+      {
+       "name": "like_count",
+       "type": "BIGINT",
+       "description": "Likes of this post."
+      },
+      {
+       "name": "quote_count",
+       "type": "BIGINT",
+       "description": "Quote posts of this post."
+      },
+      {
+       "name": "bookmark_count",
+       "type": "BIGINT",
+       "description": "Times this post has been bookmarked."
+      },
+      {
+       "name": "reply_parent_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post this replies to; NULL for a top-level post."
+      },
+      {
+       "name": "reply_root_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the first post in the thread this reply belongs to."
+      },
+      {
+       "name": "embed_type",
+       "type": "VARCHAR",
+       "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+      },
+      {
+       "name": "quoted_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the quoted post or feed, when this is a quote post."
+      },
+      {
+       "name": "external_url",
+       "type": "VARCHAR",
+       "description": "URL of the attached link card, when there is one."
+      },
+      {
+       "name": "image_count",
+       "type": "BIGINT",
+       "description": "Number of attached images (0 when none)."
+      },
+      {
+       "name": "hashtags",
+       "type": "VARCHAR[]",
+       "description": "Hashtags in the text or the post's tag list, without the '#'."
+      },
+      {
+       "name": "mentions",
+       "type": "VARCHAR[]",
+       "description": "DIDs of accounts mentioned in the text."
+      },
+      {
+       "name": "links",
+       "type": "VARCHAR[]",
+       "description": "URLs linked from the text."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the post."
+      },
+      {
+       "name": "post_url",
+       "type": "VARCHAR",
+       "description": "Link to the post in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "followers",
+     "kind": "table",
+     "comment": "Accounts that follow a Bluesky account, most recent first",
+     "tags": {
+      "vgi.category": "graph",
+      "vgi.doc_llm": "Who follows an account, most recent follows first. Reach for this to see an account's audience or recent follower growth. For just the number, use `profile().followers_count` — this lists them one by one and a large account has millions.",
+      "vgi.doc_md": "Accounts following the given actor, most recent first.\n\n### Streaming, and why that matters here\n\nA large account has millions of followers. Rows arrive one API page (100 accounts) at a time, so a `LIMIT` stops the walk early — but an aggregate such as `count(*)` over a large account will walk every page. Use `profile()`'s `followers_count` / `follows_count` for counts.\n\nBecause it streams, this cannot be the inner side of a correlated `LATERAL`.",
+      "vgi.example_queries": [
+       {
+        "description": "The 50 most recent followers of an account",
+        "sql": "SELECT handle, display_name FROM bluesky.main.followers('bsky.app') LIMIT 50"
+       },
+       {
+        "description": "The biggest accounts among the 100 that most recently followed an account",
+        "sql": "SELECT p.handle, p.display_name, p.followers_count FROM (SELECT did FROM bluesky.main.followers('bsky.app') LIMIT 100) f, LATERAL bluesky.main.profile(f.did) p ORDER BY p.followers_count DESC, p.did LIMIT 10"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "subject_did",
+        "type": "VARCHAR",
+        "description": "DID of the account whose followers or follows these are."
+       },
+       {
+        "name": "subject_handle",
+        "type": "VARCHAR",
+        "description": "Handle of that account."
+       },
+       {
+        "name": "did",
+        "type": "VARCHAR",
+        "description": "Permanent account identifier (DID); stable across handle changes."
+       },
+       {
+        "name": "handle",
+        "type": "VARCHAR",
+        "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "Free-form display name the account chose."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "Profile bio text."
+       },
+       {
+        "name": "avatar_url",
+        "type": "VARCHAR",
+        "description": "CDN URL of the avatar image."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the account's profile was created."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView last indexed this profile."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+       },
+       {
+        "name": "profile_url",
+        "type": "VARCHAR",
+        "description": "Link to the profile in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "actor",
+       "type": "VARCHAR",
+       "description": "Handle, DID, @handle or bsky.app profile URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT handle, display_name FROM bluesky.main.followers('bsky.app') LIMIT 50",
+      "SELECT p.handle, p.display_name, p.followers_count FROM (SELECT did FROM bluesky.main.followers('bsky.app') LIMIT 100) f, LATERAL bluesky.main.profile(f.did) p ORDER BY p.followers_count DESC, p.did LIMIT 10"
+     ],
+     "result_columns": [
+      {
+       "name": "subject_did",
+       "type": "VARCHAR",
+       "description": "DID of the account whose followers or follows these are."
+      },
+      {
+       "name": "subject_handle",
+       "type": "VARCHAR",
+       "description": "Handle of that account."
+      },
+      {
+       "name": "did",
+       "type": "VARCHAR",
+       "description": "Permanent account identifier (DID); stable across handle changes."
+      },
+      {
+       "name": "handle",
+       "type": "VARCHAR",
+       "description": "Current handle, e.g. 'bsky.app'. Can change; 'handle.invalid' means its DNS/HTTP proof failed."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "Free-form display name the account chose."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "Profile bio text."
+      },
+      {
+       "name": "avatar_url",
+       "type": "VARCHAR",
+       "description": "CDN URL of the avatar image."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the account's profile was created."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView last indexed this profile."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the account, e.g. '!no-unauthenticated'."
+      },
+      {
+       "name": "profile_url",
+       "type": "VARCHAR",
+       "description": "Link to the profile in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "feed",
+     "kind": "table",
+     "comment": "The posts a Bluesky custom feed is currently serving, in feed order",
+     "tags": {
+      "vgi.category": "feeds",
+      "vgi.doc_llm": "Read a custom feed — such as Discover, or any community feed — as its algorithm serves it to a logged-out visitor, in the feed's own ranking order. Reach for this to see what a feed is surfacing right now. Find feed URIs with `popular_feeds()` or `actor_feeds()`.",
+      "vgi.doc_md": "The posts a feed generator returns, hydrated into full post rows.\n\n### Order is the feed's\n\nRows come back in the order the feed's algorithm ranked them, not by time. Keep that order with `row_number() OVER ()` before you sort by anything else.\n\n### The feed must be a literal\n\nPass the feed as a literal AT-URI or bsky.app feed URL: DuckDB does not accept a subquery as this function's argument. Look the URI up first, then call this with it.\n\n### Availability\n\nA feed is computed by its publisher's own service; the AppView only forwards the request. A feed whose service is down fails, and feeds personalised to a logged-in viewer show their logged-out fallback.",
+      "vgi.example_queries": [
+       {
+        "description": "What the Discover feed is showing right now",
+        "sql": "SELECT author_handle, text, like_count FROM bluesky.main.feed('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot') LIMIT 30"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+       },
+       {
+        "name": "cid",
+        "type": "VARCHAR",
+        "description": "Content hash of this exact version of the post record."
+       },
+       {
+        "name": "author_did",
+        "type": "VARCHAR",
+        "description": "DID of the author."
+       },
+       {
+        "name": "author_handle",
+        "type": "VARCHAR",
+        "description": "Handle of the author at the time of the query."
+       },
+       {
+        "name": "author_display_name",
+        "type": "VARCHAR",
+        "description": "Display name of the author."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "The post's text."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView first saw the post — the trustworthy clock."
+       },
+       {
+        "name": "langs",
+        "type": "VARCHAR[]",
+        "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+       },
+       {
+        "name": "reply_count",
+        "type": "BIGINT",
+        "description": "Replies to this post."
+       },
+       {
+        "name": "repost_count",
+        "type": "BIGINT",
+        "description": "Reposts of this post."
+       },
+       {
+        "name": "like_count",
+        "type": "BIGINT",
+        "description": "Likes of this post."
+       },
+       {
+        "name": "quote_count",
+        "type": "BIGINT",
+        "description": "Quote posts of this post."
+       },
+       {
+        "name": "bookmark_count",
+        "type": "BIGINT",
+        "description": "Times this post has been bookmarked."
+       },
+       {
+        "name": "reply_parent_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post this replies to; NULL for a top-level post."
+       },
+       {
+        "name": "reply_root_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the first post in the thread this reply belongs to."
+       },
+       {
+        "name": "embed_type",
+        "type": "VARCHAR",
+        "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+       },
+       {
+        "name": "quoted_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the quoted post or feed, when this is a quote post."
+       },
+       {
+        "name": "external_url",
+        "type": "VARCHAR",
+        "description": "URL of the attached link card, when there is one."
+       },
+       {
+        "name": "image_count",
+        "type": "BIGINT",
+        "description": "Number of attached images (0 when none)."
+       },
+       {
+        "name": "hashtags",
+        "type": "VARCHAR[]",
+        "description": "Hashtags in the text or the post's tag list, without the '#'."
+       },
+       {
+        "name": "mentions",
+        "type": "VARCHAR[]",
+        "description": "DIDs of accounts mentioned in the text."
+       },
+       {
+        "name": "links",
+        "type": "VARCHAR[]",
+        "description": "URLs linked from the text."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the post."
+       },
+       {
+        "name": "post_url",
+        "type": "VARCHAR",
+        "description": "Link to the post in the Bluesky web app."
+       },
+       {
+        "name": "reason",
+        "type": "VARCHAR",
+        "description": "Why the post is in this feed: 'repost', 'pin', or NULL when it is simply the author's own post."
+       },
+       {
+        "name": "reposted_by_did",
+        "type": "VARCHAR",
+        "description": "DID of the account that reposted it, when reason = 'repost'."
+       },
+       {
+        "name": "reposted_by_handle",
+        "type": "VARCHAR",
+        "description": "Handle of that account."
+       },
+       {
+        "name": "reposted_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When it was reposted, when reason = 'repost'."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "Feed AT-URI or bsky.app feed URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT author_handle, text, like_count FROM bluesky.main.feed('at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/whats-hot') LIMIT 30"
+     ],
+     "result_columns": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+      },
+      {
+       "name": "cid",
+       "type": "VARCHAR",
+       "description": "Content hash of this exact version of the post record."
+      },
+      {
+       "name": "author_did",
+       "type": "VARCHAR",
+       "description": "DID of the author."
+      },
+      {
+       "name": "author_handle",
+       "type": "VARCHAR",
+       "description": "Handle of the author at the time of the query."
+      },
+      {
+       "name": "author_display_name",
+       "type": "VARCHAR",
+       "description": "Display name of the author."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "The post's text."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView first saw the post — the trustworthy clock."
+      },
+      {
+       "name": "langs",
+       "type": "VARCHAR[]",
+       "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+      },
+      {
+       "name": "reply_count",
+       "type": "BIGINT",
+       "description": "Replies to this post."
+      },
+      {
+       "name": "repost_count",
+       "type": "BIGINT",
+       "description": "Reposts of this post."
+      },
+      {
+       "name": "like_count",
+       "type": "BIGINT",
+       "description": "Likes of this post."
+      },
+      {
+       "name": "quote_count",
+       "type": "BIGINT",
+       "description": "Quote posts of this post."
+      },
+      {
+       "name": "bookmark_count",
+       "type": "BIGINT",
+       "description": "Times this post has been bookmarked."
+      },
+      {
+       "name": "reply_parent_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post this replies to; NULL for a top-level post."
+      },
+      {
+       "name": "reply_root_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the first post in the thread this reply belongs to."
+      },
+      {
+       "name": "embed_type",
+       "type": "VARCHAR",
+       "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+      },
+      {
+       "name": "quoted_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the quoted post or feed, when this is a quote post."
+      },
+      {
+       "name": "external_url",
+       "type": "VARCHAR",
+       "description": "URL of the attached link card, when there is one."
+      },
+      {
+       "name": "image_count",
+       "type": "BIGINT",
+       "description": "Number of attached images (0 when none)."
+      },
+      {
+       "name": "hashtags",
+       "type": "VARCHAR[]",
+       "description": "Hashtags in the text or the post's tag list, without the '#'."
+      },
+      {
+       "name": "mentions",
+       "type": "VARCHAR[]",
+       "description": "DIDs of accounts mentioned in the text."
+      },
+      {
+       "name": "links",
+       "type": "VARCHAR[]",
+       "description": "URLs linked from the text."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the post."
+      },
+      {
+       "name": "post_url",
+       "type": "VARCHAR",
+       "description": "Link to the post in the Bluesky web app."
+      },
+      {
+       "name": "reason",
+       "type": "VARCHAR",
+       "description": "Why the post is in this feed: 'repost', 'pin', or NULL when it is simply the author's own post."
+      },
+      {
+       "name": "reposted_by_did",
+       "type": "VARCHAR",
+       "description": "DID of the account that reposted it, when reason = 'repost'."
+      },
+      {
+       "name": "reposted_by_handle",
+       "type": "VARCHAR",
+       "description": "Handle of that account."
+      },
+      {
+       "name": "reposted_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When it was reposted, when reason = 'repost'."
+      }
+     ]
+    },
+    {
+     "name": "all_trends",
+     "kind": "table",
+     "comment": "Bluesky's current trending topics (the scan backing the `trends` table)",
+     "tags": {
+      "vgi.category": "trends",
+      "vgi.doc_llm": "What is trending on Bluesky right now, ranked. Prefer the `trends` table, which scans this and reads as plain SQL; this form exists for the rare case you want the scan itself.",
+      "vgi.doc_md": "Bluesky's current trending topics, up to 25, in rank order.\n\n### Prefer the table\n\nThe `trends` catalog table is backed by this function and returns exactly the same rows; it is named `all_trends` only so the two can coexist in one schema.",
+      "vgi.example_queries": [
+       {
+        "description": "Trending topics, read straight from the scan function",
+        "sql": "SELECT rank, display_name, post_count FROM bluesky.main.all_trends() ORDER BY rank"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "rank",
+        "type": "BIGINT",
+        "description": "Position in Bluesky's trending list, 1 being the top trend."
+       },
+       {
+        "name": "topic",
+        "type": "VARCHAR",
+        "description": "Bluesky's opaque identifier for the trend."
+       },
+       {
+        "name": "display_name",
+        "type": "VARCHAR",
+        "description": "The trend's headline, e.g. 'Justin Verlander retires from MLB'."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "One-sentence summary of what the trend is about."
+       },
+       {
+        "name": "category",
+        "type": "VARCHAR",
+        "description": "Bluesky's category for the trend, e.g. 'sports', 'politics'."
+       },
+       {
+        "name": "status",
+        "type": "VARCHAR",
+        "description": "Where the trend is in its lifecycle, as Bluesky labels it: e.g. 'trending' while growing, 'saturating' near its peak, 'cooling' after it."
+       },
+       {
+        "name": "post_count",
+        "type": "BIGINT",
+        "description": "Count of posts Bluesky has attributed to the trend so far."
+       },
+       {
+        "name": "started_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When Bluesky first detected the trend."
+       },
+       {
+        "name": "actor_handles",
+        "type": "VARCHAR[]",
+        "description": "Handles of accounts Bluesky associates with the trend."
+       },
+       {
+        "name": "trend_url",
+        "type": "VARCHAR",
+        "description": "Link to the trend's feed in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT rank, display_name, post_count FROM bluesky.main.all_trends() ORDER BY rank"
+     ],
+     "result_columns": [
+      {
+       "name": "rank",
+       "type": "BIGINT",
+       "description": "Position in Bluesky's trending list, 1 being the top trend."
+      },
+      {
+       "name": "topic",
+       "type": "VARCHAR",
+       "description": "Bluesky's opaque identifier for the trend."
+      },
+      {
+       "name": "display_name",
+       "type": "VARCHAR",
+       "description": "The trend's headline, e.g. 'Justin Verlander retires from MLB'."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "One-sentence summary of what the trend is about."
+      },
+      {
+       "name": "category",
+       "type": "VARCHAR",
+       "description": "Bluesky's category for the trend, e.g. 'sports', 'politics'."
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "description": "Where the trend is in its lifecycle, as Bluesky labels it: e.g. 'trending' while growing, 'saturating' near its peak, 'cooling' after it."
+      },
+      {
+       "name": "post_count",
+       "type": "BIGINT",
+       "description": "Count of posts Bluesky has attributed to the trend so far."
+      },
+      {
+       "name": "started_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When Bluesky first detected the trend."
+      },
+      {
+       "name": "actor_handles",
+       "type": "VARCHAR[]",
+       "description": "Handles of accounts Bluesky associates with the trend."
+      },
+      {
+       "name": "trend_url",
+       "type": "VARCHAR",
+       "description": "Link to the trend's feed in the Bluesky web app."
+      }
+     ]
+    },
+    {
+     "name": "author_feed",
+     "kind": "table",
+     "comment": "A Bluesky account's posts and reposts, newest first",
+     "tags": {
+      "vgi.category": "posts",
+      "vgi.doc_llm": "Everything one account has posted or reposted, newest first — their profile timeline. Reach for this to analyse what an account talks about, how its posts perform, or how often it posts. Reposts are included and marked `reason = 'repost'`; filter `reason IS NULL` for the account's own posts only.",
+      "vgi.doc_md": "The account's profile timeline, as the app shows it.\n\n### Reposts are in here\n\nA repost appears as the *original* post (with the original author) and `reason = 'repost'`. For only the account's own writing, add `WHERE reason IS NULL`, or `author_did = <their did>`.\n\n### The `filter` argument\n\n`posts_no_replies` drops replies at the source; `posts_with_media` and `posts_with_video` keep only posts with attachments; `posts_and_author_threads` keeps replies only when they continue the author's own thread.\n\n### Streaming\n\nRows arrive 100 at a time, so a `LIMIT` stops early. It cannot be the inner side of a correlated `LATERAL`.",
+      "vgi.example_queries": [
+       {
+        "description": "The official account's 20 most recent original posts",
+        "sql": "SELECT created_at, text, like_count FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL ORDER BY created_at DESC LIMIT 20"
+       },
+       {
+        "description": "Which hashtags an account uses most in its recent posts",
+        "sql": "SELECT tag, count(*) AS uses FROM (SELECT unnest(hashtags) AS tag FROM (SELECT hashtags FROM bluesky.main.author_feed('bsky.app') LIMIT 300)) GROUP BY tag ORDER BY uses DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+       },
+       {
+        "name": "cid",
+        "type": "VARCHAR",
+        "description": "Content hash of this exact version of the post record."
+       },
+       {
+        "name": "author_did",
+        "type": "VARCHAR",
+        "description": "DID of the author."
+       },
+       {
+        "name": "author_handle",
+        "type": "VARCHAR",
+        "description": "Handle of the author at the time of the query."
+       },
+       {
+        "name": "author_display_name",
+        "type": "VARCHAR",
+        "description": "Display name of the author."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "The post's text."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView first saw the post — the trustworthy clock."
+       },
+       {
+        "name": "langs",
+        "type": "VARCHAR[]",
+        "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+       },
+       {
+        "name": "reply_count",
+        "type": "BIGINT",
+        "description": "Replies to this post."
+       },
+       {
+        "name": "repost_count",
+        "type": "BIGINT",
+        "description": "Reposts of this post."
+       },
+       {
+        "name": "like_count",
+        "type": "BIGINT",
+        "description": "Likes of this post."
+       },
+       {
+        "name": "quote_count",
+        "type": "BIGINT",
+        "description": "Quote posts of this post."
+       },
+       {
+        "name": "bookmark_count",
+        "type": "BIGINT",
+        "description": "Times this post has been bookmarked."
+       },
+       {
+        "name": "reply_parent_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post this replies to; NULL for a top-level post."
+       },
+       {
+        "name": "reply_root_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the first post in the thread this reply belongs to."
+       },
+       {
+        "name": "embed_type",
+        "type": "VARCHAR",
+        "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+       },
+       {
+        "name": "quoted_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the quoted post or feed, when this is a quote post."
+       },
+       {
+        "name": "external_url",
+        "type": "VARCHAR",
+        "description": "URL of the attached link card, when there is one."
+       },
+       {
+        "name": "image_count",
+        "type": "BIGINT",
+        "description": "Number of attached images (0 when none)."
+       },
+       {
+        "name": "hashtags",
+        "type": "VARCHAR[]",
+        "description": "Hashtags in the text or the post's tag list, without the '#'."
+       },
+       {
+        "name": "mentions",
+        "type": "VARCHAR[]",
+        "description": "DIDs of accounts mentioned in the text."
+       },
+       {
+        "name": "links",
+        "type": "VARCHAR[]",
+        "description": "URLs linked from the text."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the post."
+       },
+       {
+        "name": "post_url",
+        "type": "VARCHAR",
+        "description": "Link to the post in the Bluesky web app."
+       },
+       {
+        "name": "reason",
+        "type": "VARCHAR",
+        "description": "Why the post is in this feed: 'repost', 'pin', or NULL when it is simply the author's own post."
+       },
+       {
+        "name": "reposted_by_did",
+        "type": "VARCHAR",
+        "description": "DID of the account that reposted it, when reason = 'repost'."
+       },
+       {
+        "name": "reposted_by_handle",
+        "type": "VARCHAR",
+        "description": "Handle of that account."
+       },
+       {
+        "name": "reposted_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When it was reposted, when reason = 'repost'."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR",
+      "BOOLEAN",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "actor",
+       "type": "VARCHAR",
+       "description": "Handle, DID, @handle or bsky.app profile URL",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "filter",
+       "type": "VARCHAR",
+       "description": "Which posts: posts_with_replies (default), posts_no_replies, posts_with_media, posts_and_author_threads, posts_with_video",
+       "default": "\"posts_with_replies\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "posts_with_replies",
+        "posts_no_replies",
+        "posts_with_media",
+        "posts_and_author_threads",
+        "posts_with_video"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "include_pins",
+       "type": "BOOLEAN",
+       "description": "Put the account's pinned post first",
+       "default": "false",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT created_at, text, like_count FROM bluesky.main.author_feed('bsky.app', filter => 'posts_no_replies') WHERE reason IS NULL ORDER BY created_at DESC LIMIT 20",
+      "SELECT tag, count(*) AS uses FROM (SELECT unnest(hashtags) AS tag FROM (SELECT hashtags FROM bluesky.main.author_feed('bsky.app') LIMIT 300)) GROUP BY tag ORDER BY uses DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+      },
+      {
+       "name": "cid",
+       "type": "VARCHAR",
+       "description": "Content hash of this exact version of the post record."
+      },
+      {
+       "name": "author_did",
+       "type": "VARCHAR",
+       "description": "DID of the author."
+      },
+      {
+       "name": "author_handle",
+       "type": "VARCHAR",
+       "description": "Handle of the author at the time of the query."
+      },
+      {
+       "name": "author_display_name",
+       "type": "VARCHAR",
+       "description": "Display name of the author."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "The post's text."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView first saw the post — the trustworthy clock."
+      },
+      {
+       "name": "langs",
+       "type": "VARCHAR[]",
+       "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+      },
+      {
+       "name": "reply_count",
+       "type": "BIGINT",
+       "description": "Replies to this post."
+      },
+      {
+       "name": "repost_count",
+       "type": "BIGINT",
+       "description": "Reposts of this post."
+      },
+      {
+       "name": "like_count",
+       "type": "BIGINT",
+       "description": "Likes of this post."
+      },
+      {
+       "name": "quote_count",
+       "type": "BIGINT",
+       "description": "Quote posts of this post."
+      },
+      {
+       "name": "bookmark_count",
+       "type": "BIGINT",
+       "description": "Times this post has been bookmarked."
+      },
+      {
+       "name": "reply_parent_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post this replies to; NULL for a top-level post."
+      },
+      {
+       "name": "reply_root_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the first post in the thread this reply belongs to."
+      },
+      {
+       "name": "embed_type",
+       "type": "VARCHAR",
+       "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+      },
+      {
+       "name": "quoted_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the quoted post or feed, when this is a quote post."
+      },
+      {
+       "name": "external_url",
+       "type": "VARCHAR",
+       "description": "URL of the attached link card, when there is one."
+      },
+      {
+       "name": "image_count",
+       "type": "BIGINT",
+       "description": "Number of attached images (0 when none)."
+      },
+      {
+       "name": "hashtags",
+       "type": "VARCHAR[]",
+       "description": "Hashtags in the text or the post's tag list, without the '#'."
+      },
+      {
+       "name": "mentions",
+       "type": "VARCHAR[]",
+       "description": "DIDs of accounts mentioned in the text."
+      },
+      {
+       "name": "links",
+       "type": "VARCHAR[]",
+       "description": "URLs linked from the text."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the post."
+      },
+      {
+       "name": "post_url",
+       "type": "VARCHAR",
+       "description": "Link to the post in the Bluesky web app."
+      },
+      {
+       "name": "reason",
+       "type": "VARCHAR",
+       "description": "Why the post is in this feed: 'repost', 'pin', or NULL when it is simply the author's own post."
+      },
+      {
+       "name": "reposted_by_did",
+       "type": "VARCHAR",
+       "description": "DID of the account that reposted it, when reason = 'repost'."
+      },
+      {
+       "name": "reposted_by_handle",
+       "type": "VARCHAR",
+       "description": "Handle of that account."
+      },
+      {
+       "name": "reposted_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When it was reposted, when reason = 'repost'."
+      }
+     ]
+    },
+    {
+     "name": "search_posts",
+     "kind": "table",
+     "comment": "Full-text search over Bluesky posts",
+     "tags": {
+      "vgi.category": "posts",
+      "vgi.doc_llm": "Search every public Bluesky post by keyword, newest first (or by engagement with `sort => 'top'`); returns at most 100 posts per call. This is the way in when you have a topic rather than an account or a post: what people are saying about something, who is saying it, and how much it is being shared. Narrow with `author`, `lang`, `tag`, `domain`, `since` and `until` — or with an ordinary WHERE on `created_at` / `author_handle`, which is pushed to the API.",
+      "vgi.doc_md": "Bluesky's full-text post search.\n\n### Query syntax\n\nThe query string supports Bluesky's search operators — `from:handle`, `mentions:handle`, `lang:en`, `domain:example.com`, `#hashtag`, `\"exact phrase\"` — and each also has a named argument.\n\n### Filters that are pushed to the API\n\n`WHERE author_handle = '...'` becomes the endpoint's `author` filter. An upper bound on `created_at` becomes `until`. A lower bound becomes `since` only when `indexed_at` is bounded too, because the endpoint filters on the earlier of the two timestamps — pass `since =>` explicitly to narrow by time at the source.\n\n### At most 100 posts per search\n\nBluesky serves the first page of search results anonymously but refuses (HTTP 403) to page further without a login, so each call returns at most 100 posts. To see more, narrow the search — by `since`/`until` windows, `author`, `lang` or `tag` — and union several calls. This is a sample of a topic, not a census.\n\n### Freshness\n\nSearch is served uncached by the origin; pass `cache_ttl => N` to cache.",
+      "vgi.example_queries": [
+       {
+        "description": "The latest posts mentioning DuckDB",
+        "sql": "SELECT created_at, author_handle, text FROM bluesky.main.search_posts('duckdb') LIMIT 25"
+       },
+       {
+        "description": "The best-followed accounts posting about DuckDB, with how many of the latest 100 matches each wrote",
+        "sql": "SELECT p.handle, p.followers_count, count(*) AS posts FROM (SELECT author_did FROM bluesky.main.search_posts('duckdb') LIMIT 100) s, LATERAL bluesky.main.profile(s.author_did) p GROUP BY p.handle, p.followers_count ORDER BY p.followers_count DESC, p.handle LIMIT 10"
+       },
+       {
+        "description": "The most-engaged posts on a topic this week",
+        "sql": "SELECT author_handle, text, like_count, repost_count FROM bluesky.main.search_posts('duckdb', sort => 'top', since => CAST(current_date - 7 AS VARCHAR)) ORDER BY like_count DESC LIMIT 20"
+       },
+       {
+        "description": "Who posted most about a topic among the latest 100 matches",
+        "sql": "SELECT author_handle, count(*) AS posts FROM bluesky.main.search_posts('duckdb') GROUP BY author_handle ORDER BY posts DESC LIMIT 10"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+       },
+       {
+        "name": "cid",
+        "type": "VARCHAR",
+        "description": "Content hash of this exact version of the post record."
+       },
+       {
+        "name": "author_did",
+        "type": "VARCHAR",
+        "description": "DID of the author."
+       },
+       {
+        "name": "author_handle",
+        "type": "VARCHAR",
+        "description": "Handle of the author at the time of the query."
+       },
+       {
+        "name": "author_display_name",
+        "type": "VARCHAR",
+        "description": "Display name of the author."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "The post's text."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+       },
+       {
+        "name": "indexed_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the AppView first saw the post — the trustworthy clock."
+       },
+       {
+        "name": "langs",
+        "type": "VARCHAR[]",
+        "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+       },
+       {
+        "name": "reply_count",
+        "type": "BIGINT",
+        "description": "Replies to this post."
+       },
+       {
+        "name": "repost_count",
+        "type": "BIGINT",
+        "description": "Reposts of this post."
+       },
+       {
+        "name": "like_count",
+        "type": "BIGINT",
+        "description": "Likes of this post."
+       },
+       {
+        "name": "quote_count",
+        "type": "BIGINT",
+        "description": "Quote posts of this post."
+       },
+       {
+        "name": "bookmark_count",
+        "type": "BIGINT",
+        "description": "Times this post has been bookmarked."
+       },
+       {
+        "name": "reply_parent_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the post this replies to; NULL for a top-level post."
+       },
+       {
+        "name": "reply_root_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the first post in the thread this reply belongs to."
+       },
+       {
+        "name": "embed_type",
+        "type": "VARCHAR",
+        "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+       },
+       {
+        "name": "quoted_uri",
+        "type": "VARCHAR",
+        "description": "AT-URI of the quoted post or feed, when this is a quote post."
+       },
+       {
+        "name": "external_url",
+        "type": "VARCHAR",
+        "description": "URL of the attached link card, when there is one."
+       },
+       {
+        "name": "image_count",
+        "type": "BIGINT",
+        "description": "Number of attached images (0 when none)."
+       },
+       {
+        "name": "hashtags",
+        "type": "VARCHAR[]",
+        "description": "Hashtags in the text or the post's tag list, without the '#'."
+       },
+       {
+        "name": "mentions",
+        "type": "VARCHAR[]",
+        "description": "DIDs of accounts mentioned in the text."
+       },
+       {
+        "name": "links",
+        "type": "VARCHAR[]",
+        "description": "URLs linked from the text."
+       },
+       {
+        "name": "labels",
+        "type": "VARCHAR[]",
+        "description": "Moderation labels applied to the post."
+       },
+       {
+        "name": "post_url",
+        "type": "VARCHAR",
+        "description": "Link to the post in the Bluesky web app."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "query",
+       "type": "VARCHAR",
+       "description": "Search query; supports Bluesky's syntax, e.g. 'from:bsky.app'",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "description": "Only posts by this handle or DID",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cache_ttl",
+       "type": "BIGINT",
+       "description": "Seconds to cache results (0 = off; search is live)",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "domain",
+       "type": "VARCHAR",
+       "description": "Only posts linking to this domain",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "lang",
+       "type": "VARCHAR",
+       "description": "Only posts in this language, e.g. 'en'",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "mentions",
+       "type": "VARCHAR",
+       "description": "Only posts mentioning this handle or DID",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "since",
+       "type": "VARCHAR",
+       "description": "Only posts at or after this moment, e.g. '2026-09-01'",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "sort",
+       "type": "VARCHAR",
+       "description": "'latest' (newest first) or 'top' (by engagement)",
+       "default": "\"latest\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "latest",
+        "top"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "tag",
+       "type": "VARCHAR",
+       "description": "Only posts with this hashtag (without '#')",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "until",
+       "type": "VARCHAR",
+       "description": "Only posts before this moment, e.g. '2026-09-01T12:00:00Z'",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "description": "Only posts linking to this URL",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT created_at, author_handle, text FROM bluesky.main.search_posts('duckdb') LIMIT 25",
+      "SELECT p.handle, p.followers_count, count(*) AS posts FROM (SELECT author_did FROM bluesky.main.search_posts('duckdb') LIMIT 100) s, LATERAL bluesky.main.profile(s.author_did) p GROUP BY p.handle, p.followers_count ORDER BY p.followers_count DESC, p.handle LIMIT 10",
+      "SELECT author_handle, text, like_count, repost_count FROM bluesky.main.search_posts('duckdb', sort => 'top', since => CAST(current_date - 7 AS VARCHAR)) ORDER BY like_count DESC LIMIT 20",
+      "SELECT author_handle, count(*) AS posts FROM bluesky.main.search_posts('duckdb') GROUP BY author_handle ORDER BY posts DESC LIMIT 10"
+     ],
+     "result_columns": [
+      {
+       "name": "uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post (at://<did>/app.bsky.feed.post/<rkey>); the key post() and thread() take."
+      },
+      {
+       "name": "cid",
+       "type": "VARCHAR",
+       "description": "Content hash of this exact version of the post record."
+      },
+      {
+       "name": "author_did",
+       "type": "VARCHAR",
+       "description": "DID of the author."
+      },
+      {
+       "name": "author_handle",
+       "type": "VARCHAR",
+       "description": "Handle of the author at the time of the query."
+      },
+      {
+       "name": "author_display_name",
+       "type": "VARCHAR",
+       "description": "Display name of the author."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "The post's text."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the author's client says the post was written. Client-supplied, so it can be backdated; NULL when unrepresentable."
+      },
+      {
+       "name": "indexed_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the AppView first saw the post — the trustworthy clock."
+      },
+      {
+       "name": "langs",
+       "type": "VARCHAR[]",
+       "description": "BCP-47 language tags the author's client declared, e.g. ['en']."
+      },
+      {
+       "name": "reply_count",
+       "type": "BIGINT",
+       "description": "Replies to this post."
+      },
+      {
+       "name": "repost_count",
+       "type": "BIGINT",
+       "description": "Reposts of this post."
+      },
+      {
+       "name": "like_count",
+       "type": "BIGINT",
+       "description": "Likes of this post."
+      },
+      {
+       "name": "quote_count",
+       "type": "BIGINT",
+       "description": "Quote posts of this post."
+      },
+      {
+       "name": "bookmark_count",
+       "type": "BIGINT",
+       "description": "Times this post has been bookmarked."
+      },
+      {
+       "name": "reply_parent_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the post this replies to; NULL for a top-level post."
+      },
+      {
+       "name": "reply_root_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the first post in the thread this reply belongs to."
+      },
+      {
+       "name": "embed_type",
+       "type": "VARCHAR",
+       "description": "What is attached: 'images', 'video', 'external' (link card), 'record' (quote post), 'recordWithMedia', or NULL for plain text."
+      },
+      {
+       "name": "quoted_uri",
+       "type": "VARCHAR",
+       "description": "AT-URI of the quoted post or feed, when this is a quote post."
+      },
+      {
+       "name": "external_url",
+       "type": "VARCHAR",
+       "description": "URL of the attached link card, when there is one."
+      },
+      {
+       "name": "image_count",
+       "type": "BIGINT",
+       "description": "Number of attached images (0 when none)."
+      },
+      {
+       "name": "hashtags",
+       "type": "VARCHAR[]",
+       "description": "Hashtags in the text or the post's tag list, without the '#'."
+      },
+      {
+       "name": "mentions",
+       "type": "VARCHAR[]",
+       "description": "DIDs of accounts mentioned in the text."
+      },
+      {
+       "name": "links",
+       "type": "VARCHAR[]",
+       "description": "URLs linked from the text."
+      },
+      {
+       "name": "labels",
+       "type": "VARCHAR[]",
+       "description": "Moderation labels applied to the post."
+      },
+      {
+       "name": "post_url",
+       "type": "VARCHAR",
+       "description": "Link to the post in the Bluesky web app."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 1,
+  "views": 0,
+  "scalar_functions": 0,
+  "table_functions": 16,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 45,
+  "executable_examples": 9,
+  "agent_tasks": 18,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 79,
+  "level": "L0"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 9,
+  "passed": 9,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-bluesky@v0.5.1 vgi-bluesky",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-01T06:10:31+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

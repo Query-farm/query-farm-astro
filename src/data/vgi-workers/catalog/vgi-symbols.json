@@ -1,0 +1,1818 @@
+{
+ "slug": "symbols",
+ "repo": "vgi-symbols",
+ "repo_url": "https://github.com/Query-farm/vgi-symbols",
+ "catalog": "symbols",
+ "language": "Rust",
+ "title": "Native Symbolication",
+ "tagline": "Native stack symbolication in DuckDB with SQL — resolve (build_id, address) to function/file/line from DWARF and PDB debug info, with a stateful cache. A VGI worker.",
+ "subtitle": "Resolve stack-frame addresses to function names, source lines and inlined call chains using DWARF and PDB debug info.",
+ "summary": "Native (DWARF/PDB) symbolication as a bulk SQL JOIN over (build_id, address) frames, backed by a persistent build-id-keyed debug-info cache.",
+ "doc_md": "# symbols\n\nNative **symbolication** as a SQL JOIN: turn a column of `(build_id, address)` stack frames into `function` + `file` + `line` plus the **inlined call chain**, by parsing DWARF (ELF / Mach-O / dSYM) and Windows PDB — the same resolution as `addr2line` / `llvm-symbolizer`, but over millions of frames in-engine and backed by a **persistent, build-id-keyed debug-info cache** so each debug module is parsed exactly once.\n\nReach for it to make stack traces, CPU/heap profiles, and crash dumps readable directly in SQL. Addresses are **module-relative** (the caller subtracts the load base); local symbol sources are zero-egress while remote ones (`debuginfod` / `s3` / `http`) are opt-in and off by default; and resolution is total — a missing or malformed module yields a per-row status, never a dropped row. The upstream feeders are `vgi-minidump`, `vgi-pprof`, and `vgi-perf`.\n\n## Sources and references\n\n- [DWARF Debugging Information Format](https://dwarfstd.org/) — the debug-info standard read from ELF, Mach-O and dSYM files.\n- [The PDB File Format (LLVM)](https://llvm.org/docs/PDB/index.html) — the Windows program-database format used for PE modules.\n- [debuginfod](https://sourceware.org/elfutils/Debuginfod.html) — the build-id-keyed debug-info server protocol behind the opt-in `debuginfod` source kind.\n- [`addr2line`](https://docs.rs/addr2line) / [`gimli`](https://docs.rs/gimli) and [`pdb-addr2line`](https://docs.rs/pdb-addr2line) — the Rust DWARF and PDB resolvers the engine is built on.",
+ "keywords": [
+  "symbolication",
+  "symbolicate",
+  "addr2line",
+  "llvm-symbolizer",
+  "DWARF",
+  "PDB",
+  "debug info",
+  "build-id",
+  "debug-id",
+  "stack frame",
+  "inline frames",
+  "demangle",
+  "minidump",
+  "pprof",
+  "perf",
+  "profiling",
+  "crash",
+  "DFIR",
+  "function name",
+  "source line",
+  "debuginfod",
+  "symbol cache"
+ ],
+ "categories": [
+  "Resolution",
+  "Demangling",
+  "Modules",
+  "Cache",
+  "Sources"
+ ],
+ "topics": [
+  "addr2line",
+  "apache-arrow",
+  "debuginfo",
+  "dfir",
+  "duckdb",
+  "dwarf",
+  "pdb",
+  "profiling",
+  "rust",
+  "sql",
+  "symbolication",
+  "vgi"
+ ],
+ "license": "MIT",
+ "source_url": "https://github.com/Query-farm/vgi-symbols",
+ "release": {
+  "tag": "v0.5.0",
+  "published_at": "2026-11-25T20:31:12Z",
+  "assets": [
+   {
+    "name": "vgi-symbols-v0.5.0-linux_amd64.tar.gz",
+    "platform": "linux_amd64",
+    "url": "https://github.com/Query-farm/vgi-symbols/releases/download/v0.5.0/vgi-symbols-v0.5.0-linux_amd64.tar.gz"
+   },
+   {
+    "name": "vgi-symbols-v0.5.0-linux_arm64.tar.gz",
+    "platform": "linux_arm64",
+    "url": "https://github.com/Query-farm/vgi-symbols/releases/download/v0.5.0/vgi-symbols-v0.5.0-linux_arm64.tar.gz"
+   },
+   {
+    "name": "vgi-symbols-v0.5.0-osx_arm64.tar.gz",
+    "platform": "osx_arm64",
+    "url": "https://github.com/Query-farm/vgi-symbols/releases/download/v0.5.0/vgi-symbols-v0.5.0-osx_arm64.tar.gz"
+   },
+   {
+    "name": "vgi-symbols-v0.5.0-windows_amd64.tar.gz",
+    "platform": "windows_amd64",
+    "url": "https://github.com/Query-farm/vgi-symbols/releases/download/v0.5.0/vgi-symbols-v0.5.0-windows_amd64.tar.gz"
+   },
+   {
+    "name": "vgi-symbols-v0.5.0-windows_amd64.zip",
+    "platform": "windows_amd64",
+    "url": "https://github.com/Query-farm/vgi-symbols/releases/download/v0.5.0/vgi-symbols-v0.5.0-windows_amd64.zip"
+   }
+  ],
+  "versions": [
+   "v0.5.0",
+   "v0.4.4",
+   "v0.4.3",
+   "v0.4.2",
+   "v0.4.0",
+   "v0.3.0",
+   "v0.2.1",
+   "v0.2.0",
+   "v0.1.1"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-symbols",
+ "run": {
+  "method": "binary",
+  "command": "./symbols-worker",
+  "location_example": "github-auto://Query-farm/vgi-symbols@v0.5.0",
+  "github_auto": "github-auto://Query-farm/vgi-symbols@v0.5.0"
+ },
+ "readme_sql": "INSTALL vgi FROM community;\nLOAD vgi;\n\nATTACH 'symbols' AS symbols (TYPE vgi, LOCATION 'github-auto://Query-farm/vgi-symbols@v0.5.0');\n\n-- Symbolicate one module-relative frame to its function name and resolution status.\nSELECT (symbols.main.symbolicate('e4c1f2b9', 303600)).function AS function, (symbols.main.symbolicate('e4c1f2b9', 303600)).status AS status;\n\n-- Bulk-symbolicate a frame column: resolve each (build_id, address) to its innermost\n-- function name for a flamegraph or GROUP BY key.\nSELECT f.build_id, f.address, symbols.main.function_name(f.build_id, f.address) AS function FROM stack_frames f;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "Register a local, zero-egress directory of debug files and capture its source_id.",
+   "sql": "SELECT source_id FROM symbols.main.add_source('dir', path => '/srv/debug')"
+  },
+  {
+   "title": null,
+   "description": "Symbolicate one module-relative frame to its function name and resolution status.",
+   "sql": "SELECT (symbols.main.symbolicate('e4c1f2b9', 303600)).function AS function, (symbols.main.symbolicate('e4c1f2b9', 303600)).status AS status"
+  },
+  {
+   "title": null,
+   "description": "Bulk-symbolicate a frame column: resolve each (build_id, address) to its innermost function name for a flamegraph or GROUP BY key.",
+   "sql": "SELECT f.build_id, f.address, symbols.main.function_name(f.build_id, f.address) AS function FROM stack_frames f"
+  },
+  {
+   "title": null,
+   "description": "Demangle a raw Itanium C++ linkage name to its readable form.",
+   "sql": "SELECT symbols.main.demangle('_ZN3foo3barEv') AS name"
+  },
+  {
+   "title": null,
+   "description": "Watch the build-id-keyed cache: the hottest resident debug modules first.",
+   "sql": "SELECT debug_id, name, bytes_resident FROM symbols.main.cache_status() ORDER BY bytes_resident DESC"
+  },
+  {
+   "title": null,
+   "description": "Find the local, zero-egress source kinds that are not registered yet (source_kinds anti-joined to sources()), with the add_source argument each one needs; returns dir and glob on a fresh worker, and only glob once a dir source is added.",
+   "sql": "SELECT k.kind, k.locator_arg FROM symbols.main.source_kinds AS k WHERE k.egress = false AND k.kind NOT IN (SELECT s.kind FROM symbols.main.sources() AS s) ORDER BY k.kind"
+  },
+  {
+   "title": null,
+   "description": "List the local, zero-egress source kinds and the add_source argument that locates each.",
+   "sql": "SELECT kind, locator_arg FROM symbols.main.source_kinds WHERE egress = false ORDER BY kind"
+  },
+  {
+   "title": null,
+   "description": "Show every source kind with whether registering it crosses the trust boundary.",
+   "sql": "SELECT kind, locality, egress FROM symbols.main.source_kinds ORDER BY egress, kind"
+  },
+  {
+   "title": null,
+   "description": "Audit the registered symbol sources in resolve order, including whether each is enabled and whether using it crosses the trust boundary (egress). Returns no rows until a source is registered with add_source; pass enabled_only => true to list only active sources.",
+   "sql": "SELECT source_id, kind, location, enabled, egress FROM symbols.main.sources();"
+  },
+  {
+   "title": null,
+   "description": "Deregister the symbol source with id 'src0'; dropped is false if no such source was registered.",
+   "sql": "SELECT dropped FROM symbols.main.drop_source('src0')"
+  },
+  {
+   "title": null,
+   "description": "List the debug modules the worker has parsed and the manifest knows about, hottest first. Returns no rows on a cold worker (nothing parsed yet); pass resident_only => true to skip evicted/manifest-only entries.",
+   "sql": "SELECT debug_id, name, bytes_resident, rows_resolved FROM symbols.main.cache_status() ORDER BY bytes_resident DESC;"
+  },
+  {
+   "title": null,
+   "description": "Clear the entire resident cache (keeping the manifest) and report the bytes reclaimed; 0 on a cold worker with nothing resident.",
+   "sql": "SELECT bytes_freed FROM symbols.main.cache_evict()"
+  },
+  {
+   "title": null,
+   "description": "Triage a debug file by filesystem path: save a committed Mach-O dSYM fixture to the current directory, then inspect it by path (one row; zero rows if the path is missing or not a debug file).",
+   "sql": "COPY (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf')) TO 'macho_inline.dwarf' (FORMAT blob);\nSELECT format, debug_id, has_line_table FROM symbols.main.module_info('macho_inline.dwarf');"
+  },
+  {
+   "title": null,
+   "description": "Check that a downloaded debug file belongs to the build that crashed: compare its module_info debug_id with the debug-ids a crash report lists. One verdict row per crash module: matches is true for the build the file was produced from and false for any other build.",
+   "sql": "SET VARIABLE symbols_debug_file = (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf'));\nSELECT crash.crash_module, coalesce(d.debug_id = crash.debug_id, false) AS matches, d.debug_id AS debug_file_debug_id, d.format, d.arch, d.has_line_table FROM (VALUES ('compute', '4930eb84c7b63ef6a97fbdcdd473f5a30'), ('inline', '76ff8518da153e64a8403892fcbf11250')) AS crash(crash_module, debug_id) LEFT JOIN symbols.main.module_info(getvariable('symbols_debug_file')) AS d ON true ORDER BY crash.crash_module;"
+  },
+  {
+   "title": null,
+   "description": "Get the length of the inlined call chain (innermost-first, physical frame excluded) at module-relative address 303600 in build-id 'e4c1f2b9'; 0 until the address has both symbols and inlining.",
+   "sql": "SELECT length(symbols.main.inline_frames('e4c1f2b9', 303600)) AS inline_depth"
+  },
+  {
+   "title": null,
+   "description": "Resolve a frame (build-id 'e4c1f2b9', module-relative address 303600) to just its innermost function name; returns NULL until a symbol source for that build-id is registered with add_source.",
+   "sql": "SELECT symbols.main.function_name('e4c1f2b9', 303600) AS function"
+  }
+ ],
+ "agent_tasks": [
+  "Using the worker's demangle function, turn the mangled Itanium C++ linkage name '_ZN3foo3barEv' into its readable name (it should read 'foo::bar'). Return only the single demangled string.",
+  "The demangle function returns any name that is not actually mangled unchanged. Show what it returns for the plain name 'main'.",
+  "This worker has no symbol sources registered yet, so nothing can be resolved. Symbolicate the frame with build_id 'deadbeef' and module-relative address 4096 and report just the resolution status of the result (it will be 'not_found' because no matching debug file is available).",
+  "With no symbol sources registered, resolving any address yields no name. Resolve the innermost function name for build_id 'deadbeef' at module-relative address 4096 — the result should be NULL.",
+  "The inline_frames function returns just the inlined call chain (a list) at a frame. With no symbol sources registered, the chain for build_id 'deadbeef' at module-relative address 4096 is empty. Report the length of that list (it should be 0).",
+  "Use the module_info table function to inspect the debug file at the path '/no/such/file.debug'. Because that path does not exist, module_info returns no rows. Report how many rows it returns (it should be 0).",
+  "The worker exposes a browsable reference table of the symbol-source kinds add_source accepts. Using it, count how many source kinds are local (they do not cross the trust boundary, i.e. egress is false). Return the count.",
+  "How many symbol sources are currently registered on this freshly attached worker? List them with the sources function and return the count (it should be 0 until add_source is called).",
+  "This worker keeps a persistent, build-id-keyed debug-info cache. Using the cache_status table function, confirm the cache is queryable and report how many debug modules are currently cached (it may well be zero on a freshly attached worker).",
+  "Clear the worker's entire resident debug-info cache using cache_evict (with no argument) and report how many bytes were freed. On a cold worker with nothing resident this is 0.",
+  "Try to drop a symbol source whose id is 'no_such_source'. Since no source with that id was registered, report whether one was actually removed (it should be false).",
+  "Register a local, zero-egress directory symbol source pointing at the directory '/srv/debug' so the worker can find debug files there. Use the add_source function with the appropriate kind and locator argument, then confirm a source is now registered."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Symbolication functions: symbolicate frames, demangle names, inspect modules, manage the debug-info cache and symbol sources.",
+   "tags": {
+    "category": "symbolication",
+    "domain": "observability",
+    "topic": "native-debug-info",
+    "vgi.categories": [
+     {
+      "name": "Resolution",
+      "description": "Turn module-relative (build_id, address) frames into functions, source locations, and inline call chains — one at a time or in bulk."
+     },
+     {
+      "name": "Demangling",
+      "description": "Turn raw mangled linkage names into readable function names, independent of any module."
+     },
+     {
+      "name": "Modules",
+      "description": "Inspect a candidate debug file's identity and capabilities without resolving or caching it."
+     },
+     {
+      "name": "Cache",
+      "description": "Observe and control the persistent, build-id-keyed debug-info cache."
+     },
+     {
+      "name": "Sources",
+      "description": "Register, audit, and remove the symbol sources debug files are drawn from."
+     }
+    ],
+    "vgi.doc_llm": "The single schema for the `symbols` worker; the catalog name matches the ATTACH name, so qualify calls as `symbols.main.<function>(...)`. It groups the symbolication surface — turning module-relative `(build_id, address)` frames into functions, source locations, and inline call chains — together with the persistent debug-info cache that backs it and the registry of symbol sources it draws debug files from.",
+    "vgi.doc_md": "## `symbols.main`\n\nNative symbolication as a SQL surface: turn module-relative `(build_id, address)` frames into function names, source locations, and inlined call chains by parsing DWARF and PDB debug info — the way `addr2line` and `llvm-symbolizer` do, but as a JOIN.\n\nQualify calls as `symbols.main.<function>(...)` — the catalog name matches the ATTACH name. Resolution is backed by a persistent, build-id-keyed debug-info cache, so each module is parsed once and reused across queries.\n\nDebug files are drawn from registered **symbol sources**: local directories are zero-egress, while remote sources are opt-in.",
+    "vgi.example_queries": [
+     {
+      "description": "Register a local, zero-egress directory of debug files and capture its source_id.",
+      "sql": "SELECT source_id FROM symbols.main.add_source('dir', path => '/srv/debug')"
+     },
+     {
+      "description": "Symbolicate one module-relative frame to its function name and resolution status.",
+      "sql": "SELECT (symbols.main.symbolicate('e4c1f2b9', 303600)).function AS function, (symbols.main.symbolicate('e4c1f2b9', 303600)).status AS status"
+     },
+     {
+      "description": "Bulk-symbolicate a frame column: resolve each (build_id, address) to its innermost function name for a flamegraph or GROUP BY key.",
+      "sql": "SELECT f.build_id, f.address, symbols.main.function_name(f.build_id, f.address) AS function FROM stack_frames f"
+     },
+     {
+      "description": "Demangle a raw Itanium C++ linkage name to its readable form.",
+      "sql": "SELECT symbols.main.demangle('_ZN3foo3barEv') AS name"
+     },
+     {
+      "description": "Watch the build-id-keyed cache: the hottest resident debug modules first.",
+      "sql": "SELECT debug_id, name, bytes_resident FROM symbols.main.cache_status() ORDER BY bytes_resident DESC"
+     },
+     {
+      "description": "Find the local, zero-egress source kinds that are not registered yet (source_kinds anti-joined to sources()), with the add_source argument each one needs; returns dir and glob on a fresh worker, and only glob once a dir source is added.",
+      "sql": "SELECT k.kind, k.locator_arg FROM symbols.main.source_kinds AS k WHERE k.egress = false AND k.kind NOT IN (SELECT s.kind FROM symbols.main.sources() AS s) ORDER BY k.kind"
+     }
+    ],
+    "vgi.keywords": [
+     "symbolicate",
+     "function_name",
+     "inline_frames",
+     "demangle",
+     "module_info",
+     "cache_status",
+     "cache_evict",
+     "add_source",
+     "sources",
+     "drop_source",
+     "DWARF",
+     "PDB",
+     "build-id"
+    ],
+    "vgi.title": "Symbolication Functions"
+   },
+   "tables": [
+    {
+     "name": "source_kinds",
+     "kind": "view",
+     "comment": "Reference registry of the five symbol-source kinds add_source accepts, with each kind's locality, egress posture, and locator argument.",
+     "tags": {
+      "domain": "observability",
+      "vgi.category": "Sources",
+      "vgi.doc_llm": "A static lookup table of the five symbol-source kinds the `add_source` function accepts, so an agent can discover valid inputs before registering a source. One row per kind with: `kind` (dir / glob / debuginfod / s3 / http), `locality` ('local' for zero-egress filesystem sources, 'remote' for opt-in network sources), `egress` (true when using the kind crosses the trust boundary), `locator_arg` (which `add_source` named argument locates it — `path`, `url`, or `bucket`), and a one-line `description`. Filter `egress = false` for the air-gap-safe local kinds, or read `locator_arg` to learn which argument a given kind needs.",
+      "vgi.doc_md": "## `source_kinds`\n\nA browsable, credential-free registry of the five symbol-source kinds `add_source` accepts — read it to discover valid inputs before registering a source.\n\nEach row is one kind:\n\n- **kind** — `dir`, `glob`, `debuginfod`, `s3`, or `http`.\n- **locality** — `local` (zero-egress filesystem) or `remote` (opt-in network).\n- **egress** — true when using the kind crosses the trust boundary.\n- **locator_arg** — the `add_source` named argument that locates it (`path` / `url` / `bucket`).\n- **description** — a one-line explanation.\n\nFilter `egress = false` for the local kinds, or read `locator_arg` to learn which argument a kind needs.",
+      "vgi.example_queries": [
+       {
+        "description": "List the local, zero-egress source kinds and the add_source argument that locates each.",
+        "sql": "SELECT kind, locator_arg FROM symbols.main.source_kinds WHERE egress = false ORDER BY kind"
+       },
+       {
+        "description": "Show every source kind with whether registering it crosses the trust boundary.",
+        "sql": "SELECT kind, locality, egress FROM symbols.main.source_kinds ORDER BY egress, kind"
+       },
+       {
+        "description": "Find the local, zero-egress source kinds that are not registered yet (source_kinds anti-joined to sources()), with the add_source argument each one needs; returns dir and glob on a fresh worker, and only glob once a dir source is added.",
+        "sql": "SELECT k.kind, k.locator_arg FROM symbols.main.source_kinds AS k WHERE k.egress = false AND k.kind NOT IN (SELECT s.kind FROM symbols.main.sources() AS s) ORDER BY k.kind"
+       }
+      ],
+      "vgi.keywords": [
+       "source kinds",
+       "add_source",
+       "dir",
+       "glob",
+       "debuginfod",
+       "s3",
+       "http",
+       "egress",
+       "data residency",
+       "locator",
+       "reference",
+       "vocabulary"
+      ],
+      "vgi.title": "Symbol Source Kinds"
+     },
+     "columns": [
+      {
+       "name": "kind",
+       "type": "VARCHAR",
+       "comment": "The source kind token passed as add_source's first argument: dir / glob / debuginfod / s3 / http.",
+       "nullable": true
+      },
+      {
+       "name": "locality",
+       "type": "VARCHAR",
+       "comment": "'local' for zero-egress filesystem sources, 'remote' for opt-in network sources.",
+       "nullable": true
+      },
+      {
+       "name": "egress",
+       "type": "BOOLEAN",
+       "comment": "True when using the kind crosses the trust boundary (a remote source).",
+       "nullable": true
+      },
+      {
+       "name": "locator_arg",
+       "type": "VARCHAR",
+       "comment": "The add_source named argument that locates the source: path, url, or bucket.",
+       "nullable": true
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "comment": "A one-line explanation of the source kind.",
+       "nullable": true
+      }
+     ],
+     "constraints": []
+    }
+   ],
+   "functions": [
+    {
+     "name": "sources",
+     "kind": "table",
+     "comment": "List the registered symbol sources (source_id, kind, location, enabled, egress)",
+     "tags": {
+      "vgi.category": "Sources",
+      "vgi.doc_llm": "List the registered symbol sources in resolve order: `source_id`, `kind`, `location` (the path / url / bucket), `enabled`, and `egress` (whether using the source crosses the trust boundary). Use it to audit data residency — which sources are local (`egress=false`) versus remote, and which are enabled.",
+      "vgi.doc_md": "List registered symbol sources: source_id, kind, location, enabled, egress (in resolve order).",
+      "vgi.example_queries": [
+       {
+        "description": "Find the local, zero-egress source kinds that are not registered yet (source_kinds anti-joined to sources()), with the add_source argument each one needs; returns dir and glob on a fresh worker, and only glob once a dir source is added.",
+        "sql": "SELECT k.kind, k.locator_arg FROM symbols.main.source_kinds AS k WHERE k.egress = false AND k.kind NOT IN (SELECT s.kind FROM symbols.main.sources() AS s) ORDER BY k.kind"
+       }
+      ],
+      "vgi.executable_examples": [
+       {
+        "description": "Audit the registered symbol sources in resolve order, including whether each is enabled and whether using it crosses the trust boundary (egress). Returns no rows until a source is registered with add_source; pass enabled_only => true to list only active sources.",
+        "sql": "SELECT source_id, kind, location, enabled, egress FROM symbols.main.sources()"
+       }
+      ],
+      "vgi.keywords": [
+       "sources",
+       "list sources",
+       "audit",
+       "data residency",
+       "egress",
+       "enabled"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "source_id",
+        "type": "VARCHAR",
+        "description": "Opaque id from add_source."
+       },
+       {
+        "name": "kind",
+        "type": "VARCHAR",
+        "description": "Source kind: dir / glob / debuginfod / s3 / http."
+       },
+       {
+        "name": "location",
+        "type": "VARCHAR",
+        "description": "The source's locator: path / url / bucket."
+       },
+       {
+        "name": "enabled",
+        "type": "BOOLEAN",
+        "description": "True if the source is active."
+       },
+       {
+        "name": "egress",
+        "type": "BOOLEAN",
+        "description": "True if using the source crosses the trust boundary (remote)."
+       }
+      ],
+      "vgi.title": "Symbol Sources"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "BOOLEAN"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "enabled_only",
+       "type": "BOOLEAN",
+       "description": "When true, return only sources that are currently enabled (active). Defaults to false (every registered source, enabled or not).",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": true,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        true,
+        false
+       ],
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT k.kind, k.locator_arg FROM symbols.main.source_kinds AS k WHERE k.egress = false AND k.kind NOT IN (SELECT s.kind FROM symbols.main.sources() AS s) ORDER BY k.kind",
+      "SELECT source_id, kind, location, enabled, egress FROM symbols.main.sources();"
+     ],
+     "result_columns": [
+      {
+       "name": "source_id",
+       "type": "VARCHAR",
+       "description": "Opaque id from add_source."
+      },
+      {
+       "name": "kind",
+       "type": "VARCHAR",
+       "description": "Source kind: dir / glob / debuginfod / s3 / http."
+      },
+      {
+       "name": "location",
+       "type": "VARCHAR",
+       "description": "The source's locator: path / url / bucket."
+      },
+      {
+       "name": "enabled",
+       "type": "BOOLEAN",
+       "description": "True if the source is active."
+      },
+      {
+       "name": "egress",
+       "type": "BOOLEAN",
+       "description": "True if using the source crosses the trust boundary (remote)."
+      }
+     ]
+    },
+    {
+     "name": "add_source",
+     "kind": "table",
+     "comment": "Register a symbol source (dir/glob/debuginfod/s3/http); returns its source_id",
+     "tags": {
+      "vgi.category": "Sources",
+      "vgi.doc_llm": "Register where debug files live so `symbolicate` can find them, returning the assigned `source_id`. Sources are tried in the order added; the first debug-id match wins. Local, zero-egress kinds: `dir` (`path =>` a directory of symbol files) and `glob` (`path =>` a recursive glob like '/builds/**/*.{debug,pdb,dSYM}'). Remote, egress kinds (opt-in, default disabled): `debuginfod` (`url =>`), `http` (`url =>`), and `s3` (`bucket =>`) — pass `enabled => true` to turn one on; credentials come from the SDK secret provider via `secret =>`, never inline. The default posture is air-gap-safe: with no remote source enabled there is zero network egress.",
+      "vgi.doc_md": "Register a symbol source and get its source_id. `add_source('dir', path => '/srv/debug')` or `add_source('glob', path => '/b/**/*.debug')`; remote kinds (debuginfod/s3/http) are opt-in (`enabled => true`) with secrets via `secret =>`.",
+      "vgi.executable_examples": [
+       {
+        "description": "Register a local, zero-egress directory of symbol files and capture its assigned source_id (use `add_source('glob', path => '/builds/**/*.{debug,pdb}')` for a recursive glob, or a remote kind like 'debuginfod'/'s3'/'http' with `enabled => true`).",
+        "sql": "SELECT source_id FROM symbols.main.add_source('dir', path => '/srv/debug')"
+       }
+      ],
+      "vgi.keywords": [
+       "add_source",
+       "symbol source",
+       "dir",
+       "glob",
+       "debuginfod",
+       "s3",
+       "http",
+       "debug files",
+       "egress",
+       "secret",
+       "data residency"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "source_id",
+        "type": "VARCHAR",
+        "description": "The id assigned to the new source (e.g. src0). Pass it to drop_source to remove it."
+       }
+      ],
+      "vgi.title": "Add Symbol Source"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR",
+      "VARCHAR",
+      "BOOLEAN",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "kind",
+       "type": "VARCHAR",
+       "description": "Source kind: 'dir' / 'glob' (local, zero-egress) or 'debuginfod' / 's3' / 'http' (remote, opt-in egress).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "path",
+       "type": "VARCHAR",
+       "description": "Filesystem path (for `dir`) or recursive glob (for `glob`).",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": true,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "description": "Base URL for a `debuginfod` or `http` source.",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": true,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "bucket",
+       "type": "VARCHAR",
+       "description": "Bucket name for an `s3` source.",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": true,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "enabled",
+       "type": "BOOLEAN",
+       "description": "Whether the source is active. Local sources default true; remote sources default false (must be explicitly enabled to allow egress).",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": true,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        true,
+        false
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "secret",
+       "type": "VARCHAR",
+       "description": "Name of the SDK secret carrying credentials for a remote source (never the secret value itself).",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": true,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT source_id FROM symbols.main.add_source('dir', path => '/srv/debug');"
+     ],
+     "result_columns": [
+      {
+       "name": "source_id",
+       "type": "VARCHAR",
+       "description": "The id assigned to the new source (e.g. src0). Pass it to drop_source to remove it."
+      }
+     ]
+    },
+    {
+     "name": "drop_source",
+     "kind": "table",
+     "comment": "Remove a registered symbol source by id; returns whether one was removed",
+     "tags": {
+      "vgi.category": "Sources",
+      "vgi.doc_llm": "Remove a previously-registered symbol source by its `source_id`, returning whether a source was actually removed. The local file index is rebuilt lazily on the next resolve.",
+      "vgi.doc_md": "Drop a symbol source by id: `drop_source('src0')`. Returns `dropped` (whether one was removed).",
+      "vgi.example_queries": [
+       {
+        "description": "Deregister the symbol source with id 'src0'; dropped is false if no such source was registered.",
+        "sql": "SELECT dropped FROM symbols.main.drop_source('src0')"
+       }
+      ],
+      "vgi.keywords": [
+       "drop_source",
+       "remove source",
+       "source_id",
+       "deregister"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "dropped",
+        "type": "BOOLEAN",
+        "description": "True if a source with that source_id existed and was removed; false if no such source was registered."
+       }
+      ],
+      "vgi.title": "Drop Symbol Source"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "source_id",
+       "type": "VARCHAR",
+       "description": "The `source_id` returned by `add_source` to remove.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT dropped FROM symbols.main.drop_source('src0')"
+     ],
+     "result_columns": [
+      {
+       "name": "dropped",
+       "type": "BOOLEAN",
+       "description": "True if a source with that source_id existed and was removed; false if no such source was registered."
+      }
+     ]
+    },
+    {
+     "name": "cache_status",
+     "kind": "table",
+     "comment": "Report the parsed/resident debug modules (the build-id-keyed cache state)",
+     "tags": {
+      "vgi.category": "Cache",
+      "vgi.doc_llm": "Report what debug modules are parsed and resident right now (the stateful heart of this worker): one row per known debug-id — both modules resident in RAM and manifest-only entries (evicted or proven-missing). Columns: `debug_id`, `name` (debug file), `format`, `arch`, `bytes_resident` (0 if not resident), `rows_resolved` (cumulative addresses resolved against it), `last_used`, `origin` (where it came from), and `resident`. Order by `bytes_resident DESC` to see the hot modules. Use it to watch the parse-once / LRU behavior of the cache.",
+      "vgi.doc_md": "List the resident + known debug modules: debug_id, name, format, arch, bytes_resident, rows_resolved, last_used, origin, resident. The cache-observability surface.",
+      "vgi.executable_examples": [
+       {
+        "description": "List the debug modules the worker has parsed and the manifest knows about, hottest first. Returns no rows on a cold worker (nothing parsed yet); pass resident_only => true to skip evicted/manifest-only entries.",
+        "sql": "SELECT debug_id, name, bytes_resident, rows_resolved FROM symbols.main.cache_status() ORDER BY bytes_resident DESC"
+       }
+      ],
+      "vgi.keywords": [
+       "cache_status",
+       "cache",
+       "resident",
+       "parsed modules",
+       "observability",
+       "bytes_resident",
+       "rows_resolved",
+       "debug_id",
+       "LRU"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "debug_id",
+        "type": "VARCHAR",
+        "description": "Normalized debug-id cache key."
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "description": "Debug file name."
+       },
+       {
+        "name": "format",
+        "type": "VARCHAR",
+        "description": "Container format (ELF / MachO / PE / PDB / …)."
+       },
+       {
+        "name": "arch",
+        "type": "VARCHAR",
+        "description": "CPU architecture."
+       },
+       {
+        "name": "bytes_resident",
+        "type": "BIGINT",
+        "description": "Resident footprint in bytes (0 if evicted / manifest-only)."
+       },
+       {
+        "name": "rows_resolved",
+        "type": "BIGINT",
+        "description": "Cumulative addresses resolved against this module."
+       },
+       {
+        "name": "last_used",
+        "type": "TIMESTAMPTZ",
+        "description": "Timestamp of last use, or NULL if never used."
+       },
+       {
+        "name": "origin",
+        "type": "VARCHAR",
+        "description": "Provenance the module is (re)parsed from (dir / glob / …), or NULL."
+       },
+       {
+        "name": "resident",
+        "type": "BOOLEAN",
+        "description": "True if the parsed module is currently resident in RAM."
+       }
+      ],
+      "vgi.title": "Cache Status"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "BOOLEAN"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "resident_only",
+       "type": "BOOLEAN",
+       "description": "When true, return only modules currently resident in RAM and skip evicted / manifest-only (and proven-missing) entries. Defaults to false (every known debug-id).",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": true,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        true,
+        false
+       ],
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT debug_id, name, bytes_resident, rows_resolved FROM symbols.main.cache_status() ORDER BY bytes_resident DESC;"
+     ],
+     "result_columns": [
+      {
+       "name": "debug_id",
+       "type": "VARCHAR",
+       "description": "Normalized debug-id cache key."
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "description": "Debug file name."
+      },
+      {
+       "name": "format",
+       "type": "VARCHAR",
+       "description": "Container format (ELF / MachO / PE / PDB / …)."
+      },
+      {
+       "name": "arch",
+       "type": "VARCHAR",
+       "description": "CPU architecture."
+      },
+      {
+       "name": "bytes_resident",
+       "type": "BIGINT",
+       "description": "Resident footprint in bytes (0 if evicted / manifest-only)."
+      },
+      {
+       "name": "rows_resolved",
+       "type": "BIGINT",
+       "description": "Cumulative addresses resolved against this module."
+      },
+      {
+       "name": "last_used",
+       "type": "TIMESTAMPTZ",
+       "description": "Timestamp of last use, or NULL if never used."
+      },
+      {
+       "name": "origin",
+       "type": "VARCHAR",
+       "description": "Provenance the module is (re)parsed from (dir / glob / …), or NULL."
+      },
+      {
+       "name": "resident",
+       "type": "BOOLEAN",
+       "description": "True if the parsed module is currently resident in RAM."
+      }
+     ]
+    },
+    {
+     "name": "cache_evict",
+     "kind": "table",
+     "comment": "Force-evict one module (or the whole resident set) from the cache; returns bytes freed",
+     "tags": {
+      "vgi.category": "Cache",
+      "vgi.doc_llm": "Force whole-module eviction from the resident debug-info cache, returning the number of bytes freed. With `debug_id =>` set, evict just that module (e.g. after its symbol file was updated on disk); with no argument, clear the entire resident set. Either way the manifest entry is kept, so a later address re-parses the module from its origin rather than re-discovering it. Use it to reclaim RAM or to pick up an updated symbol file.",
+      "vgi.doc_md": "Evict from the resident cache and return bytes freed: `cache_evict(debug_id => '…')` evicts one module, `cache_evict()` clears the resident set (manifest kept).",
+      "vgi.example_queries": [
+       {
+        "description": "Clear the entire resident cache (keeping the manifest) and report the bytes reclaimed; 0 on a cold worker with nothing resident.",
+        "sql": "SELECT bytes_freed FROM symbols.main.cache_evict()"
+       }
+      ],
+      "vgi.keywords": [
+       "cache_evict",
+       "evict",
+       "LRU",
+       "reclaim",
+       "resident",
+       "debug_id",
+       "refresh symbols"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "bytes_freed",
+        "type": "BIGINT",
+        "description": "Resident bytes reclaimed by the eviction (0 if the module was not resident, or the cache was already empty)."
+       }
+      ],
+      "vgi.title": "Cache Evict"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "debug_id",
+       "type": "VARCHAR",
+       "description": "The normalized debug-id (or build-id alias) to evict. Omit to clear the whole resident set. The manifest entry is kept either way.",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": true,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT bytes_freed FROM symbols.main.cache_evict()"
+     ],
+     "result_columns": [
+      {
+       "name": "bytes_freed",
+       "type": "BIGINT",
+       "description": "Resident bytes reclaimed by the eviction (0 if the module was not resident, or the cache was already empty)."
+      }
+     ]
+    },
+    {
+     "name": "module_info",
+     "kind": "table",
+     "comment": "Inspect a debug file given inline as a BLOB (format, debug-id, line info) without resolving",
+     "tags": {
+      "vgi.category": "Modules",
+      "vgi.doc_llm": "Inspect a debug file named by a single filesystem `path` argument without resolving any frames: returns one row describing the container `format` ('ELF' / 'MachO' / 'PE' / 'PDB' / 'dSYM' / 'Breakpad'), the CPU `arch`, the raw per-format `build_id` hex and the normalized `debug_id` cache key (so you can check whether this file matches the frames you have), the `code_id`, the `has_dwarf` / `has_pdb` / `has_line_table` capability flags, the `symbol_count` / `file_count` / `byte_size`, and the image's preferred `image_base`. It is the triage tool — 'does this file actually have line info, and does its debug-id match?' — answered header-only, without paying the parse-into-cache cost. Zero rows if the input is not a recognizable debug file.",
+      "vgi.doc_md": "Inspect a debug file by filesystem path (no resolve): one row with format, arch, build_id, debug_id, code_id, has_dwarf/has_pdb/has_line_table, symbol_count, file_count, byte_size, image_base — or zero rows if the path is missing or not a debug file.",
+      "vgi.executable_examples": [
+       {
+        "description": "Triage a debug file by filesystem path: save a committed Mach-O dSYM fixture to the current directory, then inspect it by path (one row; zero rows if the path is missing or not a debug file).",
+        "sql": [
+         {
+          "description": "Write the fixture to a local file the worker can read.",
+          "sql": "COPY (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf')) TO 'macho_inline.dwarf' (FORMAT blob)"
+         },
+         {
+          "description": "Inspect it by path without resolving.",
+          "sql": "SELECT format, debug_id, has_line_table FROM symbols.main.module_info('macho_inline.dwarf')",
+          "expected_result": [
+           {
+            "format": "MachO",
+            "debug_id": "76ff8518da153e64a8403892fcbf11250",
+            "has_line_table": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "description": "Check that a downloaded debug file belongs to the build that crashed: compare its module_info debug_id with the debug-ids a crash report lists. One verdict row per crash module: matches is true for the build the file was produced from and false for any other build.",
+        "sql": [
+         {
+          "description": "Fetch the debug file's bytes (a committed Mach-O dSYM fixture) into a session variable.",
+          "sql": "SET VARIABLE symbols_debug_file = (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf'))"
+         },
+         {
+          "description": "Match it against the crash report's module debug-ids.",
+          "sql": "SELECT crash.crash_module, coalesce(d.debug_id = crash.debug_id, false) AS matches, d.debug_id AS debug_file_debug_id, d.format, d.arch, d.has_line_table FROM (VALUES ('compute', '4930eb84c7b63ef6a97fbdcdd473f5a30'), ('inline', '76ff8518da153e64a8403892fcbf11250')) AS crash(crash_module, debug_id) LEFT JOIN symbols.main.module_info(getvariable('symbols_debug_file')) AS d ON true ORDER BY crash.crash_module",
+          "expected_result": [
+           {
+            "crash_module": "compute",
+            "matches": false,
+            "debug_file_debug_id": "76ff8518da153e64a8403892fcbf11250",
+            "format": "MachO",
+            "arch": "aarch64",
+            "has_line_table": true
+           },
+           {
+            "crash_module": "inline",
+            "matches": true,
+            "debug_file_debug_id": "76ff8518da153e64a8403892fcbf11250",
+            "format": "MachO",
+            "arch": "aarch64",
+            "has_line_table": true
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "module_info",
+       "inspect",
+       "triage",
+       "debug file",
+       "ELF",
+       "MachO",
+       "PE",
+       "PDB",
+       "dSYM",
+       "build_id",
+       "debug_id",
+       "has line table",
+       "symbol count"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "format",
+        "type": "VARCHAR",
+        "description": "Container format: ELF / MachO / PE / PDB / dSYM / Breakpad."
+       },
+       {
+        "name": "arch",
+        "type": "VARCHAR",
+        "description": "CPU architecture, e.g. x86_64 / aarch64."
+       },
+       {
+        "name": "build_id",
+        "type": "VARCHAR",
+        "description": "Raw per-format build identifier (hex), or NULL."
+       },
+       {
+        "name": "debug_id",
+        "type": "VARCHAR",
+        "description": "Normalized debug-id cache key, or NULL."
+       },
+       {
+        "name": "code_id",
+        "type": "VARCHAR",
+        "description": "Code-file identifier, or NULL."
+       },
+       {
+        "name": "has_dwarf",
+        "type": "BOOLEAN",
+        "description": "True if the file carries DWARF debug info."
+       },
+       {
+        "name": "has_pdb",
+        "type": "BOOLEAN",
+        "description": "True if the file is / carries a Windows PDB."
+       },
+       {
+        "name": "has_line_table",
+        "type": "BOOLEAN",
+        "description": "True if line-number info is present."
+       },
+       {
+        "name": "symbol_count",
+        "type": "BIGINT",
+        "description": "Number of symbols discovered."
+       },
+       {
+        "name": "file_count",
+        "type": "BIGINT",
+        "description": "Number of source files referenced."
+       },
+       {
+        "name": "byte_size",
+        "type": "BIGINT",
+        "description": "Size of the debug file in bytes."
+       },
+       {
+        "name": "image_base",
+        "type": "UBIGINT",
+        "description": "The image's preferred load base."
+       }
+      ],
+      "vgi.title": "Module Info (path)"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "BLOB"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "blob",
+       "type": "BLOB",
+       "description": "The debug file's contents to inspect, passed as a constant (e.g. `getvariable('f')` after `SET VARIABLE f = (SELECT content FROM read_blob('<path or URL>'))`). Parsed header-only — no resolve, no cache insertion.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "COPY (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf')) TO 'macho_inline.dwarf' (FORMAT blob);\nSELECT format, debug_id, has_line_table FROM symbols.main.module_info('macho_inline.dwarf');",
+      "SET VARIABLE symbols_debug_file = (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf'));\nSELECT crash.crash_module, coalesce(d.debug_id = crash.debug_id, false) AS matches, d.debug_id AS debug_file_debug_id, d.format, d.arch, d.has_line_table FROM (VALUES ('compute', '4930eb84c7b63ef6a97fbdcdd473f5a30'), ('inline', '76ff8518da153e64a8403892fcbf11250')) AS crash(crash_module, debug_id) LEFT JOIN symbols.main.module_info(getvariable('symbols_debug_file')) AS d ON true ORDER BY crash.crash_module;"
+     ],
+     "result_columns": [
+      {
+       "name": "format",
+       "type": "VARCHAR",
+       "description": "Container format: ELF / MachO / PE / PDB / dSYM / Breakpad."
+      },
+      {
+       "name": "arch",
+       "type": "VARCHAR",
+       "description": "CPU architecture, e.g. x86_64 / aarch64."
+      },
+      {
+       "name": "build_id",
+       "type": "VARCHAR",
+       "description": "Raw per-format build identifier (hex), or NULL."
+      },
+      {
+       "name": "debug_id",
+       "type": "VARCHAR",
+       "description": "Normalized debug-id cache key, or NULL."
+      },
+      {
+       "name": "code_id",
+       "type": "VARCHAR",
+       "description": "Code-file identifier, or NULL."
+      },
+      {
+       "name": "has_dwarf",
+       "type": "BOOLEAN",
+       "description": "True if the file carries DWARF debug info."
+      },
+      {
+       "name": "has_pdb",
+       "type": "BOOLEAN",
+       "description": "True if the file is / carries a Windows PDB."
+      },
+      {
+       "name": "has_line_table",
+       "type": "BOOLEAN",
+       "description": "True if line-number info is present."
+      },
+      {
+       "name": "symbol_count",
+       "type": "BIGINT",
+       "description": "Number of symbols discovered."
+      },
+      {
+       "name": "file_count",
+       "type": "BIGINT",
+       "description": "Number of source files referenced."
+      },
+      {
+       "name": "byte_size",
+       "type": "BIGINT",
+       "description": "Size of the debug file in bytes."
+      },
+      {
+       "name": "image_base",
+       "type": "UBIGINT",
+       "description": "The image's preferred load base."
+      }
+     ]
+    },
+    {
+     "name": "module_info",
+     "kind": "table",
+     "comment": "Inspect a debug file by path (format, debug-id, line info) without resolving",
+     "tags": {
+      "vgi.category": "Modules",
+      "vgi.doc_llm": "Inspect a debug file named by a single filesystem `path` argument without resolving any frames: returns one row describing the container `format` ('ELF' / 'MachO' / 'PE' / 'PDB' / 'dSYM' / 'Breakpad'), the CPU `arch`, the raw per-format `build_id` hex and the normalized `debug_id` cache key (so you can check whether this file matches the frames you have), the `code_id`, the `has_dwarf` / `has_pdb` / `has_line_table` capability flags, the `symbol_count` / `file_count` / `byte_size`, and the image's preferred `image_base`. It is the triage tool — 'does this file actually have line info, and does its debug-id match?' — answered header-only, without paying the parse-into-cache cost. Zero rows if the input is not a recognizable debug file.",
+      "vgi.doc_md": "Inspect a debug file by filesystem path (no resolve): one row with format, arch, build_id, debug_id, code_id, has_dwarf/has_pdb/has_line_table, symbol_count, file_count, byte_size, image_base — or zero rows if the path is missing or not a debug file.",
+      "vgi.executable_examples": [
+       {
+        "description": "Triage a debug file by filesystem path: save a committed Mach-O dSYM fixture to the current directory, then inspect it by path (one row; zero rows if the path is missing or not a debug file).",
+        "sql": [
+         {
+          "description": "Write the fixture to a local file the worker can read.",
+          "sql": "COPY (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf')) TO 'macho_inline.dwarf' (FORMAT blob)"
+         },
+         {
+          "description": "Inspect it by path without resolving.",
+          "sql": "SELECT format, debug_id, has_line_table FROM symbols.main.module_info('macho_inline.dwarf')",
+          "expected_result": [
+           {
+            "format": "MachO",
+            "debug_id": "76ff8518da153e64a8403892fcbf11250",
+            "has_line_table": true
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "description": "Check that a downloaded debug file belongs to the build that crashed: compare its module_info debug_id with the debug-ids a crash report lists. One verdict row per crash module: matches is true for the build the file was produced from and false for any other build.",
+        "sql": [
+         {
+          "description": "Fetch the debug file's bytes (a committed Mach-O dSYM fixture) into a session variable.",
+          "sql": "SET VARIABLE symbols_debug_file = (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf'))"
+         },
+         {
+          "description": "Match it against the crash report's module debug-ids.",
+          "sql": "SELECT crash.crash_module, coalesce(d.debug_id = crash.debug_id, false) AS matches, d.debug_id AS debug_file_debug_id, d.format, d.arch, d.has_line_table FROM (VALUES ('compute', '4930eb84c7b63ef6a97fbdcdd473f5a30'), ('inline', '76ff8518da153e64a8403892fcbf11250')) AS crash(crash_module, debug_id) LEFT JOIN symbols.main.module_info(getvariable('symbols_debug_file')) AS d ON true ORDER BY crash.crash_module",
+          "expected_result": [
+           {
+            "crash_module": "compute",
+            "matches": false,
+            "debug_file_debug_id": "76ff8518da153e64a8403892fcbf11250",
+            "format": "MachO",
+            "arch": "aarch64",
+            "has_line_table": true
+           },
+           {
+            "crash_module": "inline",
+            "matches": true,
+            "debug_file_debug_id": "76ff8518da153e64a8403892fcbf11250",
+            "format": "MachO",
+            "arch": "aarch64",
+            "has_line_table": true
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "module_info",
+       "inspect",
+       "triage",
+       "debug file",
+       "ELF",
+       "MachO",
+       "PE",
+       "PDB",
+       "dSYM",
+       "build_id",
+       "debug_id",
+       "has line table",
+       "symbol count"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "format",
+        "type": "VARCHAR",
+        "description": "Container format: ELF / MachO / PE / PDB / dSYM / Breakpad."
+       },
+       {
+        "name": "arch",
+        "type": "VARCHAR",
+        "description": "CPU architecture, e.g. x86_64 / aarch64."
+       },
+       {
+        "name": "build_id",
+        "type": "VARCHAR",
+        "description": "Raw per-format build identifier (hex), or NULL."
+       },
+       {
+        "name": "debug_id",
+        "type": "VARCHAR",
+        "description": "Normalized debug-id cache key, or NULL."
+       },
+       {
+        "name": "code_id",
+        "type": "VARCHAR",
+        "description": "Code-file identifier, or NULL."
+       },
+       {
+        "name": "has_dwarf",
+        "type": "BOOLEAN",
+        "description": "True if the file carries DWARF debug info."
+       },
+       {
+        "name": "has_pdb",
+        "type": "BOOLEAN",
+        "description": "True if the file is / carries a Windows PDB."
+       },
+       {
+        "name": "has_line_table",
+        "type": "BOOLEAN",
+        "description": "True if line-number info is present."
+       },
+       {
+        "name": "symbol_count",
+        "type": "BIGINT",
+        "description": "Number of symbols discovered."
+       },
+       {
+        "name": "file_count",
+        "type": "BIGINT",
+        "description": "Number of source files referenced."
+       },
+       {
+        "name": "byte_size",
+        "type": "BIGINT",
+        "description": "Size of the debug file in bytes."
+       },
+       {
+        "name": "image_base",
+        "type": "UBIGINT",
+        "description": "The image's preferred load base."
+       }
+      ],
+      "vgi.title": "Module Info (path)"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "path",
+       "type": "VARCHAR",
+       "description": "Filesystem path of the debug file to inspect. Parsed header-only — no resolve, no cache insertion.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "COPY (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf')) TO 'macho_inline.dwarf' (FORMAT blob);\nSELECT format, debug_id, has_line_table FROM symbols.main.module_info('macho_inline.dwarf');",
+      "SET VARIABLE symbols_debug_file = (SELECT content FROM read_blob('https://raw.githubusercontent.com/Query-farm/vgi-symbols/v0.4.2/crates/symbols-core/tests/fixtures/macho_inline.dwarf'));\nSELECT crash.crash_module, coalesce(d.debug_id = crash.debug_id, false) AS matches, d.debug_id AS debug_file_debug_id, d.format, d.arch, d.has_line_table FROM (VALUES ('compute', '4930eb84c7b63ef6a97fbdcdd473f5a30'), ('inline', '76ff8518da153e64a8403892fcbf11250')) AS crash(crash_module, debug_id) LEFT JOIN symbols.main.module_info(getvariable('symbols_debug_file')) AS d ON true ORDER BY crash.crash_module;"
+     ],
+     "result_columns": [
+      {
+       "name": "format",
+       "type": "VARCHAR",
+       "description": "Container format: ELF / MachO / PE / PDB / dSYM / Breakpad."
+      },
+      {
+       "name": "arch",
+       "type": "VARCHAR",
+       "description": "CPU architecture, e.g. x86_64 / aarch64."
+      },
+      {
+       "name": "build_id",
+       "type": "VARCHAR",
+       "description": "Raw per-format build identifier (hex), or NULL."
+      },
+      {
+       "name": "debug_id",
+       "type": "VARCHAR",
+       "description": "Normalized debug-id cache key, or NULL."
+      },
+      {
+       "name": "code_id",
+       "type": "VARCHAR",
+       "description": "Code-file identifier, or NULL."
+      },
+      {
+       "name": "has_dwarf",
+       "type": "BOOLEAN",
+       "description": "True if the file carries DWARF debug info."
+      },
+      {
+       "name": "has_pdb",
+       "type": "BOOLEAN",
+       "description": "True if the file is / carries a Windows PDB."
+      },
+      {
+       "name": "has_line_table",
+       "type": "BOOLEAN",
+       "description": "True if line-number info is present."
+      },
+      {
+       "name": "symbol_count",
+       "type": "BIGINT",
+       "description": "Number of symbols discovered."
+      },
+      {
+       "name": "file_count",
+       "type": "BIGINT",
+       "description": "Number of source files referenced."
+      },
+      {
+       "name": "byte_size",
+       "type": "BIGINT",
+       "description": "Size of the debug file in bytes."
+      },
+      {
+       "name": "image_base",
+       "type": "UBIGINT",
+       "description": "The image's preferred load base."
+      }
+     ]
+    },
+    {
+     "name": "inline_frames",
+     "kind": "scalar",
+     "comment": "Resolve a (build_id, address) frame to its inline chain only (a list of STRUCT(function, file, line))",
+     "tags": {
+      "vgi.category": "Resolution",
+      "vgi.doc_llm": "Resolve a `(build_id, address)` frame to just its inlined call chain — a `LIST(STRUCT(function, file, line))` ordered innermost-first, **excluding** the physical frame. Empty list when the address has no inlining (or no symbols). Useful to reconstruct a logically-deeper stack than the captured frame count. `build_id` is the normalized debug-id or raw build-id hex; `address` is the MODULE-RELATIVE virtual address (caller subtracts the load base). Backed by the persistent build-id-keyed cache.",
+      "vgi.doc_md": "Resolve `(build_id, address)` to its inline chain only: `LIST(STRUCT(function, file, line))`, innermost-first, without the physical frame. `address` is module-relative.",
+      "vgi.example_queries": [
+       {
+        "description": "Get the length of the inlined call chain (innermost-first, physical frame excluded) at module-relative address 303600 in build-id 'e4c1f2b9'; 0 until the address has both symbols and inlining.",
+        "sql": "SELECT length(symbols.main.inline_frames('e4c1f2b9', 303600)) AS inline_depth"
+       }
+      ],
+      "vgi.keywords": [
+       "inline frames",
+       "inlining",
+       "inline chain",
+       "symbolicate",
+       "dwarf",
+       "pdb",
+       "stack",
+       "build_id",
+       "address"
+      ],
+      "vgi.title": "Inlined Call Chain at an Address"
+     },
+     "return_type": "STRUCT(\"function\" VARCHAR, file VARCHAR, line INTEGER)[]",
+     "return_type_source": "declared",
+     "declared_return_type": "STRUCT(\"function\" VARCHAR, file VARCHAR, line INTEGER)[]",
+     "parameter_types": [
+      "VARCHAR",
+      "UBIGINT"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "build_id",
+       "type": "VARCHAR",
+       "description": "The module's normalized debug-id, or its raw per-format build-id hex.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "address",
+       "type": "UBIGINT",
+       "description": "The MODULE-RELATIVE virtual address (before ASLR slide / load bias).",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT length(symbols.main.inline_frames('e4c1f2b9', 303600)) AS inline_depth"
+     ]
+    },
+    {
+     "name": "function_name",
+     "kind": "scalar",
+     "comment": "Resolve a (build_id, address) frame to the innermost function name only",
+     "tags": {
+      "vgi.category": "Resolution",
+      "vgi.doc_llm": "Resolve a `(build_id, address)` frame to just the innermost function name (demangled), or NULL if no symbols are found. The cheap path that skips file/line and inline-chain materialization — ideal as a flamegraph leaf label or a GROUP BY key for crash-bucketing across a fleet. `build_id` is the module's normalized debug-id or its raw per-format build-id hex (the worker normalizes); `address` is the **module-relative** virtual address (the caller subtracts the load base — see the address-model contract). Backed by the persistent build-id-keyed debug-info cache, so a column of millions of addresses parses each module once.",
+      "vgi.doc_md": "Resolve `(build_id, address)` to the innermost demangled function name (NULL if not found). `address` is module-relative (caller subtracts the load base). Cheaper than `symbolicate` — no file/line/inline.",
+      "vgi.example_queries": [
+       {
+        "description": "Resolve a frame (build-id 'e4c1f2b9', module-relative address 303600) to just its innermost function name; returns NULL until a symbol source for that build-id is registered with add_source.",
+        "sql": "SELECT symbols.main.function_name('e4c1f2b9', 303600) AS function"
+       }
+      ],
+      "vgi.keywords": [
+       "function name",
+       "symbolicate",
+       "resolve",
+       "addr2line",
+       "flamegraph leaf",
+       "group by",
+       "crash bucket",
+       "build_id",
+       "address"
+      ],
+      "vgi.title": "Resolve Function Name"
+     },
+     "return_type": "VARCHAR",
+     "return_type_source": "declared",
+     "declared_return_type": "VARCHAR",
+     "parameter_types": [
+      "VARCHAR",
+      "UBIGINT"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "build_id",
+       "type": "VARCHAR",
+       "description": "The owning module's normalized debug-id, or the raw per-format build-id the extractor captured for it; the worker accepts and normalizes either form.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "address",
+       "type": "UBIGINT",
+       "description": "The MODULE-RELATIVE virtual address (the address within the module image, before ASLR slide / load bias). The caller — or the upstream minidump/pprof/perf extractor — subtracts the module base first.",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT symbols.main.function_name('e4c1f2b9', 303600) AS function"
+     ]
+    },
+    {
+     "name": "demangle",
+     "kind": "scalar",
+     "comment": "Demangle a raw linkage/symbol name into a readable function name (scheme auto-detected)",
+     "tags": {
+      "vgi.category": "Demangling",
+      "vgi.doc_llm": "Turn a mangled linkage name into a human-readable function name. Supports Itanium C++ (`_Z...`), Rust legacy (`_ZN...`) and v0 (`_R...`), Microsoft Visual C++ (`?...`), and Swift mangling. The optional second argument `lang` selects the scheme — 'auto' (the default, detect from the string), 'cpp', 'rust', 'msvc', or 'swift'. Pure and total: an unmangled or unrecognized name is returned unchanged, never an error. Use it when you already have raw names from another tool and want them readable in SQL.",
+      "vgi.doc_md": "Demangle a mangled symbol, e.g. `demangle('_ZN3foo3barEv')` -> 'foo::bar'. Optional positional `lang`: auto (default) / cpp / rust / msvc / swift. Returns the input unchanged if it is not mangled.",
+      "vgi.example_queries": [
+       {
+        "description": "Demangle an Itanium C++ linkage name into its readable form ('foo::bar').",
+        "sql": "SELECT symbols.main.demangle('_ZN3foo3barEv') AS name"
+       }
+      ],
+      "vgi.keywords": [
+       "demangle",
+       "mangled",
+       "symbol",
+       "linkage name",
+       "c++",
+       "itanium",
+       "rust",
+       "msvc",
+       "swift",
+       "function name"
+      ],
+      "vgi.title": "Demangle Symbol (with language)"
+     },
+     "return_type": "VARCHAR",
+     "return_type_source": "declared",
+     "declared_return_type": "VARCHAR",
+     "parameter_types": [
+      "ANY"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "mangled",
+       "type": "ANY",
+       "description": "The raw mangled or linkage symbol name to demangle; a name that is not mangled is returned unchanged.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT symbols.main.demangle('_ZN3foo3barEv') AS name"
+     ]
+    },
+    {
+     "name": "demangle",
+     "kind": "scalar",
+     "comment": "Demangle a raw linkage/symbol name into a readable function name using the given mangling scheme (auto/cpp/rust/msvc/swift)",
+     "tags": {
+      "vgi.category": "Demangling",
+      "vgi.doc_llm": "Turn a mangled linkage name into a human-readable function name. Supports Itanium C++ (`_Z...`), Rust legacy (`_ZN...`) and v0 (`_R...`), Microsoft Visual C++ (`?...`), and Swift mangling. The optional second argument `lang` selects the scheme — 'auto' (the default, detect from the string), 'cpp', 'rust', 'msvc', or 'swift'. Pure and total: an unmangled or unrecognized name is returned unchanged, never an error. Use it when you already have raw names from another tool and want them readable in SQL.",
+      "vgi.doc_md": "Demangle a mangled symbol, e.g. `demangle('_ZN3foo3barEv')` -> 'foo::bar'. Optional positional `lang`: auto (default) / cpp / rust / msvc / swift. Returns the input unchanged if it is not mangled.",
+      "vgi.example_queries": [
+       {
+        "description": "Demangle an Itanium C++ linkage name into its readable form ('foo::bar').",
+        "sql": "SELECT symbols.main.demangle('_ZN3foo3barEv') AS name"
+       }
+      ],
+      "vgi.keywords": [
+       "demangle",
+       "mangled",
+       "symbol",
+       "linkage name",
+       "c++",
+       "itanium",
+       "rust",
+       "msvc",
+       "swift",
+       "function name"
+      ],
+      "vgi.title": "Demangle Symbol (with language)"
+     },
+     "return_type": "VARCHAR",
+     "return_type_source": "declared",
+     "declared_return_type": "VARCHAR",
+     "parameter_types": [
+      "ANY",
+      "VARCHAR"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "mangled",
+       "type": "ANY",
+       "description": "The raw mangled or linkage symbol name to demangle; a name that is not mangled is returned unchanged.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "lang",
+       "type": "VARCHAR",
+       "description": "Mangling scheme: 'auto' (default — detect from the string), 'cpp', 'rust', 'msvc', or 'swift'.",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "auto",
+        "cpp",
+        "rust",
+        "msvc",
+        "swift"
+       ],
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT symbols.main.demangle('_ZN3foo3barEv') AS name"
+     ]
+    },
+    {
+     "name": "symbolicate",
+     "kind": "scalar",
+     "comment": "Resolve one (build_id, address) frame to a STRUCT with the inline chain collapsed into a list",
+     "tags": {
+      "vgi.category": "Resolution",
+      "vgi.doc_llm": "Resolve a single `(build_id, address)` stack frame to a `STRUCT` with the physical frame's `function` / `file` / `line`, the inlined call chain collapsed into an `inlined` `LIST(STRUCT(function, file, line))` (innermost-first), and the `module`, `debug_id`, and `status` that answered. One row out — the convenience for resolving one frame in a scalar context; map it over a frame column to symbolicate in bulk, and `UNNEST` the `inlined` list for inline-expanded rows. `build_id` is the normalized debug-id or raw build-id hex; `address` is the MODULE-RELATIVE virtual address (caller subtracts the load base). `status` is 'ok', 'not_found' (no module), 'no_line' (no line info), or 'error:<kind>'. Backed by the persistent build-id-keyed cache.",
+      "vgi.doc_md": "Resolve one `(build_id, address)` to a `STRUCT(function, file, line, inlined, module, debug_id, status)`; `inlined` is the innermost-first inline chain. `address` is module-relative. Map it over a frame column to symbolicate in bulk; `UNNEST` the `inlined` list for inline-expanded rows.",
+      "vgi.example_queries": [
+       {
+        "description": "Symbolicate one module-relative frame (build-id 'e4c1f2b9', address 303600) and read the resolved function name and status off the returned struct; status is 'not_found' until a matching symbol source is registered with add_source.",
+        "sql": "SELECT (symbols.main.symbolicate('e4c1f2b9', 303600)).function AS function, (symbols.main.symbolicate('e4c1f2b9', 303600)).status AS status"
+       }
+      ],
+      "vgi.keywords": [
+       "symbolicate",
+       "resolve",
+       "stack frame",
+       "function",
+       "file",
+       "line",
+       "inline",
+       "addr2line",
+       "dwarf",
+       "pdb",
+       "build_id",
+       "address",
+       "crash",
+       "profiling"
+      ],
+      "vgi.title": "Symbolicate Frame (scalar)"
+     },
+     "return_type": "STRUCT(\"function\" VARCHAR, file VARCHAR, line INTEGER, inlined STRUCT(\"function\" VARCHAR, file VARCHAR, line INTEGER)[], module VARCHAR, debug_id VARCHAR, status VARCHAR)",
+     "return_type_source": "declared",
+     "declared_return_type": "STRUCT(\"function\" VARCHAR, file VARCHAR, line INTEGER, inlined STRUCT(\"function\" VARCHAR, file VARCHAR, line INTEGER)[], module VARCHAR, debug_id VARCHAR, status VARCHAR)",
+     "parameter_types": [
+      "VARCHAR",
+      "UBIGINT"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "build_id",
+       "type": "VARCHAR",
+       "description": "The module's normalized debug-id, or its raw per-format build-id hex. The worker normalizes either form.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "address",
+       "type": "UBIGINT",
+       "description": "The MODULE-RELATIVE virtual address (before ASLR slide / load bias). The caller subtracts the module base first (the address-model contract).",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT (symbols.main.symbolicate('e4c1f2b9', 303600)).function AS function, (symbols.main.symbolicate('e4c1f2b9', 303600)).status AS status"
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 0,
+  "views": 1,
+  "scalar_functions": 5,
+  "table_functions": 7,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 16,
+  "executable_examples": 5,
+  "agent_tasks": 12,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 83,
+  "level": "L0"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 5,
+  "passed": 5,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "github-auto://Query-farm/vgi-symbols@v0.5.0",
+  "transport": "github-auto",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-01T06:18:36+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "github-auto",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

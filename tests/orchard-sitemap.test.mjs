@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { orchardLastmods, withOrchardLastmod } from '../scripts/orchard-sitemap.mjs';
+import { readCatalog } from '../scripts/vgi-workers/catalog-store.mjs';
 
-const catalog = JSON.parse(readFileSync(new URL('../src/data/vgi-workers/catalog.generated.json', import.meta.url), 'utf8'));
+const catalog = readCatalog();
 
 test('every connector page gets its release date as lastmod', () => {
   const d = orchardLastmods();

@@ -1,0 +1,1008 @@
+{
+ "slug": "lidar",
+ "repo": "vgi-lidar",
+ "repo_url": "https://github.com/Query-farm/vgi-lidar",
+ "catalog": "lidar",
+ "language": "Python",
+ "title": "LiDAR analysis",
+ "tagline": "vgi-lidar — Query Farm VGI worker with executable SQL notebook examples",
+ "subtitle": "Classified point-cloud heights and vegetation clearance around power lines.",
+ "summary": "Airborne LiDAR analysis over classified LAS/LAZ point clouds: building and tree-canopy heights within polygons, and vegetation encroaching on power lines within a 3D clearance distance. Uses the cloud's existing ASPRS classes; a sample point cloud is included.",
+ "doc_md": "## GIS analysis\n\nRead classified LAS/LAZ point clouds to estimate building and canopy heights above nearby classified ground, and find vegetation points within a three-dimensional clearance distance of supplied power-line geometry. Inputs and outputs retain caller feature IDs; horizontal coordinates and elevations must be metres. This worker uses existing ASPRS classifications: ground=2, vegetation=3/4/5, buildings=6.\n\n### SQL workflow\n\nPass query results to the main schema functions, retaining IDs for joins. Use bundled synthetic data to try the executable examples without network access. CRS, coverage, inference limits and resource bounds are explicit function parameters.\n\n## Sources and references\n\n- [ASPRS LAS specification](https://github.com/ASPRSorg/LAS) (also published as an [OGC community standard](https://www.ogc.org/standards/las/)): the point-cloud format and the ground/vegetation/building classification codes this worker relies on.\n- [laspy](https://laspy.readthedocs.io/): reads LAS files, with [LASzip](https://laszip.org/)-compatible LAZ decompression via lazrs.\n- [SciPy cKDTree](https://docs.scipy.org/doc/scipy/reference/generated/scipy.spatial.cKDTree.html): the nearest-neighbour index behind ground lookup and clearance searches.\n- [Shapely](https://shapely.readthedocs.io/): polygon and power-line geometry operations.",
+ "keywords": [
+  "vgi",
+  "duckdb",
+  "lidar",
+  "point cloud",
+  "canopy",
+  "building height",
+  "conductor clearance"
+ ],
+ "categories": [
+  "GIS Analysis"
+ ],
+ "topics": [],
+ "license": "0BSD",
+ "source_url": "https://github.com/Query-farm/vgi-lidar",
+ "release": {
+  "tag": "v0.3.1",
+  "published_at": "2026-12-06T20:32:56Z",
+  "assets": [
+   {
+    "name": "vgi_lidar_worker-0.3.1-py3-none-any.whl",
+    "platform": "wheel",
+    "url": "https://github.com/Query-farm/vgi-lidar/releases/download/v0.3.1/vgi_lidar_worker-0.3.1-py3-none-any.whl"
+   },
+   {
+    "name": "vgi_lidar_worker-0.3.1.tar.gz",
+    "platform": "sdist",
+    "url": "https://github.com/Query-farm/vgi-lidar/releases/download/v0.3.1/vgi_lidar_worker-0.3.1.tar.gz"
+   }
+  ],
+  "versions": [
+   "v0.3.1",
+   "v0.3.0",
+   "v0.2.2",
+   "v0.2.1",
+   "v0.2.0",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-lidar",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-lidar@v0.3.1 vgi-lidar-worker",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-lidar@v0.3.1 vgi-lidar-worker",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-lidar@v0.3.1 vgi-lidar-worker",
+  "script": "vgi-lidar-worker"
+ },
+ "readme_sql": "SET allow_extension_repositories = 'allowed';\n\nCREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm\n    WITH PREFIX 'https://duckdb-extensions.query.farm';\n\nINSTALL vgi FROM query_farm;\nLOAD vgi FROM query_farm;\n\nATTACH 'lidar' AS lidar (\n  TYPE vgi,\n  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-lidar@v0.3.0 vgi-lidar-worker'\n);\n\n-- Estimate heights above a known flat ground surface\nWITH site(feature_id, geometry_wkb) AS (\n  VALUES (\n    'site',\n    ST_AsWKB(\n      'POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY\n    )\n  )\n) SELECT feature_id, round(building_p95_m, 1), canopy_max_m\nFROM lidar.main.height_metrics((SELECT * FROM site))\nORDER BY feature_id;\n\n-- Run height_metrics twice over the bundled site, at the default 2 m and at\n-- a 15 m canopy threshold, and join the results: canopy cover is 0.077 and\n-- 0.038, so half of the canopy cells hold vegetation at least 15 m tall\nWITH site(feature_id, geometry_wkb) AS (\n  VALUES (\n    'site',\n    ST_AsWKB(\n      'POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY\n    )\n  )\n), any_canopy AS (SELECT feature_id, canopy_cover_fraction AS cover_2m FROM lidar.main.height_metrics((SELECT * FROM site))), tall AS (SELECT feature_id, canopy_cover_fraction AS cover_15m FROM lidar.main.height_metrics(\n  (SELECT * FROM site),\n  canopy_height_m := 15\n)) SELECT feature_id, round(cover_2m, 3) AS cover_2m, round(cover_15m, 3) AS cover_15m, round(cover_15m / cover_2m, 2) AS tall_share\nFROM any_canopy\nJOIN tall USING (feature_id)\nORDER BY feature_id;\n\n-- Find a tree return two metres below a conductor\nWITH conductor(feature_id, geometry_wkb) AS (\n  VALUES (\n    'line',\n    ST_AsWKB(\n      'LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY\n    )\n  )\n) SELECT feature_id, round(clearance_m, 2)\nFROM lidar.main.vegetation_clearance((SELECT * FROM conductor))\nORDER BY feature_id, point_index;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "Estimate heights above a known flat ground surface",
+   "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))) SELECT feature_id, round(building_p95_m, 1), canopy_max_m FROM lidar.main.height_metrics((SELECT * FROM site)) ORDER BY feature_id"
+  },
+  {
+   "title": null,
+   "description": "Run height_metrics twice over the bundled site, at the default 2 m and at a 15 m canopy threshold, and join the results: canopy cover is 0.077 and 0.038, so half of the canopy cells hold vegetation at least 15 m tall",
+   "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))), any_canopy AS (SELECT feature_id, canopy_cover_fraction AS cover_2m FROM lidar.main.height_metrics((SELECT * FROM site))), tall AS (SELECT feature_id, canopy_cover_fraction AS cover_15m FROM lidar.main.height_metrics((SELECT * FROM site), canopy_height_m := 15)) SELECT feature_id, round(cover_2m, 3) AS cover_2m, round(cover_15m, 3) AS cover_15m, round(cover_15m / cover_2m, 2) AS tall_share FROM any_canopy JOIN tall USING (feature_id) ORDER BY feature_id"
+  },
+  {
+   "title": null,
+   "description": "Find a tree return two metres below a conductor",
+   "sql": "WITH conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))) SELECT feature_id, round(clearance_m, 2) FROM lidar.main.vegetation_clearance((SELECT * FROM conductor)) ORDER BY feature_id, point_index"
+  },
+  {
+   "title": null,
+   "description": "Span vegetation report: join canopy height and cover from height_metrics over the right-of-way polygon with vegetation_clearance returns along the conductor (12 m search); Span 7 has 18 m canopy, one return within 3 m, two within 12 m, the closest at 2 m",
+   "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))), conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))), spans(span_id, corridor_id, conductor_id) AS (VALUES ('Span 7', 'site', 'line')), canopy AS (SELECT feature_id, canopy_max_m, canopy_cover_fraction FROM lidar.main.height_metrics((SELECT * FROM site))), returns AS (SELECT feature_id, count(*) FILTER (WHERE clearance_m <= 3) AS within_3m, count(*) AS within_12m, min(clearance_m) AS closest_m FROM lidar.main.vegetation_clearance((SELECT * FROM conductor), clearance_m := 12) GROUP BY feature_id) SELECT s.span_id, c.canopy_max_m, round(c.canopy_cover_fraction, 3) AS canopy_cover, coalesce(r.within_3m, 0) AS within_3m, coalesce(r.within_12m, 0) AS within_12m, round(r.closest_m, 2) AS closest_m FROM spans s JOIN canopy c ON c.feature_id = s.corridor_id LEFT JOIN returns r ON r.feature_id = s.conductor_id ORDER BY s.span_id"
+  }
+ ],
+ "agent_tasks": [
+  "Estimate building and canopy heights above ground for the site. Return feature_id, building p95 height rounded to 1 decimal and maximum canopy height, ordered by feature_id. The site is the polygon with feature_id 'site' covering x 499995-500045, y 4099995-4100045 in EPSG:32618; the conductor is the 3D line with feature_id 'line' from (500025, 4100030, 120) to (500040, 4100030, 120). Use the bundled classified point cloud (the default path).",
+  "Find vegetation returns within the default clearance of the conductor. Return feature_id and clearance rounded to 2 decimals, ordered by feature_id and point index. The site is the polygon with feature_id 'site' covering x 499995-500045, y 4099995-4100045 in EPSG:32618; the conductor is the 3D line with feature_id 'line' from (500025, 4100030, 120) to (500040, 4100030, 120). Use the bundled classified point cloud (the default path).",
+  "Screen the power-line corridor: find the maximum canopy height inside the site polygon, count the vegetation returns within 15 metres of the conductor and find the closest one. Return one row with columns canopy_max_m (DOUBLE), returns_within_15m (BIGINT) and closest_clearance_m (DOUBLE, rounded to 2 decimals). The site is the polygon with feature_id 'site' covering x 499995-500045, y 4099995-4100045 in EPSG:32618; the conductor is the 3D line with feature_id 'line' from (500025, 4100030, 120) to (500040, 4100030, 120). Use the bundled classified point cloud (the default path)."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Spatial functions for lidar analysis.",
+   "tags": {
+    "domain": "geospatial",
+    "vgi.categories": [
+     {
+      "name": "gis",
+      "title": "GIS Analysis",
+      "description": "Spatial analysis over query results and geospatial assets."
+     }
+    ],
+    "vgi.doc_llm": "Read classified LAS/LAZ point clouds to estimate building and canopy heights above nearby classified ground, and find vegetation points within a three-dimensional clearance distance of supplied power-line geometry. Inputs and outputs retain caller feature IDs; horizontal coordinates and elevations must be metres. This worker uses existing ASPRS classifications: ground=2, vegetation=3/4/5, buildings=6.",
+    "vgi.doc_md": "## GIS analysis\n\nRead classified LAS/LAZ point clouds to estimate building and canopy heights above nearby classified ground, and find vegetation points within a three-dimensional clearance distance of supplied power-line geometry. Inputs and outputs retain caller feature IDs; horizontal coordinates and elevations must be metres. This worker uses existing ASPRS classifications: ground=2, vegetation=3/4/5, buildings=6.\n\n### SQL workflow\n\nPass query results to the main schema functions, retaining IDs for joins. Use bundled synthetic data to try the executable examples without network access. CRS, coverage, inference limits and resource bounds are explicit function parameters.",
+    "vgi.example_queries": [
+     {
+      "description": "Estimate heights above a known flat ground surface",
+      "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))) SELECT feature_id, round(building_p95_m, 1), canopy_max_m FROM lidar.main.height_metrics((SELECT * FROM site)) ORDER BY feature_id"
+     },
+     {
+      "description": "Run height_metrics twice over the bundled site, at the default 2 m and at a 15 m canopy threshold, and join the results: canopy cover is 0.077 and 0.038, so half of the canopy cells hold vegetation at least 15 m tall",
+      "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))), any_canopy AS (SELECT feature_id, canopy_cover_fraction AS cover_2m FROM lidar.main.height_metrics((SELECT * FROM site))), tall AS (SELECT feature_id, canopy_cover_fraction AS cover_15m FROM lidar.main.height_metrics((SELECT * FROM site), canopy_height_m := 15)) SELECT feature_id, round(cover_2m, 3) AS cover_2m, round(cover_15m, 3) AS cover_15m, round(cover_15m / cover_2m, 2) AS tall_share FROM any_canopy JOIN tall USING (feature_id) ORDER BY feature_id"
+     },
+     {
+      "description": "Find a tree return two metres below a conductor",
+      "sql": "WITH conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))) SELECT feature_id, round(clearance_m, 2) FROM lidar.main.vegetation_clearance((SELECT * FROM conductor)) ORDER BY feature_id, point_index"
+     },
+     {
+      "description": "Span vegetation report: join canopy height and cover from height_metrics over the right-of-way polygon with vegetation_clearance returns along the conductor (12 m search); Span 7 has 18 m canopy, one return within 3 m, two within 12 m, the closest at 2 m",
+      "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))), conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))), spans(span_id, corridor_id, conductor_id) AS (VALUES ('Span 7', 'site', 'line')), canopy AS (SELECT feature_id, canopy_max_m, canopy_cover_fraction FROM lidar.main.height_metrics((SELECT * FROM site))), returns AS (SELECT feature_id, count(*) FILTER (WHERE clearance_m <= 3) AS within_3m, count(*) AS within_12m, min(clearance_m) AS closest_m FROM lidar.main.vegetation_clearance((SELECT * FROM conductor), clearance_m := 12) GROUP BY feature_id) SELECT s.span_id, c.canopy_max_m, round(c.canopy_cover_fraction, 3) AS canopy_cover, coalesce(r.within_3m, 0) AS within_3m, coalesce(r.within_12m, 0) AS within_12m, round(r.closest_m, 2) AS closest_m FROM spans s JOIN canopy c ON c.feature_id = s.corridor_id LEFT JOIN returns r ON r.feature_id = s.conductor_id ORDER BY s.span_id"
+     }
+    ],
+    "vgi.keywords": [
+     "GIS",
+     "spatial",
+     "raster",
+     "analysis"
+    ],
+    "vgi.title": "GIS Analysis"
+   },
+   "tables": [],
+   "functions": [
+    {
+     "name": "height_metrics",
+     "kind": "table_in_out",
+     "comment": "Estimate building and canopy heights from classified LAS/LAZ points",
+     "tags": {
+      "vgi.category": "gis",
+      "vgi.doc_llm": "Read classified LAS/LAZ point clouds to estimate building and canopy heights above nearby classified ground, and find vegetation points within a three-dimensional clearance distance of supplied power-line geometry. Inputs and outputs retain caller feature IDs; horizontal coordinates and elevations must be metres. This worker uses existing ASPRS classifications: ground=2, vegetation=3/4/5, buildings=6. Height normalization uses the nearest classified ground return within ground_radius_m; sparse ground is explicitly counted. No automatic classification or vertical datum correction is implied. Missing classes give NULL percentiles. Canopy cover uses observed cells with complete ground support; observation and ground-support coverage are reported separately. Output rows stream in batches of at most 4096.",
+      "vgi.doc_md": "## Building and canopy metrics\n\nRead classified LAS/LAZ point clouds to estimate building and canopy heights above nearby classified ground, and find vegetation points within a three-dimensional clearance distance of supplied power-line geometry. Inputs and outputs retain caller feature IDs; horizontal coordinates and elevations must be metres. This worker uses existing ASPRS classifications: ground=2, vegetation=3/4/5, buildings=6. Height normalization uses the nearest classified ground return within ground_radius_m; sparse ground is explicitly counted. No automatic classification or vertical datum correction is implied. Missing classes give NULL percentiles. Canopy cover uses observed cells with complete ground support; observation and ground-support coverage are reported separately. Output rows stream in batches of at most 4096.",
+      "vgi.example_queries": [
+       {
+        "description": "Estimate heights above a known flat ground surface",
+        "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))) SELECT feature_id, round(building_p95_m, 1), canopy_max_m FROM lidar.main.height_metrics((SELECT * FROM site)) ORDER BY feature_id"
+       },
+       {
+        "description": "Run height_metrics twice over the bundled site, at the default 2 m and at a 15 m canopy threshold, and join the results: canopy cover is 0.077 and 0.038, so half of the canopy cells hold vegetation at least 15 m tall",
+        "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))), any_canopy AS (SELECT feature_id, canopy_cover_fraction AS cover_2m FROM lidar.main.height_metrics((SELECT * FROM site))), tall AS (SELECT feature_id, canopy_cover_fraction AS cover_15m FROM lidar.main.height_metrics((SELECT * FROM site), canopy_height_m := 15)) SELECT feature_id, round(cover_2m, 3) AS cover_2m, round(cover_15m, 3) AS cover_15m, round(cover_15m / cover_2m, 2) AS tall_share FROM any_canopy JOIN tall USING (feature_id) ORDER BY feature_id"
+       }
+      ],
+      "vgi.executable_examples": [
+       {
+        "description": "Building and canopy metrics on bundled synthetic data",
+        "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))) SELECT feature_id, round(building_p95_m, 1), canopy_max_m FROM lidar.main.height_metrics((SELECT * FROM site)) ORDER BY feature_id",
+        "expected_result": [
+         [
+          "site",
+          11.9,
+          18.0
+         ]
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "GIS",
+       "geospatial",
+       "lidar",
+       "analysis",
+       "Arrow",
+       "SQL"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "feature_id",
+        "type": "VARCHAR",
+        "description": "Caller-owned polygon identity."
+       },
+       {
+        "name": "point_count",
+        "type": "BIGINT",
+        "description": "Number of non-noise points inside the polygon."
+       },
+       {
+        "name": "building_points",
+        "type": "BIGINT",
+        "description": "Class-6 points with nearby classified ground support."
+       },
+       {
+        "name": "building_p95_m",
+        "type": "DOUBLE",
+        "description": "95th percentile building height above nearest classified ground, metres."
+       },
+       {
+        "name": "building_max_m",
+        "type": "DOUBLE",
+        "description": "Maximum supported building height above nearest ground, metres."
+       },
+       {
+        "name": "vegetation_points",
+        "type": "BIGINT",
+        "description": "Class-3/4/5 points with nearby classified ground support."
+       },
+       {
+        "name": "canopy_p95_m",
+        "type": "DOUBLE",
+        "description": "95th percentile supported vegetation height above ground, metres."
+       },
+       {
+        "name": "canopy_max_m",
+        "type": "DOUBLE",
+        "description": "Maximum supported vegetation height above ground, metres."
+       },
+       {
+        "name": "canopy_cover_fraction",
+        "type": "DOUBLE",
+        "description": "Fraction of fully ground-supported observed cells containing vegetation above canopy_height_m."
+       },
+       {
+        "name": "observed_cell_fraction",
+        "type": "DOUBLE",
+        "description": "Fraction of polygon-intersecting grid cells with at least one usable point."
+       },
+       {
+        "name": "ground_supported_cell_fraction",
+        "type": "DOUBLE",
+        "description": "Share of observed cells whose points all have ground support; denominator for canopy coverage."
+       },
+       {
+        "name": "unsupported_points",
+        "type": "BIGINT",
+        "description": "Building/vegetation points without ground within ground_radius_m."
+       },
+       {
+        "name": "status",
+        "type": "VARCHAR",
+        "description": "ok, partial_ground, no_ground, or no_points."
+       },
+       {
+        "name": "cloud_crs",
+        "type": "VARCHAR",
+        "description": "Projected metre CRS of the source cloud."
+       }
+      ],
+      "vgi.title": "Building and canopy metrics"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "BIGINT",
+      "DOUBLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "DOUBLE",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Rows with feature_id and geometry_wkb, as polygons for heights or 3D lines for clearance.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "canopy_height_m",
+       "type": "DOUBLE",
+       "description": "Minimum supported vegetation height counted in canopy cells.",
+       "default": "2.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "clearance_m",
+       "type": "DOUBLE",
+       "description": "Return vegetation points at or below this 3D conductor distance, metres.",
+       "default": "3.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "cloud_crs",
+       "type": "VARCHAR",
+       "description": "Optional explicit CRS if LAS metadata are absent; otherwise use the LAS CRS. Must be projected in metres.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geometry_crs",
+       "type": "VARCHAR",
+       "description": "CRS for input WKB XY coordinates; conductor Z values must already be in metres in the cloud's vertical datum.",
+       "default": "\"EPSG:32618\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "grid_size_m",
+       "type": "DOUBLE",
+       "description": "Grid cell size for sampled canopy cover, metres.",
+       "default": "5.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "ground_radius_m",
+       "type": "DOUBLE",
+       "description": "Maximum distance to the nearest class-2 ground return for height estimates.",
+       "default": "25.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_distance_evaluations",
+       "type": "BIGINT",
+       "description": "Maximum candidate-point times segment evaluations per conductor.",
+       "default": "50000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_grid_cells",
+       "type": "BIGINT",
+       "description": "Maximum canopy grid cells per polygon.",
+       "default": "100000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_points",
+       "type": "BIGINT",
+       "description": "Maximum cloud point count; oversized tiles fail before loading.",
+       "default": "2000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_segments",
+       "type": "BIGINT",
+       "description": "Maximum segments in one conductor geometry.",
+       "default": "10000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "path",
+       "type": "VARCHAR",
+       "description": "Local LAS/LAZ file; original ASPRS classifications are required.",
+       "default": "\"demo://classified.laz\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "z_scale_to_m",
+       "type": "DOUBLE",
+       "description": "Multiplier converting LAS Z values to metres; this does not perform a vertical datum transformation.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))) SELECT feature_id, round(building_p95_m, 1), canopy_max_m FROM lidar.main.height_metrics((SELECT * FROM site)) ORDER BY feature_id",
+      "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))), any_canopy AS (SELECT feature_id, canopy_cover_fraction AS cover_2m FROM lidar.main.height_metrics((SELECT * FROM site))), tall AS (SELECT feature_id, canopy_cover_fraction AS cover_15m FROM lidar.main.height_metrics((SELECT * FROM site), canopy_height_m := 15)) SELECT feature_id, round(cover_2m, 3) AS cover_2m, round(cover_15m, 3) AS cover_15m, round(cover_15m / cover_2m, 2) AS tall_share FROM any_canopy JOIN tall USING (feature_id) ORDER BY feature_id",
+      "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))) SELECT feature_id, round(building_p95_m, 1), canopy_max_m FROM lidar.main.height_metrics((SELECT * FROM site)) ORDER BY feature_id;"
+     ],
+     "result_columns": [
+      {
+       "name": "feature_id",
+       "type": "VARCHAR",
+       "description": "Caller-owned polygon identity."
+      },
+      {
+       "name": "point_count",
+       "type": "BIGINT",
+       "description": "Number of non-noise points inside the polygon."
+      },
+      {
+       "name": "building_points",
+       "type": "BIGINT",
+       "description": "Class-6 points with nearby classified ground support."
+      },
+      {
+       "name": "building_p95_m",
+       "type": "DOUBLE",
+       "description": "95th percentile building height above nearest classified ground, metres."
+      },
+      {
+       "name": "building_max_m",
+       "type": "DOUBLE",
+       "description": "Maximum supported building height above nearest ground, metres."
+      },
+      {
+       "name": "vegetation_points",
+       "type": "BIGINT",
+       "description": "Class-3/4/5 points with nearby classified ground support."
+      },
+      {
+       "name": "canopy_p95_m",
+       "type": "DOUBLE",
+       "description": "95th percentile supported vegetation height above ground, metres."
+      },
+      {
+       "name": "canopy_max_m",
+       "type": "DOUBLE",
+       "description": "Maximum supported vegetation height above ground, metres."
+      },
+      {
+       "name": "canopy_cover_fraction",
+       "type": "DOUBLE",
+       "description": "Fraction of fully ground-supported observed cells containing vegetation above canopy_height_m."
+      },
+      {
+       "name": "observed_cell_fraction",
+       "type": "DOUBLE",
+       "description": "Fraction of polygon-intersecting grid cells with at least one usable point."
+      },
+      {
+       "name": "ground_supported_cell_fraction",
+       "type": "DOUBLE",
+       "description": "Share of observed cells whose points all have ground support; denominator for canopy coverage."
+      },
+      {
+       "name": "unsupported_points",
+       "type": "BIGINT",
+       "description": "Building/vegetation points without ground within ground_radius_m."
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "description": "ok, partial_ground, no_ground, or no_points."
+      },
+      {
+       "name": "cloud_crs",
+       "type": "VARCHAR",
+       "description": "Projected metre CRS of the source cloud."
+      }
+     ]
+    },
+    {
+     "name": "vegetation_clearance",
+     "kind": "table_in_out",
+     "comment": "Find classified vegetation within a 3D power-line clearance distance",
+     "tags": {
+      "vgi.category": "gis",
+      "vgi.doc_llm": "Compare classified vegetation returns with supplied 3D LineString/MultiLineString conductor geometry. Return exact Euclidean distance, nearest conductor coordinate and original point index for each return within clearance_m. Input conductor Z and cloud Z must share a vertical datum and metre units. Two-dimensional lines fail. An empty result means no observed encroachments, not a certified safe corridor.",
+      "vgi.doc_md": "## Vegetation conductor clearance\n\nCompare classified vegetation returns with supplied 3D LineString/MultiLineString conductor geometry. Return exact Euclidean distance, nearest conductor coordinate and original point index for each return within clearance_m. Input conductor Z and cloud Z must share a vertical datum and metre units. Two-dimensional lines fail. An empty result means no observed encroachments, not a certified safe corridor.",
+      "vgi.example_queries": [
+       {
+        "description": "Find a tree return two metres below a conductor",
+        "sql": "WITH conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))) SELECT feature_id, round(clearance_m, 2) FROM lidar.main.vegetation_clearance((SELECT * FROM conductor)) ORDER BY feature_id, point_index"
+       },
+       {
+        "description": "Span vegetation report: join canopy height and cover from height_metrics over the right-of-way polygon with vegetation_clearance returns along the conductor (12 m search); Span 7 has 18 m canopy, one return within 3 m, two within 12 m, the closest at 2 m",
+        "sql": "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))), conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))), spans(span_id, corridor_id, conductor_id) AS (VALUES ('Span 7', 'site', 'line')), canopy AS (SELECT feature_id, canopy_max_m, canopy_cover_fraction FROM lidar.main.height_metrics((SELECT * FROM site))), returns AS (SELECT feature_id, count(*) FILTER (WHERE clearance_m <= 3) AS within_3m, count(*) AS within_12m, min(clearance_m) AS closest_m FROM lidar.main.vegetation_clearance((SELECT * FROM conductor), clearance_m := 12) GROUP BY feature_id) SELECT s.span_id, c.canopy_max_m, round(c.canopy_cover_fraction, 3) AS canopy_cover, coalesce(r.within_3m, 0) AS within_3m, coalesce(r.within_12m, 0) AS within_12m, round(r.closest_m, 2) AS closest_m FROM spans s JOIN canopy c ON c.feature_id = s.corridor_id LEFT JOIN returns r ON r.feature_id = s.conductor_id ORDER BY s.span_id"
+       }
+      ],
+      "vgi.executable_examples": [
+       {
+        "description": "Vegetation conductor clearance on bundled synthetic data",
+        "sql": "WITH conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))) SELECT feature_id, round(clearance_m, 2) FROM lidar.main.vegetation_clearance((SELECT * FROM conductor)) ORDER BY feature_id, point_index",
+        "expected_result": [
+         [
+          "line",
+          2.0
+         ]
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "GIS",
+       "geospatial",
+       "lidar",
+       "analysis",
+       "Arrow",
+       "SQL"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "feature_id",
+        "type": "VARCHAR",
+        "description": "Caller-owned conductor identity."
+       },
+       {
+        "name": "point_index",
+        "type": "BIGINT",
+        "description": "Zero-based original point-cloud record index."
+       },
+       {
+        "name": "clearance_m",
+        "type": "DOUBLE",
+        "description": "Exact Euclidean 3D distance from vegetation return to the nearest conductor segment, metres."
+       },
+       {
+        "name": "x",
+        "type": "DOUBLE",
+        "description": "Vegetation return X in cloud_crs."
+       },
+       {
+        "name": "y",
+        "type": "DOUBLE",
+        "description": "Vegetation return Y in cloud_crs."
+       },
+       {
+        "name": "z_m",
+        "type": "DOUBLE",
+        "description": "Vegetation return elevation in metres in the supplied vertical datum."
+       },
+       {
+        "name": "nearest_x",
+        "type": "DOUBLE",
+        "description": "Nearest conductor position X in cloud_crs."
+       },
+       {
+        "name": "nearest_y",
+        "type": "DOUBLE",
+        "description": "Nearest conductor position Y in cloud_crs."
+       },
+       {
+        "name": "nearest_z_m",
+        "type": "DOUBLE",
+        "description": "Nearest conductor elevation, metres in the same vertical datum as the cloud."
+       },
+       {
+        "name": "cloud_crs",
+        "type": "VARCHAR",
+        "description": "Projected metre CRS for XY coordinates."
+       }
+      ],
+      "vgi.title": "Vegetation conductor clearance"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "BIGINT",
+      "DOUBLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "DOUBLE",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Rows with feature_id and geometry_wkb, as polygons for heights or 3D lines for clearance.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "canopy_height_m",
+       "type": "DOUBLE",
+       "description": "Minimum supported vegetation height counted in canopy cells.",
+       "default": "2.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "clearance_m",
+       "type": "DOUBLE",
+       "description": "Return vegetation points at or below this 3D conductor distance, metres.",
+       "default": "3.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "cloud_crs",
+       "type": "VARCHAR",
+       "description": "Optional explicit CRS if LAS metadata are absent; otherwise use the LAS CRS. Must be projected in metres.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geometry_crs",
+       "type": "VARCHAR",
+       "description": "CRS for input WKB XY coordinates; conductor Z values must already be in metres in the cloud's vertical datum.",
+       "default": "\"EPSG:32618\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "grid_size_m",
+       "type": "DOUBLE",
+       "description": "Grid cell size for sampled canopy cover, metres.",
+       "default": "5.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "ground_radius_m",
+       "type": "DOUBLE",
+       "description": "Maximum distance to the nearest class-2 ground return for height estimates.",
+       "default": "25.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_distance_evaluations",
+       "type": "BIGINT",
+       "description": "Maximum candidate-point times segment evaluations per conductor.",
+       "default": "50000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_grid_cells",
+       "type": "BIGINT",
+       "description": "Maximum canopy grid cells per polygon.",
+       "default": "100000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_points",
+       "type": "BIGINT",
+       "description": "Maximum cloud point count; oversized tiles fail before loading.",
+       "default": "2000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_segments",
+       "type": "BIGINT",
+       "description": "Maximum segments in one conductor geometry.",
+       "default": "10000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "path",
+       "type": "VARCHAR",
+       "description": "Local LAS/LAZ file; original ASPRS classifications are required.",
+       "default": "\"demo://classified.laz\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "z_scale_to_m",
+       "type": "DOUBLE",
+       "description": "Multiplier converting LAS Z values to metres; this does not perform a vertical datum transformation.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "WITH conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))) SELECT feature_id, round(clearance_m, 2) FROM lidar.main.vegetation_clearance((SELECT * FROM conductor)) ORDER BY feature_id, point_index",
+      "WITH site(feature_id, geometry_wkb) AS (VALUES ('site', ST_AsWKB('POLYGON ((499995 4099995, 500045 4099995, 500045 4100045, 499995 4100045, 499995 4099995))'::GEOMETRY))), conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))), spans(span_id, corridor_id, conductor_id) AS (VALUES ('Span 7', 'site', 'line')), canopy AS (SELECT feature_id, canopy_max_m, canopy_cover_fraction FROM lidar.main.height_metrics((SELECT * FROM site))), returns AS (SELECT feature_id, count(*) FILTER (WHERE clearance_m <= 3) AS within_3m, count(*) AS within_12m, min(clearance_m) AS closest_m FROM lidar.main.vegetation_clearance((SELECT * FROM conductor), clearance_m := 12) GROUP BY feature_id) SELECT s.span_id, c.canopy_max_m, round(c.canopy_cover_fraction, 3) AS canopy_cover, coalesce(r.within_3m, 0) AS within_3m, coalesce(r.within_12m, 0) AS within_12m, round(r.closest_m, 2) AS closest_m FROM spans s JOIN canopy c ON c.feature_id = s.corridor_id LEFT JOIN returns r ON r.feature_id = s.conductor_id ORDER BY s.span_id",
+      "WITH conductor(feature_id, geometry_wkb) AS (VALUES ('line', ST_AsWKB('LINESTRING Z (500025 4100030 120, 500040 4100030 120)'::GEOMETRY))) SELECT feature_id, round(clearance_m, 2) FROM lidar.main.vegetation_clearance((SELECT * FROM conductor)) ORDER BY feature_id, point_index;"
+     ],
+     "result_columns": [
+      {
+       "name": "feature_id",
+       "type": "VARCHAR",
+       "description": "Caller-owned conductor identity."
+      },
+      {
+       "name": "point_index",
+       "type": "BIGINT",
+       "description": "Zero-based original point-cloud record index."
+      },
+      {
+       "name": "clearance_m",
+       "type": "DOUBLE",
+       "description": "Exact Euclidean 3D distance from vegetation return to the nearest conductor segment, metres."
+      },
+      {
+       "name": "x",
+       "type": "DOUBLE",
+       "description": "Vegetation return X in cloud_crs."
+      },
+      {
+       "name": "y",
+       "type": "DOUBLE",
+       "description": "Vegetation return Y in cloud_crs."
+      },
+      {
+       "name": "z_m",
+       "type": "DOUBLE",
+       "description": "Vegetation return elevation in metres in the supplied vertical datum."
+      },
+      {
+       "name": "nearest_x",
+       "type": "DOUBLE",
+       "description": "Nearest conductor position X in cloud_crs."
+      },
+      {
+       "name": "nearest_y",
+       "type": "DOUBLE",
+       "description": "Nearest conductor position Y in cloud_crs."
+      },
+      {
+       "name": "nearest_z_m",
+       "type": "DOUBLE",
+       "description": "Nearest conductor elevation, metres in the same vertical datum as the cloud."
+      },
+      {
+       "name": "cloud_crs",
+       "type": "VARCHAR",
+       "description": "Projected metre CRS for XY coordinates."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 0,
+  "views": 0,
+  "scalar_functions": 0,
+  "table_functions": 2,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 4,
+  "executable_examples": 2,
+  "agent_tasks": 3,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 100,
+  "level": "L1"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 2,
+  "passed": 2,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-lidar@v0.3.1 vgi-lidar-worker",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-07T02:31:15+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

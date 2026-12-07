@@ -1,0 +1,5368 @@
+{
+ "slug": "xgboost",
+ "repo": "vgi-xgboost",
+ "repo_url": "https://github.com/Query-farm/vgi-xgboost",
+ "catalog": "xgboost",
+ "language": "Python",
+ "title": "XGBoost",
+ "tagline": "XGBoost for DuckDB/SQL — train/predict model registry, hyperparameter search, native categoricals, feature importance and SHAP, exposed as a VGI worker",
+ "subtitle": "Train, tune, score and explain gradient-boosted tree models on your tables with plain SQL.",
+ "summary": "XGBoost train/predict model registry, datasets, and interpretation for DuckDB/SQL",
+ "doc_md": "# XGBoost for SQL\n\nExposes [XGBoost](https://xgboost.ai) to DuckDB/SQL as VGI functions:\n\n- **Datasets** — toy datasets and generators\n- **Models** — `fit`/`predict`, typed `fit_<estimator>`, cross-validation, grid/randomized search\n- **Interpretation** — feature importance, SHAP `explain`, partial dependence, permutation importance\n\nModels are stored as reusable BLOBs in a registry; native UBJSON serialization.",
+ "keywords": [
+  "xgboost",
+  "gradient boosting",
+  "machine learning",
+  "models",
+  "classification",
+  "regression",
+  "cross-validation",
+  "hyperparameter search",
+  "feature importance",
+  "shap"
+ ],
+ "categories": [
+  "Datasets",
+  "Models",
+  "Hyperparameter search",
+  "Interpretation"
+ ],
+ "topics": [
+  "arrow",
+  "duckdb",
+  "gradient-boosting",
+  "machine-learning",
+  "query-farm",
+  "shap",
+  "sql",
+  "vgi",
+  "xgboost"
+ ],
+ "license": "MIT",
+ "source_url": "https://github.com/query-farm/vgi-xgboost",
+ "release": {
+  "tag": "v0.2.0",
+  "published_at": "2026-11-25T18:31:21Z",
+  "assets": [],
+  "versions": [
+   "v0.2.0",
+   "v0.1.1",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-xgboost",
+ "run": {
+  "method": "uv",
+  "command": "uv run --with git+https://github.com/Query-farm/vgi-xgboost@v0.2.0 https://raw.githubusercontent.com/Query-farm/vgi-xgboost/v0.2.0/xgboost_worker.py",
+  "location_example": "uv run --with git+https://github.com/Query-farm/vgi-xgboost@v0.2.0 https://raw.githubusercontent.com/Query-farm/vgi-xgboost/v0.2.0/xgboost_worker.py"
+ },
+ "readme_sql": "INSTALL vgi FROM community; LOAD vgi;\nATTACH 'xgboost' (TYPE vgi, LOCATION 'uv run xgboost_worker.py');\n\n-- train + persist a model (every non-id/target column becomes a feature)\nSELECT * FROM xgboost.fit(\n  (SELECT * EXCLUDE (target_name) FROM xgboost.iris()),\n  model_name := 'iris_clf', estimator := 'xgb_classifier', target := 'target', id := 'sample_id');\n\n-- predict later (input needs the same feature columns; selected by name)\nSELECT * FROM xgboost.predict((SELECT * FROM new_flowers), model_name := 'iris_clf', id := 'id');",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "Load the built-in iris dataset.",
+   "sql": "SELECT * FROM xgboost.main.iris LIMIT 5;"
+  },
+  {
+   "title": null,
+   "description": "Fit an XGBoost classifier on iris, then predict with the fitted model.",
+   "sql": "SET VARIABLE iris_model = (SELECT model FROM xgboost.main.fit((SELECT * FROM xgboost.main.iris), estimator := 'xgb_classifier', target := 'target', id := 'sample_id'));\nSELECT sample_id, prediction FROM xgboost.main.predict((SELECT * FROM xgboost.main.iris), model := getvariable('iris_model'), id := 'sample_id') LIMIT 5;"
+  },
+  {
+   "title": null,
+   "description": "Three-fold cross-validated accuracy of an XGBoost classifier on iris.",
+   "sql": "SELECT fold, score FROM xgboost.main.cross_val_score((SELECT * EXCLUDE (target_name) FROM xgboost.main.iris), estimator := 'xgb_classifier', target := 'target', cv := 3);"
+  },
+  {
+   "title": null,
+   "description": "Grid-search an XGBoost classifier on iris over a tiny grid (3-fold).",
+   "sql": "SELECT params, mean_test_score, rank FROM xgboost.main.grid_search((SELECT * EXCLUDE (target_name) FROM xgboost.main.iris), target := 'target', cv := 3, estimator := union_value(xgb_classifier := {'n_estimators': [25, 50], 'max_depth': [3]})) ORDER BY rank;"
+  },
+  {
+   "title": null,
+   "description": "Out-of-fold confusion matrix for an XGBoost iris classifier: 5-fold cross_val_predict on the species name, joined back to the iris table by sample_id and counted per (actual, predicted) species pair. Only non-empty cells are returned; the off-diagonal rows are the held-out misclassifications, almost all of them versicolor/virginica mix-ups.",
+   "sql": "SELECT i.target_name AS actual_species, cv.prediction AS predicted_species, count(*) AS n_flowers FROM xgboost.main.cross_val_predict((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target_name FROM xgboost.main.iris), estimator := 'xgb_classifier', target := 'target_name', id := 'sample_id', cv := 5) AS cv JOIN xgboost.main.iris AS i USING (sample_id) GROUP BY ALL ORDER BY actual_species, predicted_species;"
+  },
+  {
+   "title": null,
+   "description": "Fit an XGBoost classifier on iris and return the training summary",
+   "sql": "SELECT estimator, task, n_samples, n_features, train_score FROM xgboost.main.fit((SELECT * FROM xgboost.main.iris), estimator := 'xgb_classifier', target := 'target', id := 'sample_id')"
+  },
+  {
+   "title": null,
+   "description": "Where does an XGBoost regressor miss? 5-fold out-of-fold predictions on diabetes joined back to the patients, with the held-out mean absolute error and mean progression score per BMI quartile (1 = lowest BMI).",
+   "sql": "SELECT d.bmi_quartile, count(*) AS patients, round(avg(abs(cv.prediction - d.target)), 1) AS oof_mae, round(avg(d.target), 1) AS mean_progression FROM xgboost.main.cross_val_predict((SELECT * FROM xgboost.main.diabetes), estimator := 'xgb_regressor', target := 'target', id := 'sample_id', cv := 5) AS cv JOIN (SELECT sample_id, target, ntile(4) OVER (ORDER BY bmi, sample_id) AS bmi_quartile FROM xgboost.main.diabetes) AS d USING (sample_id) GROUP BY d.bmi_quartile ORDER BY d.bmi_quartile"
+  },
+  {
+   "title": null,
+   "description": "How many models are saved",
+   "sql": "SELECT count(*) AS model_count FROM xgboost.main.list_models"
+  },
+  {
+   "title": null,
+   "description": "Class balance",
+   "sql": "SELECT target_name, count(*) FROM xgboost.main.breast_cancer GROUP BY target_name"
+  },
+  {
+   "title": null,
+   "description": "Target range",
+   "sql": "SELECT min(target), max(target), round(avg(target), 1) FROM xgboost.main.diabetes"
+  },
+  {
+   "title": null,
+   "description": "Average value by latitude band",
+   "sql": "SELECT round(latitude) AS lat, round(avg(target), 2) FROM xgboost.main.california_housing GROUP BY lat ORDER BY lat"
+  },
+  {
+   "title": null,
+   "description": "Average alcohol per cultivar",
+   "sql": "SELECT target_name, round(avg(alcohol), 2) FROM xgboost.main.wine GROUP BY target_name"
+  },
+  {
+   "title": null,
+   "description": "Row count per species",
+   "sql": "SELECT target_name, count(*) FROM xgboost.main.iris GROUP BY target_name"
+  },
+  {
+   "title": null,
+   "description": "Train an XGBoost classifier on iris and store it as 'iris_clf'",
+   "sql": "SELECT model_name, task, n_samples, n_features, train_score FROM xgboost.main.fit((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), model_name => 'iris_clf', estimator => 'xgb_classifier', target => 'target', id => 'sample_id')"
+  },
+  {
+   "title": null,
+   "description": "Patient count and mean disease-progression score",
+   "sql": "SELECT count(*) AS n, round(avg(target), 1) AS mean_progression FROM xgboost.main.diabetes()"
+  },
+  {
+   "title": null,
+   "description": "5-fold accuracy of an XGBoost classifier on iris",
+   "sql": "SELECT fold, score FROM xgboost.main.cross_val_score((SELECT sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), estimator => 'xgb_classifier', target => 'target')"
+  },
+  {
+   "title": null,
+   "description": "Predict with the stored 'iris_clf' model",
+   "sql": "SELECT sample_id, prediction FROM xgboost.main.predict((SELECT * FROM xgboost.main.iris()), model_name => 'iris_clf', id => 'sample_id')"
+  },
+  {
+   "title": null,
+   "description": "Tumour count and mean nucleus radius by diagnosis",
+   "sql": "SELECT target_name, count(*) AS n, round(avg(mean_radius), 2) AS avg_mean_radius FROM xgboost.main.breast_cancer() GROUP BY target_name ORDER BY target_name"
+  },
+  {
+   "title": null,
+   "description": "Top three features by gain for a stored model",
+   "sql": "SELECT feature, importance, rank FROM xgboost.main.feature_importance('iris_clf', importance_type => 'gain') WHERE rank <= 3"
+  },
+  {
+   "title": null,
+   "description": "Show one stored model's training metadata",
+   "sql": "SELECT estimator, task, target, n_features, train_score FROM xgboost.main.model_info('iris_clf')"
+  },
+  {
+   "title": null,
+   "description": "Train a xgb_rf_regressor with named hyperparameters",
+   "sql": "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_rf_regressor((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)"
+  },
+  {
+   "title": null,
+   "description": "Explain each row's prediction with per-feature contributions",
+   "sql": "SELECT feature, round(avg(abs(shap_value)), 3) AS mean_abs_shap FROM xgboost.main.explain((SELECT * FROM xgboost.main.diabetes()), model_name => 'diab_reg', id => 'sample_id') GROUP BY feature ORDER BY mean_abs_shap DESC"
+  },
+  {
+   "title": null,
+   "description": "Train a xgb_classifier with named hyperparameters",
+   "sql": "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_classifier((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)"
+  },
+  {
+   "title": null,
+   "description": "Rank iris features by permutation importance for a stored model",
+   "sql": "SELECT feature, importance_mean, rank FROM xgboost.main.permutation_importance((SELECT * EXCLUDE (target_name) FROM xgboost.main.iris()), model_name := 'iris_clf', target := 'target') ORDER BY importance_mean DESC"
+  },
+  {
+   "title": null,
+   "description": "5-fold out-of-fold predictions on iris",
+   "sql": "SELECT sample_id, prediction FROM xgboost.main.cross_val_predict((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), estimator => 'xgb_classifier', target => 'target', id => 'sample_id')"
+  },
+  {
+   "title": null,
+   "description": "Train a xgb_rf_classifier with named hyperparameters",
+   "sql": "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_rf_classifier((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)"
+  },
+  {
+   "title": null,
+   "description": "Grid-search an XGBoost classifier on iris",
+   "sql": "SELECT params, mean_test_score, rank FROM xgboost.main.grid_search((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', estimator := union_value(xgb_classifier := {'n_estimators': [50, 100], 'max_depth': [3, 5]})) ORDER BY rank"
+  },
+  {
+   "title": null,
+   "description": "Partial dependence of 'iris_clf' on petal length",
+   "sql": "SELECT class, feature_value, partial_dependence FROM xgboost.main.partial_dependence((SELECT * FROM xgboost.main.iris()), model_name := 'iris_clf', feature := 'petal_length_cm') ORDER BY feature_value"
+  },
+  {
+   "title": null,
+   "description": "Samples per iris species",
+   "sql": "SELECT target_name, count(*) AS n FROM xgboost.main.iris() GROUP BY ALL ORDER BY target_name"
+  },
+  {
+   "title": null,
+   "description": "Mean petal length per species",
+   "sql": "SELECT target_name, avg(petal_length_cm) FROM xgboost.main.iris() GROUP BY target_name"
+  },
+  {
+   "title": null,
+   "description": "Stored models with their estimator and training score",
+   "sql": "SELECT model_name, estimator, train_score FROM xgboost.main.list_models() ORDER BY model_name"
+  },
+  {
+   "title": null,
+   "description": "Train a xgb_regressor with named hyperparameters",
+   "sql": "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_regressor((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)"
+  },
+  {
+   "title": null,
+   "description": "Class balance of 500 generated rows with 5 features and 3 classes",
+   "sql": "SELECT target, count(*) AS n FROM xgboost.main.make_classification(n_samples => 500, n_features => 5, n_classes => 3) GROUP BY target ORDER BY target"
+  },
+  {
+   "title": null,
+   "description": "Size and target spread of 500 generated rows with 4 features",
+   "sql": "SELECT count(*) AS n, round(stddev(target), 2) AS target_sd FROM xgboost.main.make_regression(n_samples => 500, n_features => 4, noise => 5.0)"
+  },
+  {
+   "title": null,
+   "description": "Randomized-search an XGBoost classifier on iris",
+   "sql": "SELECT params, mean_test_score, rank FROM xgboost.main.randomized_search((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_iter := 4, estimator := union_value(xgb_classifier := {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 8]})) ORDER BY rank"
+  },
+  {
+   "title": null,
+   "description": "Delete a stored model and report whether it existed",
+   "sql": "SELECT model_name, dropped FROM xgboost.main.drop_model('iris_clf')"
+  },
+  {
+   "title": null,
+   "description": "Mean alcohol content per wine cultivar",
+   "sql": "SELECT target_name, round(avg(alcohol), 2) AS mean_alcohol FROM xgboost.main.wine() GROUP BY target_name ORDER BY target_name"
+  },
+  {
+   "title": null,
+   "description": "District count and mean house value (downloads on first use)",
+   "sql": "SELECT count(*) AS n_districts, round(avg(target), 3) AS mean_value_100k FROM xgboost.main.california_housing()"
+  }
+ ],
+ "agent_tasks": [
+  "Before deploying a tumor-screening model, I want an honest estimate of how accurately gradient boosting distinguishes malignant from benign breast tumors on unseen data. Using the built-in Wisconsin breast-cancer dataset and all 30 cell-nucleus features, run 5-fold cross-validation with an XGBoost classifier and report the mean held-out accuracy across the folds. Return a single row with one column named mean_cv_accuracy.",
+  "I'm tuning an XGBoost classifier on Fisher's iris dataset. Run a 5-fold cross-validated grid search over n_estimators (30, 60, 90) and max_depth (2, 4, 6), and report the best mean cross-validated accuracy across all those hyperparameter combinations. Return a single row with one column named best_cv_accuracy.",
+  "Train a gradient-boosted regressor on the diabetes dataset (predict target from the baseline measurements), then use the fitted model to predict on those same rows and report the root-mean-squared error between the predictions and the actual target. The predictions come back keyed by sample_id, so join them back to the data by sample_id. Round to 2 decimals and return a single row with one column named train_rmse.",
+  "Train a gradient-boosted regressor on the diabetes dataset, compute gain-based feature importances, and count how many features have a gain importance strictly greater than the mean gain importance across all features. Return a single row with one column named n_above_mean.",
+  "How many samples are in the built-in wine recognition dataset? Return a single row with one column named n.",
+  "How many districts are in the built-in California housing dataset? Return a single row with one column named n.",
+  "Generate a synthetic classification dataset with 120 samples, 3 classes, and random_state 42, then report how many rows it has. Return a single row with one column named n.",
+  "Generate a synthetic regression dataset with 90 samples and random_state 42, then report how many rows it has. Return a single row with one column named n.",
+  "Using the typed classifier fitter, train an XGBoost classifier on the iris dataset (target column 'target', id column 'sample_id') and report the training summary's sample and feature counts. Return one row with columns named n_samples and n_features.",
+  "Using the typed regressor fitter, train an XGBoost regressor on the diabetes dataset (target column 'target', id column 'sample_id') and report the training summary's sample and feature counts. Return one row with columns named n_samples and n_features.",
+  "Using the typed random-forest classifier fitter, train an XGBoost RF classifier on the iris dataset (target 'target', id 'sample_id') and report the training summary's sample and feature counts. Return one row with columns named n_samples and n_features.",
+  "Using the typed random-forest regressor fitter, train an XGBoost RF regressor on the diabetes dataset (target 'target', id 'sample_id') and report the training summary's sample and feature counts. Return one row with columns named n_samples and n_features.",
+  "Using 5-fold out-of-fold cross-validated predictions from an XGBoost classifier on the iris dataset (target 'target', id 'sample_id'), compute the overall accuracy of those out-of-fold predictions against the true labels (join by sample_id). Round to 4 decimals and return a single column named oof_accuracy.",
+  "Train an XGBoost regressor on the diabetes dataset, then use SHAP contributions (via the explain function) to identify the single most influential feature overall — the one with the largest mean absolute SHAP value. Return one row with a column named feature.",
+  "Train an XGBoost regressor on the diabetes dataset, then compute a partial-dependence curve for the 'bmi' feature over a 20-point grid, and report the minimum and maximum predicted value along the curve, each rounded to 2 decimals. Return one row with columns named min_pd and max_pd.",
+  "Train an XGBoost regressor on the diabetes dataset, then use permutation importance (5 repeats, random_state 42) to find the single most important feature by mean importance. Return one row with a column named feature.",
+  "Train an XGBoost classifier on the built-in iris dataset with the generic fit function (estimator xgb_classifier, target column 'target', id column 'sample_id') and report its in-sample training accuracy rounded to 4 decimals. Return a single row with one column named train_accuracy.",
+  "Train an XGBoost classifier on the wine dataset (target 'target', id 'sample_id') and save it in the model registry under the name 'wine_clf'. Then look that saved model up in the registry and report which target column it was trained on and how many features it uses. Return one row with columns named target and n_features.",
+  "Train an XGBoost regressor on the diabetes dataset (target 'target', id 'sample_id') and save it in the model registry as 'diab_saved'. Then list the stored models and return the registry entry for that model only. Return one row with columns named model_name, estimator and task.",
+  "Train an XGBoost classifier on iris (target 'target', id 'sample_id'), save it in the model registry as 'scratch_clf', then delete it from the registry and report whether a model was actually removed. Return one row with one column named dropped.",
+  "Tune an XGBoost classifier on the iris dataset with a randomized hyperparameter search: sample 4 combinations (random seed 0) from n_estimators (25, 50, 100) and max_depth (2, 3, 4), scoring each by 3-fold cross-validation, using only the four measurement columns as features. Report the best mean cross-validated accuracy, rounded to 4 decimals. Return a single row with one column named best_cv_accuracy.",
+  "For a tumor-screening review I need to know how many cancers a gradient-boosted model would have missed on data it never trained on. Using the built-in Wisconsin breast-cancer dataset with its 30 cell-nucleus measurements as the features, get 5-fold out-of-fold predictions from an XGBoost classifier and count the malignant tumours (target 0) that were predicted benign (target 1). Return a single row with one BIGINT column named n_missed_malignant."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "XGBoost train/predict model registry, datasets, and interpretation for SQL",
+   "tags": {
+    "domain": "machine-learning",
+    "provider": "XGBoost",
+    "vgi.categories": [
+     {
+      "name": "datasets",
+      "title": "Datasets",
+      "description": "Built-in toy datasets and synthetic data generators to train on."
+     },
+     {
+      "name": "models",
+      "title": "Models",
+      "description": "Fit, predict with, cross-validate and manage stored XGBoost models."
+     },
+     {
+      "name": "tuning",
+      "title": "Hyperparameter search",
+      "description": "Cross-validated grid and randomized hyperparameter search."
+     },
+     {
+      "name": "interpretation",
+      "title": "Interpretation",
+      "description": "Feature importance, SHAP contributions and partial dependence."
+     }
+    ],
+    "vgi.doc_llm": "Functions in xgboost.main, by family: datasets (table functions); models (fit → model `BLOB` → predict, typed fit_<estimator>, cross-validation, grid and randomized search); and interpretation (feature importance, SHAP explain, partial dependence, permutation importance). All are DuckDB table functions.",
+    "vgi.doc_md": "# `main` schema\n\nEvery XGBoost function lives here, grouped by family:\n\n- **datasets** — toy/generated data as table functions\n- **models** — `fit`/`predict`, typed `fit_<estimator>`, cross-validation, grid/randomized search\n- **interpretation** — feature importance, SHAP `explain`, partial dependence, permutation importance\n\nFit returns a reusable model `BLOB`; predict aligns features by name.",
+    "vgi.example_queries": [
+     {
+      "description": "Fit an XGBoost classifier on iris and return the training summary",
+      "sql": "SELECT estimator, task, n_samples, n_features, train_score FROM xgboost.main.fit((SELECT * FROM xgboost.main.iris), estimator := 'xgb_classifier', target := 'target', id := 'sample_id')"
+     },
+     {
+      "description": "Out-of-fold confusion matrix for an XGBoost iris classifier: 5-fold cross_val_predict on the species name, joined back to the iris table by sample_id and counted per (actual, predicted) species pair. Only non-empty cells are returned; the off-diagonal rows are the held-out misclassifications, almost all of them versicolor/virginica mix-ups.",
+      "sql": "SELECT i.target_name AS actual_species, cv.prediction AS predicted_species, count(*) AS n_flowers FROM xgboost.main.cross_val_predict((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target_name FROM xgboost.main.iris), estimator := 'xgb_classifier', target := 'target_name', id := 'sample_id', cv := 5) AS cv JOIN xgboost.main.iris AS i USING (sample_id) GROUP BY ALL ORDER BY actual_species, predicted_species"
+     },
+     {
+      "description": "Where does an XGBoost regressor miss? 5-fold out-of-fold predictions on diabetes joined back to the patients, with the held-out mean absolute error and mean progression score per BMI quartile (1 = lowest BMI).",
+      "sql": "SELECT d.bmi_quartile, count(*) AS patients, round(avg(abs(cv.prediction - d.target)), 1) AS oof_mae, round(avg(d.target), 1) AS mean_progression FROM xgboost.main.cross_val_predict((SELECT * FROM xgboost.main.diabetes), estimator := 'xgb_regressor', target := 'target', id := 'sample_id', cv := 5) AS cv JOIN (SELECT sample_id, target, ntile(4) OVER (ORDER BY bmi, sample_id) AS bmi_quartile FROM xgboost.main.diabetes) AS d USING (sample_id) GROUP BY d.bmi_quartile ORDER BY d.bmi_quartile"
+     }
+    ],
+    "vgi.keywords": [
+     "xgboost",
+     "gradient boosting",
+     "models",
+     "datasets",
+     "interpretation",
+     "cross-validation"
+    ],
+    "vgi.title": "XGBoost functions"
+   },
+   "tables": [
+    {
+     "name": "list_models",
+     "kind": "table",
+     "comment": "One row per model persisted in the registry, with its estimator, task, shape, and score.",
+     "tags": {
+      "domain": "machine-learning",
+      "provider": "XGBoost",
+      "vgi.category": "models",
+      "vgi.doc_llm": "A table of every model saved to the registry (by `fit`/`fit_<estimator>`/search with a `model_name`). One row per model keyed by `model_name`, with its `estimator`, `task`, `target`, training shape (`n_features`/`n_samples`/`n_classes`), `train_score`, `xgboost_version`, `created_at`, and the `features` list. Query it to discover what is available to `predict`/`explain`/`feature_importance`.",
+      "vgi.doc_md": "### `list_models` table\n\nEvery model in the registry, one row each:\n\n- `model_name` (key), `estimator`, `task`, `target`\n- `n_features` / `n_samples` / `n_classes`, `train_score`\n- `xgboost_version`, `created_at`, `features`",
+      "vgi.example_queries": [
+       {
+        "description": "How many models are saved",
+        "sql": "SELECT count(*) AS model_count FROM xgboost.main.list_models"
+       }
+      ],
+      "vgi.keywords": [
+       "model registry",
+       "models",
+       "metadata",
+       "catalog",
+       "persistence"
+      ],
+      "vgi.title": "Saved model registry"
+     },
+     "columns": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "comment": "Stored model name.",
+       "nullable": false
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "comment": "Estimator type.",
+       "nullable": true
+      },
+      {
+       "name": "task",
+       "type": "VARCHAR",
+       "comment": "classification or regression.",
+       "nullable": true
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "comment": "Target column the model was trained on.",
+       "nullable": true
+      },
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "comment": "Number of features.",
+       "nullable": true
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "comment": "Number of training rows.",
+       "nullable": true
+      },
+      {
+       "name": "n_classes",
+       "type": "BIGINT",
+       "comment": "Number of classes (NULL for regression).",
+       "nullable": true
+      },
+      {
+       "name": "train_score",
+       "type": "DOUBLE",
+       "comment": "In-sample training score.",
+       "nullable": true
+      },
+      {
+       "name": "xgboost_version",
+       "type": "VARCHAR",
+       "comment": "xgboost version used to fit.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "VARCHAR",
+       "comment": "UTC timestamp the model was stored.",
+       "nullable": true
+      },
+      {
+       "name": "features",
+       "type": "VARCHAR[]",
+       "comment": "Ordered feature column names.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (model_name)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT model_name, estimator, train_score FROM xgboost.main.list_models() ORDER BY model_name"
+     ]
+    },
+    {
+     "name": "breast_cancer",
+     "kind": "table",
+     "comment": "569 tumour samples with 30 cell-nucleus measurements and a benign/malignant label.",
+     "tags": {
+      "domain": "machine-learning",
+      "provider": "XGBoost",
+      "vgi.category": "datasets",
+      "vgi.doc_llm": "The Wisconsin breast-cancer table: 569 rows, one per tumour, with 30 numeric features summarising cell-nucleus geometry (mean/standard-error/worst of radius, texture, area, concavity, ...), a binary `target` (0 = malignant, 1 = benign), and `target_name`. A standard binary-classification benchmark.",
+      "vgi.doc_md": "### `breast_cancer` table\n\n569 tumour samples, binary outcome:\n\n- `sample_id` — row id\n- 30 cell-nucleus features (mean / SE / worst of radius, texture, area, ...)\n- `target` (0 malignant, 1 benign) and `target_name`",
+      "vgi.example_queries": [
+       {
+        "description": "Class balance",
+        "sql": "SELECT target_name, count(*) FROM xgboost.main.breast_cancer GROUP BY target_name"
+       }
+      ],
+      "vgi.keywords": [
+       "breast cancer",
+       "diagnostics",
+       "classification",
+       "toy dataset",
+       "binary"
+      ],
+      "vgi.title": "Breast-cancer cell diagnostics"
+     },
+     "columns": [
+      {
+       "name": "sample_id",
+       "type": "INTEGER",
+       "comment": "Row index within the dataset (0-based).",
+       "nullable": false
+      },
+      {
+       "name": "mean_radius",
+       "type": "DOUBLE",
+       "comment": "Feature: mean radius.",
+       "nullable": true
+      },
+      {
+       "name": "mean_texture",
+       "type": "DOUBLE",
+       "comment": "Feature: mean texture.",
+       "nullable": true
+      },
+      {
+       "name": "mean_perimeter",
+       "type": "DOUBLE",
+       "comment": "Feature: mean perimeter.",
+       "nullable": true
+      },
+      {
+       "name": "mean_area",
+       "type": "DOUBLE",
+       "comment": "Feature: mean area.",
+       "nullable": true
+      },
+      {
+       "name": "mean_smoothness",
+       "type": "DOUBLE",
+       "comment": "Feature: mean smoothness.",
+       "nullable": true
+      },
+      {
+       "name": "mean_compactness",
+       "type": "DOUBLE",
+       "comment": "Feature: mean compactness.",
+       "nullable": true
+      },
+      {
+       "name": "mean_concavity",
+       "type": "DOUBLE",
+       "comment": "Feature: mean concavity.",
+       "nullable": true
+      },
+      {
+       "name": "mean_concave_points",
+       "type": "DOUBLE",
+       "comment": "Feature: mean concave points.",
+       "nullable": true
+      },
+      {
+       "name": "mean_symmetry",
+       "type": "DOUBLE",
+       "comment": "Feature: mean symmetry.",
+       "nullable": true
+      },
+      {
+       "name": "mean_fractal_dimension",
+       "type": "DOUBLE",
+       "comment": "Feature: mean fractal dimension.",
+       "nullable": true
+      },
+      {
+       "name": "radius_error",
+       "type": "DOUBLE",
+       "comment": "Feature: radius error.",
+       "nullable": true
+      },
+      {
+       "name": "texture_error",
+       "type": "DOUBLE",
+       "comment": "Feature: texture error.",
+       "nullable": true
+      },
+      {
+       "name": "perimeter_error",
+       "type": "DOUBLE",
+       "comment": "Feature: perimeter error.",
+       "nullable": true
+      },
+      {
+       "name": "area_error",
+       "type": "DOUBLE",
+       "comment": "Feature: area error.",
+       "nullable": true
+      },
+      {
+       "name": "smoothness_error",
+       "type": "DOUBLE",
+       "comment": "Feature: smoothness error.",
+       "nullable": true
+      },
+      {
+       "name": "compactness_error",
+       "type": "DOUBLE",
+       "comment": "Feature: compactness error.",
+       "nullable": true
+      },
+      {
+       "name": "concavity_error",
+       "type": "DOUBLE",
+       "comment": "Feature: concavity error.",
+       "nullable": true
+      },
+      {
+       "name": "concave_points_error",
+       "type": "DOUBLE",
+       "comment": "Feature: concave points error.",
+       "nullable": true
+      },
+      {
+       "name": "symmetry_error",
+       "type": "DOUBLE",
+       "comment": "Feature: symmetry error.",
+       "nullable": true
+      },
+      {
+       "name": "fractal_dimension_error",
+       "type": "DOUBLE",
+       "comment": "Feature: fractal dimension error.",
+       "nullable": true
+      },
+      {
+       "name": "worst_radius",
+       "type": "DOUBLE",
+       "comment": "Feature: worst radius.",
+       "nullable": true
+      },
+      {
+       "name": "worst_texture",
+       "type": "DOUBLE",
+       "comment": "Feature: worst texture.",
+       "nullable": true
+      },
+      {
+       "name": "worst_perimeter",
+       "type": "DOUBLE",
+       "comment": "Feature: worst perimeter.",
+       "nullable": true
+      },
+      {
+       "name": "worst_area",
+       "type": "DOUBLE",
+       "comment": "Feature: worst area.",
+       "nullable": true
+      },
+      {
+       "name": "worst_smoothness",
+       "type": "DOUBLE",
+       "comment": "Feature: worst smoothness.",
+       "nullable": true
+      },
+      {
+       "name": "worst_compactness",
+       "type": "DOUBLE",
+       "comment": "Feature: worst compactness.",
+       "nullable": true
+      },
+      {
+       "name": "worst_concavity",
+       "type": "DOUBLE",
+       "comment": "Feature: worst concavity.",
+       "nullable": true
+      },
+      {
+       "name": "worst_concave_points",
+       "type": "DOUBLE",
+       "comment": "Feature: worst concave points.",
+       "nullable": true
+      },
+      {
+       "name": "worst_symmetry",
+       "type": "DOUBLE",
+       "comment": "Feature: worst symmetry.",
+       "nullable": true
+      },
+      {
+       "name": "worst_fractal_dimension",
+       "type": "DOUBLE",
+       "comment": "Feature: worst fractal dimension.",
+       "nullable": true
+      },
+      {
+       "name": "target",
+       "type": "INTEGER",
+       "comment": "Integer class label (0-based).",
+       "nullable": true
+      },
+      {
+       "name": "target_name",
+       "type": "VARCHAR",
+       "comment": "Human-readable class name (one of: malignant, benign).",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (sample_id)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT target_name, count(*) AS n, round(avg(mean_radius), 2) AS avg_mean_radius FROM xgboost.main.breast_cancer() GROUP BY target_name ORDER BY target_name"
+     ]
+    },
+    {
+     "name": "diabetes",
+     "kind": "table",
+     "comment": "442 patients with 10 baseline measurements and a one-year disease-progression score.",
+     "tags": {
+      "domain": "machine-learning",
+      "provider": "XGBoost",
+      "vgi.category": "datasets",
+      "vgi.doc_llm": "Diabetes table: 442 rows, one per patient, with 10 mean-centred, scaled baseline features (`age`, `sex`, `bmi`, blood pressure `bp`, and six serum measurements `s1`..`s6`) and a continuous `target` quantifying disease progression one year after baseline. A small regression dataset — handy for `explain` and `partial_dependence`.",
+      "vgi.doc_md": "### `diabetes` table\n\n442 patients (regression):\n\n- `sample_id` — row id\n- 10 scaled baseline features (`age`, `sex`, `bmi`, `bp`, `s1`–`s6`)\n- `target` — one-year disease-progression score",
+      "vgi.example_queries": [
+       {
+        "description": "Target range",
+        "sql": "SELECT min(target), max(target), round(avg(target), 1) FROM xgboost.main.diabetes"
+       }
+      ],
+      "vgi.keywords": [
+       "diabetes",
+       "regression",
+       "health",
+       "toy dataset",
+       "progression"
+      ],
+      "vgi.title": "Diabetes progression"
+     },
+     "columns": [
+      {
+       "name": "sample_id",
+       "type": "INTEGER",
+       "comment": "Row index within the dataset (0-based).",
+       "nullable": false
+      },
+      {
+       "name": "age",
+       "type": "DOUBLE",
+       "comment": "Feature: age.",
+       "nullable": true
+      },
+      {
+       "name": "sex",
+       "type": "DOUBLE",
+       "comment": "Feature: sex.",
+       "nullable": true
+      },
+      {
+       "name": "bmi",
+       "type": "DOUBLE",
+       "comment": "Feature: bmi.",
+       "nullable": true
+      },
+      {
+       "name": "bp",
+       "type": "DOUBLE",
+       "comment": "Feature: bp.",
+       "nullable": true
+      },
+      {
+       "name": "s1",
+       "type": "DOUBLE",
+       "comment": "Feature: s1.",
+       "nullable": true
+      },
+      {
+       "name": "s2",
+       "type": "DOUBLE",
+       "comment": "Feature: s2.",
+       "nullable": true
+      },
+      {
+       "name": "s3",
+       "type": "DOUBLE",
+       "comment": "Feature: s3.",
+       "nullable": true
+      },
+      {
+       "name": "s4",
+       "type": "DOUBLE",
+       "comment": "Feature: s4.",
+       "nullable": true
+      },
+      {
+       "name": "s5",
+       "type": "DOUBLE",
+       "comment": "Feature: s5.",
+       "nullable": true
+      },
+      {
+       "name": "s6",
+       "type": "DOUBLE",
+       "comment": "Feature: s6.",
+       "nullable": true
+      },
+      {
+       "name": "target",
+       "type": "DOUBLE",
+       "comment": "Continuous regression target.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (sample_id)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT count(*) AS n, round(avg(target), 1) AS mean_progression FROM xgboost.main.diabetes()"
+     ]
+    },
+    {
+     "name": "california_housing",
+     "kind": "table",
+     "comment": "20640 census block groups with 8 features and the median house value (regression).",
+     "tags": {
+      "domain": "machine-learning",
+      "provider": "XGBoost",
+      "vgi.category": "datasets",
+      "vgi.doc_llm": "California-housing table: 20,640 rows, one per 1990 census block group, with 8 numeric features (`medinc` median income, `houseage`, average rooms/bedrooms, population, occupancy, latitude, longitude) and a continuous `target` — the median house value in $100,000s. A large regression dataset; downloaded from scikit-learn on first use.",
+      "vgi.doc_md": "### `california_housing` table\n\n20,640 census block groups (regression):\n\n- `sample_id` — row id\n- 8 features (`medinc`, `houseage`, `averooms`, `latitude`, `longitude`, ...)\n- `target` — median house value (in $100k)",
+      "vgi.example_queries": [
+       {
+        "description": "Average value by latitude band",
+        "sql": "SELECT round(latitude) AS lat, round(avg(target), 2) FROM xgboost.main.california_housing GROUP BY lat ORDER BY lat"
+       }
+      ],
+      "vgi.keywords": [
+       "california housing",
+       "regression",
+       "prices",
+       "toy dataset",
+       "census"
+      ],
+      "vgi.title": "California housing prices"
+     },
+     "columns": [
+      {
+       "name": "sample_id",
+       "type": "INTEGER",
+       "comment": "Row index within the dataset (0-based).",
+       "nullable": false
+      },
+      {
+       "name": "medinc",
+       "type": "DOUBLE",
+       "comment": "Feature: MedInc.",
+       "nullable": true
+      },
+      {
+       "name": "houseage",
+       "type": "DOUBLE",
+       "comment": "Feature: HouseAge.",
+       "nullable": true
+      },
+      {
+       "name": "averooms",
+       "type": "DOUBLE",
+       "comment": "Feature: AveRooms.",
+       "nullable": true
+      },
+      {
+       "name": "avebedrms",
+       "type": "DOUBLE",
+       "comment": "Feature: AveBedrms.",
+       "nullable": true
+      },
+      {
+       "name": "population",
+       "type": "DOUBLE",
+       "comment": "Feature: Population.",
+       "nullable": true
+      },
+      {
+       "name": "aveoccup",
+       "type": "DOUBLE",
+       "comment": "Feature: AveOccup.",
+       "nullable": true
+      },
+      {
+       "name": "latitude",
+       "type": "DOUBLE",
+       "comment": "Feature: Latitude.",
+       "nullable": true
+      },
+      {
+       "name": "longitude",
+       "type": "DOUBLE",
+       "comment": "Feature: Longitude.",
+       "nullable": true
+      },
+      {
+       "name": "target",
+       "type": "DOUBLE",
+       "comment": "Continuous regression target.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (sample_id)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT count(*) AS n_districts, round(avg(target), 3) AS mean_value_100k FROM xgboost.main.california_housing()"
+     ]
+    },
+    {
+     "name": "wine",
+     "kind": "table",
+     "comment": "178 wines with 13 chemical measurements and their cultivar of origin.",
+     "tags": {
+      "domain": "machine-learning",
+      "provider": "XGBoost",
+      "vgi.category": "datasets",
+      "vgi.doc_llm": "The wine-recognition table: 178 rows, one per wine sample, with 13 numeric chemical-analysis features (alcohol, malic acid, ash, magnesium, total phenols, flavanoids, colour intensity, hue, proline, ...), an integer `target`, and the cultivar `target_name`. A 3-class dataset for classification over continuous features.",
+      "vgi.doc_md": "### `wine` table\n\n178 wines from three cultivars:\n\n- `sample_id` — row id\n- 13 chemical features (alcohol, phenols, colour intensity, proline, ...)\n- `target` (0–2) and `target_name` (cultivar)",
+      "vgi.example_queries": [
+       {
+        "description": "Average alcohol per cultivar",
+        "sql": "SELECT target_name, round(avg(alcohol), 2) FROM xgboost.main.wine GROUP BY target_name"
+       }
+      ],
+      "vgi.keywords": [
+       "wine",
+       "chemistry",
+       "classification",
+       "toy dataset",
+       "cultivars"
+      ],
+      "vgi.title": "Wine cultivar chemistry"
+     },
+     "columns": [
+      {
+       "name": "sample_id",
+       "type": "INTEGER",
+       "comment": "Row index within the dataset (0-based).",
+       "nullable": false
+      },
+      {
+       "name": "alcohol",
+       "type": "DOUBLE",
+       "comment": "Feature: alcohol.",
+       "nullable": true
+      },
+      {
+       "name": "malic_acid",
+       "type": "DOUBLE",
+       "comment": "Feature: malic_acid.",
+       "nullable": true
+      },
+      {
+       "name": "ash",
+       "type": "DOUBLE",
+       "comment": "Feature: ash.",
+       "nullable": true
+      },
+      {
+       "name": "alcalinity_of_ash",
+       "type": "DOUBLE",
+       "comment": "Feature: alcalinity_of_ash.",
+       "nullable": true
+      },
+      {
+       "name": "magnesium",
+       "type": "DOUBLE",
+       "comment": "Feature: magnesium.",
+       "nullable": true
+      },
+      {
+       "name": "total_phenols",
+       "type": "DOUBLE",
+       "comment": "Feature: total_phenols.",
+       "nullable": true
+      },
+      {
+       "name": "flavanoids",
+       "type": "DOUBLE",
+       "comment": "Feature: flavanoids.",
+       "nullable": true
+      },
+      {
+       "name": "nonflavanoid_phenols",
+       "type": "DOUBLE",
+       "comment": "Feature: nonflavanoid_phenols.",
+       "nullable": true
+      },
+      {
+       "name": "proanthocyanins",
+       "type": "DOUBLE",
+       "comment": "Feature: proanthocyanins.",
+       "nullable": true
+      },
+      {
+       "name": "color_intensity",
+       "type": "DOUBLE",
+       "comment": "Feature: color_intensity.",
+       "nullable": true
+      },
+      {
+       "name": "hue",
+       "type": "DOUBLE",
+       "comment": "Feature: hue.",
+       "nullable": true
+      },
+      {
+       "name": "od280_od315_of_diluted_wines",
+       "type": "DOUBLE",
+       "comment": "Feature: od280/od315_of_diluted_wines.",
+       "nullable": true
+      },
+      {
+       "name": "proline",
+       "type": "DOUBLE",
+       "comment": "Feature: proline.",
+       "nullable": true
+      },
+      {
+       "name": "target",
+       "type": "INTEGER",
+       "comment": "Integer class label (0-based).",
+       "nullable": true
+      },
+      {
+       "name": "target_name",
+       "type": "VARCHAR",
+       "comment": "Human-readable class name (one of: class_0, class_1, class_2).",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (sample_id)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT target_name, round(avg(alcohol), 2) AS mean_alcohol FROM xgboost.main.wine() GROUP BY target_name ORDER BY target_name"
+     ]
+    },
+    {
+     "name": "iris",
+     "kind": "table",
+     "comment": "150 iris flowers with four sepal/petal measurements (cm) and their species.",
+     "tags": {
+      "domain": "machine-learning",
+      "provider": "XGBoost",
+      "vgi.category": "datasets",
+      "vgi.doc_llm": "Fisher's classic iris table: 150 rows, one per flower. Columns are `sample_id`, four numeric measurements in centimetres (`sepal_length_cm`, `sepal_width_cm`, `petal_length_cm`, `petal_width_cm`), an integer `target` (0/1/2), and the `target_name` species (setosa/versicolor/virginica). Read it as a plain table (no parentheses) for a balanced 3-class toy dataset to feed `fit`/`predict`.",
+      "vgi.doc_md": "### `iris` table\n\n150 iris flowers, evenly split across three species:\n\n- `sample_id` — row id\n- four measurements in **cm** — `sepal_length_cm`, `sepal_width_cm`, `petal_length_cm`, `petal_width_cm`\n- `target` (0–2) and `target_name` (species)",
+      "vgi.example_queries": [
+       {
+        "description": "Row count per species",
+        "sql": "SELECT target_name, count(*) FROM xgboost.main.iris GROUP BY target_name"
+       }
+      ],
+      "vgi.keywords": [
+       "iris",
+       "flowers",
+       "classification",
+       "toy dataset",
+       "fisher"
+      ],
+      "vgi.title": "Fisher's iris flowers"
+     },
+     "columns": [
+      {
+       "name": "sample_id",
+       "type": "INTEGER",
+       "comment": "Row index within the dataset (0-based).",
+       "nullable": false
+      },
+      {
+       "name": "sepal_length_cm",
+       "type": "DOUBLE",
+       "comment": "Feature: sepal length (cm).",
+       "nullable": true
+      },
+      {
+       "name": "sepal_width_cm",
+       "type": "DOUBLE",
+       "comment": "Feature: sepal width (cm).",
+       "nullable": true
+      },
+      {
+       "name": "petal_length_cm",
+       "type": "DOUBLE",
+       "comment": "Feature: petal length (cm).",
+       "nullable": true
+      },
+      {
+       "name": "petal_width_cm",
+       "type": "DOUBLE",
+       "comment": "Feature: petal width (cm).",
+       "nullable": true
+      },
+      {
+       "name": "target",
+       "type": "INTEGER",
+       "comment": "Integer class label (0-based).",
+       "nullable": true
+      },
+      {
+       "name": "target_name",
+       "type": "VARCHAR",
+       "comment": "Human-readable class name (one of: setosa, versicolor, virginica).",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (sample_id)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT target_name, count(*) AS n FROM xgboost.main.iris() GROUP BY ALL ORDER BY target_name",
+      "SELECT target_name, avg(petal_length_cm) FROM xgboost.main.iris() GROUP BY target_name"
+     ]
+    }
+   ],
+   "functions": [
+    {
+     "name": "fit",
+     "kind": "table_in_out",
+     "comment": "Fit an XGBoost estimator and store it in the model registry",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Buffers a training table, fits an XGBoost estimator (`estimator :=` one of `xgb_classifier`, `xgb_regressor`, `xgb_rf_classifier`, `xgb_rf_regressor`), and returns a one-row training summary whose `model` column is a self-contained `BLOB` (estimator + metadata). Name the label column with `target :=`; every other column except an optional `id :=` passthrough becomes a feature (strings/missing values handled natively). Hyperparameters go in a JSON `params :=` string. Pass `model_name :=` to also persist the model to the registry; otherwise it lives only in the returned `BLOB`. Feed that `BLOB` to `predict`/`explain`/`feature_importance` via `SET VARIABLE` + `getvariable()`.",
+      "vgi.doc_md": "**Fit an XGBoost model** — train and return a reusable model `BLOB`.\n\n- Input: a training table `(SELECT ...)`; name the label with `target :=`, optionally an `id :=` passthrough\n- `estimator :=` `xgb_classifier` | `xgb_regressor` | `xgb_rf_classifier` | `xgb_rf_regressor`; hyperparameters via JSON `params :=`\n- Returns one row: `estimator`, `task`, `n_samples`/`n_features`/`n_classes`, `train_score`, `features`, and the `model` `BLOB`\n- `model_name :=` also persists to the registry; classification labels may be any dtype (string/int/bool) and are decoded back on predict",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT model_name, task, n_samples, n_features, train_score FROM xgboost.main.fit((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), model_name => 'iris_clf', estimator => 'xgb_classifier', target => 'target', id => 'sample_id')",
+        "description": "Train an XGBoost classifier on iris and store it as 'iris_clf'"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "model_name",
+        "type": "VARCHAR",
+        "description": "Name the model was stored under ('' if not persisted)."
+       },
+       {
+        "name": "estimator",
+        "type": "VARCHAR",
+        "description": "Estimator type used."
+       },
+       {
+        "name": "task",
+        "type": "VARCHAR",
+        "description": "classification or regression."
+       },
+       {
+        "name": "n_samples",
+        "type": "BIGINT",
+        "description": "Number of training rows."
+       },
+       {
+        "name": "n_features",
+        "type": "BIGINT",
+        "description": "Number of features."
+       },
+       {
+        "name": "n_classes",
+        "type": "BIGINT",
+        "description": "Number of classes (NULL for regression)."
+       },
+       {
+        "name": "train_score",
+        "type": "DOUBLE",
+        "description": "In-sample score (accuracy or R^2)."
+       },
+       {
+        "name": "features",
+        "type": "VARCHAR[]",
+        "description": "Ordered feature column names."
+       },
+       {
+        "name": "model",
+        "type": "BLOB",
+        "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+       }
+      ],
+      "vgi.title": "Fit"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator name.",
+       "default": "\"xgb_classifier\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to exclude from features.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Optional registry name; the model is always returned as a BLOB.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "params",
+       "type": "VARCHAR",
+       "description": "JSON object of hyperparameters.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Name of the target/label column (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT model_name, task, n_samples, n_features, train_score FROM xgboost.main.fit((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), model_name => 'iris_clf', estimator => 'xgb_classifier', target => 'target', id => 'sample_id')"
+     ],
+     "result_columns": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name the model was stored under ('' if not persisted)."
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator type used."
+      },
+      {
+       "name": "task",
+       "type": "VARCHAR",
+       "description": "classification or regression."
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "description": "Number of training rows."
+      },
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "description": "Number of features."
+      },
+      {
+       "name": "n_classes",
+       "type": "BIGINT",
+       "description": "Number of classes (NULL for regression)."
+      },
+      {
+       "name": "train_score",
+       "type": "DOUBLE",
+       "description": "In-sample score (accuracy or R^2)."
+      },
+      {
+       "name": "features",
+       "type": "VARCHAR[]",
+       "description": "Ordered feature column names."
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+      }
+     ]
+    },
+    {
+     "name": "cross_val_score",
+     "kind": "table_in_out",
+     "comment": "Cross-validated held-out scores, one row per fold (no model is stored)",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Runs k-fold cross-validation and returns the held-out score for each fold (one `(fold, score)` row), without storing any model. Name the label with `target :=`, choose the `estimator :=`, set the number of folds with `cv :=` (default 5), and optionally pick a `scoring :=` metric (default: the estimator's own scorer — accuracy for classifiers, R^2 for regressors). Aggregate the rows (e.g. `avg(score)`) for a single cross-validated performance estimate or to compare estimators/hyperparameters.",
+      "vgi.doc_md": "**Cross-validated fold scores** — one row per fold, no model stored.\n\n- `estimator :=`, `target :=`, `cv :=` folds (default 5), optional `scoring :=`\n- Returns `(fold, score)` — the held-out score for each fold\n\nDefault scorer is the estimator's own (accuracy / R^2). Take `avg(score)` for a single cross-validated estimate.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT fold, score FROM xgboost.main.cross_val_score((SELECT sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), estimator => 'xgb_classifier', target => 'target')",
+        "description": "5-fold accuracy of an XGBoost classifier on iris"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "evaluation"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "fold",
+        "type": "BIGINT",
+        "description": "Cross-validation fold index (0-based)."
+       },
+       {
+        "name": "score",
+        "type": "DOUBLE",
+        "description": "Held-out score for this fold."
+       }
+      ],
+      "vgi.title": "Cross Val Score"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cv",
+       "type": "BIGINT",
+       "description": "Number of cross-validation folds.",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator name.",
+       "default": "\"xgb_classifier\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to exclude from features.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "params",
+       "type": "VARCHAR",
+       "description": "JSON object of hyperparameters.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "scoring",
+       "type": "VARCHAR",
+       "description": "Scorer name (default: the estimator's own scorer).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Name of the target/label column (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT fold, score FROM xgboost.main.cross_val_score((SELECT sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), estimator => 'xgb_classifier', target => 'target')"
+     ],
+     "result_columns": [
+      {
+       "name": "fold",
+       "type": "BIGINT",
+       "description": "Cross-validation fold index (0-based)."
+      },
+      {
+       "name": "score",
+       "type": "DOUBLE",
+       "description": "Held-out score for this fold."
+      }
+     ]
+    },
+    {
+     "name": "predict",
+     "kind": "table_in_out",
+     "comment": "Score a table through a stored model, emitting predictions",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Streams a table through an already-fit XGBoost model and emits its predictions. Identify the model with either `model_name :=` (a registry name) or `model :=` (a `BLOB` from `fit`, passed via `SET VARIABLE` + `getvariable()` since a table function has only one subquery slot). Features are matched by name (order-independent; extra columns ignored; missing ones error at bind). The default output is the decoded `prediction` (the original label dtype for classifiers, value for regressors); the mutually exclusive modes `with_proba`, `output_margin`, and `pred_leaf` switch to per-class probabilities, the raw margin, or per-tree leaf indices respectively. Name an `id :=` column to carry it through.",
+      "vgi.doc_md": "**Predict with a stored model** — score a table row by row.\n\n- Identify the model with `model_name :=` *or* `model :=` (a `fit` `BLOB`)\n- Features aligned by name; an optional `id :=` is carried through\n- Default output: `prediction` (label or value)\n- `with_proba := true` → one `proba_<class>` column per class; `output_margin := true` → a `margin` `DOUBLE`; `pred_leaf := true` → a `leaf` `INTEGER[]` (one index per tree) — the three modes are mutually exclusive",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT sample_id, prediction FROM xgboost.main.predict((SELECT * FROM xgboost.main.iris()), model_name => 'iris_clf', id => 'sample_id')",
+        "description": "Predict with the stored 'iris_clf' model"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "inference"
+      ],
+      "vgi.result_dynamic_columns_md": "If `id :=` names a column it is carried through first. The prediction column depends on the model task and on the prediction mode; `with_proba := true` on a classifier adds one `proba_<class>` `DOUBLE` column per class.\n\n### Classifier (default)\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | BIGINT | Column named by `id :=` (here `sample_id`), carried through first as-is. |\n| prediction | BIGINT | Predicted class label (`VARCHAR` for string labels). |\n\n### Regressor (default)\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | BIGINT | Column named by `id :=` (here `sample_id`), carried through first as-is. |\n| prediction | DOUBLE | Predicted value. |\n\n### output_margin := true\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | BIGINT | Column named by `id :=` (here `sample_id`), carried through first as-is. |\n| margin | DOUBLE | Raw (untransformed) margin score. |\n\n### pred_leaf := true\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | BIGINT | Column named by `id :=` (here `sample_id`), carried through first as-is. |\n| leaf | INTEGER[] | Leaf index reached in each tree, one element per tree. |",
+      "vgi.title": "Predict"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "BOOLEAN",
+      "BOOLEAN",
+      "VARCHAR",
+      "BOOLEAN",
+      "BLOB",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Rows to score (must contain the model's feature columns).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "A fitted model (as returned by fit). Provide this OR model_name.",
+       "default": "\"b''\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of a model in the registry. Provide this OR model.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "output_margin",
+       "type": "BOOLEAN",
+       "description": "Emit the raw (untransformed) margin score instead of the label.",
+       "default": "false",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "pred_leaf",
+       "type": "BOOLEAN",
+       "description": "Emit the leaf index each tree assigns the row (a list per row).",
+       "default": "false",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "with_proba",
+       "type": "BOOLEAN",
+       "description": "Also emit per-class probabilities (classifiers).",
+       "default": "false",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT sample_id, prediction FROM xgboost.main.predict((SELECT * FROM xgboost.main.iris()), model_name => 'iris_clf', id => 'sample_id')"
+     ],
+     "result_columns": [
+      {
+       "name": "sample_id",
+       "type": "BIGINT",
+       "description": "Column named by `id :=` (here `sample_id`), carried through first as-is."
+      },
+      {
+       "name": "prediction",
+       "type": "BIGINT",
+       "description": "Predicted class label (`VARCHAR` for string labels)."
+      },
+      {
+       "name": "sample_id",
+       "type": "BIGINT",
+       "description": "Column named by `id :=` (here `sample_id`), carried through first as-is."
+      },
+      {
+       "name": "prediction",
+       "type": "DOUBLE",
+       "description": "Predicted value."
+      },
+      {
+       "name": "sample_id",
+       "type": "BIGINT",
+       "description": "Column named by `id :=` (here `sample_id`), carried through first as-is."
+      },
+      {
+       "name": "margin",
+       "type": "DOUBLE",
+       "description": "Raw (untransformed) margin score."
+      },
+      {
+       "name": "sample_id",
+       "type": "BIGINT",
+       "description": "Column named by `id :=` (here `sample_id`), carried through first as-is."
+      },
+      {
+       "name": "leaf",
+       "type": "INTEGER[]",
+       "description": "Leaf index reached in each tree, one element per tree."
+      }
+     ]
+    },
+    {
+     "name": "feature_importance",
+     "kind": "table",
+     "comment": "Per-feature importance (weight/gain/cover) for a stored model, ranked",
+     "tags": {
+      "vgi.category": "interpretation",
+      "vgi.doc_llm": "Returns the booster's built-in per-feature importance for a stored model, one ranked row per feature (`feature`, `importance`, `rank`; rank 1 = most important, already sorted descending). Identify the model positionally by name (`feature_importance('m')`) or with `model :=` (a `BLOB`). Choose the `importance_type :=` — `gain` (default; average loss reduction), `weight` (split count), `cover`, `total_gain`, or `total_cover`. Features never used in a split report importance 0. A fast, model-native ranking; for a model-agnostic alternative use `permutation_importance`.",
+      "vgi.doc_md": "**Booster feature importance** — model-native, ranked.\n\n- Identify the model by name (`feature_importance('m')`) or `model :=` `BLOB`\n- `importance_type :=` `gain` (default) | `weight` | `cover` | `total_gain` | `total_cover`\n- Returns `(feature, importance, rank)`, sorted by importance descending\n\nUnused features score 0. See `permutation_importance` for a model-agnostic measure.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT feature, importance, rank FROM xgboost.main.feature_importance('iris_clf', importance_type => 'gain') WHERE rank <= 3",
+        "description": "Top three features by gain for a stored model"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "interpretation"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "feature",
+        "type": "VARCHAR",
+        "description": "Feature column name."
+       },
+       {
+        "name": "importance",
+        "type": "DOUBLE",
+        "description": "Importance score for the chosen importance_type."
+       },
+       {
+        "name": "rank",
+        "type": "INTEGER",
+        "description": "1-based rank by importance (1 = most important)."
+       }
+      ],
+      "vgi.title": "Feature Importance"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR",
+      "BLOB",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of a stored model (pass '' to use model:= instead).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "importance_type",
+       "type": "VARCHAR",
+       "description": "weight, gain, cover, total_gain, or total_cover.",
+       "default": "\"gain\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "weight",
+        "gain",
+        "cover",
+        "total_gain",
+        "total_cover"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "A fitted model (as returned by fit). Provide this OR model_name.",
+       "default": "\"b''\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT feature, importance, rank FROM xgboost.main.feature_importance('iris_clf', importance_type => 'gain') WHERE rank <= 3"
+     ],
+     "result_columns": [
+      {
+       "name": "feature",
+       "type": "VARCHAR",
+       "description": "Feature column name."
+      },
+      {
+       "name": "importance",
+       "type": "DOUBLE",
+       "description": "Importance score for the chosen importance_type."
+      },
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "description": "1-based rank by importance (1 = most important)."
+      }
+     ]
+    },
+    {
+     "name": "model_info",
+     "kind": "table",
+     "comment": "Describe a single stored model (one row, empty if absent)",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Returns the registry metadata for one model named positionally (`model_info('my_model')`): a single row with `model_name`, `estimator`, `task`, `target`, training shape (`n_features`/`n_samples`/`n_classes`), `train_score`, `xgboost_version`, `created_at`, and the ordered `features` list. Emits zero rows if the model does not exist, so it never errors on a missing name. Use it to inspect a specific saved model before predicting.",
+      "vgi.doc_md": "**Describe one stored model** — its registry metadata.\n\n- Call positionally: `model_info('my_model')`\n- One row: `estimator`, `task`, `target`, shape, `train_score`, `xgboost_version`, `created_at`, `features`\n\nReturns no rows if the name is absent (never errors).",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT estimator, task, target, n_features, train_score FROM xgboost.main.model_info('iris_clf')",
+        "description": "Show one stored model's training metadata"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "registry"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "model_name",
+        "type": "VARCHAR",
+        "description": "Stored model name."
+       },
+       {
+        "name": "estimator",
+        "type": "VARCHAR",
+        "description": "Estimator type."
+       },
+       {
+        "name": "task",
+        "type": "VARCHAR",
+        "description": "classification or regression."
+       },
+       {
+        "name": "target",
+        "type": "VARCHAR",
+        "description": "Target column the model was trained on."
+       },
+       {
+        "name": "n_features",
+        "type": "BIGINT",
+        "description": "Number of features."
+       },
+       {
+        "name": "n_samples",
+        "type": "BIGINT",
+        "description": "Number of training rows."
+       },
+       {
+        "name": "n_classes",
+        "type": "BIGINT",
+        "description": "Number of classes (NULL for regression)."
+       },
+       {
+        "name": "train_score",
+        "type": "DOUBLE",
+        "description": "In-sample training score."
+       },
+       {
+        "name": "xgboost_version",
+        "type": "VARCHAR",
+        "description": "xgboost version used to fit."
+       },
+       {
+        "name": "created_at",
+        "type": "VARCHAR",
+        "description": "UTC timestamp the model was stored."
+       },
+       {
+        "name": "features",
+        "type": "VARCHAR[]",
+        "description": "Ordered feature column names."
+       }
+      ],
+      "vgi.title": "Model Info"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of a stored model.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT estimator, task, target, n_features, train_score FROM xgboost.main.model_info('iris_clf')"
+     ],
+     "result_columns": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Stored model name."
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator type."
+      },
+      {
+       "name": "task",
+       "type": "VARCHAR",
+       "description": "classification or regression."
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Target column the model was trained on."
+      },
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "description": "Number of features."
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "description": "Number of training rows."
+      },
+      {
+       "name": "n_classes",
+       "type": "BIGINT",
+       "description": "Number of classes (NULL for regression)."
+      },
+      {
+       "name": "train_score",
+       "type": "DOUBLE",
+       "description": "In-sample training score."
+      },
+      {
+       "name": "xgboost_version",
+       "type": "VARCHAR",
+       "description": "xgboost version used to fit."
+      },
+      {
+       "name": "created_at",
+       "type": "VARCHAR",
+       "description": "UTC timestamp the model was stored."
+      },
+      {
+       "name": "features",
+       "type": "VARCHAR[]",
+       "description": "Ordered feature column names."
+      }
+     ]
+    },
+    {
+     "name": "fit_xgb_rf_regressor",
+     "kind": "table_in_out",
+     "comment": "Fit a xgb_rf_regressor with typed hyperparameters; returns/stores the model",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Buffers a training table and fits a **random-forest regressor** built on XGBoost (`XGBRFRegressor`) — a single boosting round of bagged trees with its key hyperparameters exposed as typed, named SQL arguments (`n_estimators`, `max_depth`, `learning_rate`, `subsample`, `colsample_bytree`, `min_child_weight`, `gamma`, `reg_alpha`, `reg_lambda`, ...), each defaulting to XGBoost's own documented default. Equivalent to `fit(estimator := 'xgb_rf_regressor', ...)` but discoverable and type-checked in the catalog instead of a JSON `params` blob. Name the regression label with `target :=`, optionally carry an `id :=` through; every other column is a feature (strings/missing values handled natively). Returns the same one-row summary with a reusable `model` `BLOB`, and persists to the registry when `model_name :=` is given. Feed the `BLOB` to `predict`/`explain`/`feature_importance`.",
+      "vgi.doc_md": "**`fit_xgb_rf_regressor`** — fit a **random-forest regressor** built on XGBoost (`XGBRFRegressor`) — a single boosting round of bagged trees with typed hyperparameters.\n\n- Input: a training table `(SELECT ...)`; name the label with `target :=`, optional `id :=` passthrough\n- Hyperparameters are named, typed SQL args (`n_estimators`, `max_depth`, `learning_rate`, `subsample`, `reg_lambda`, ...) at XGBoost's real defaults\n- Returns the standard fit summary plus a reusable `model` `BLOB`; `model_name :=` also persists it\n\nThe discoverable, type-checked alternative to `fit(estimator := 'xgb_rf_regressor', ...)`.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_rf_regressor((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)",
+        "description": "Train a xgb_rf_regressor with named hyperparameters"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "typed"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "model_name",
+        "type": "VARCHAR",
+        "description": "Name the model was stored under ('' if not persisted)."
+       },
+       {
+        "name": "estimator",
+        "type": "VARCHAR",
+        "description": "Estimator type used."
+       },
+       {
+        "name": "task",
+        "type": "VARCHAR",
+        "description": "classification or regression."
+       },
+       {
+        "name": "n_samples",
+        "type": "BIGINT",
+        "description": "Number of training rows."
+       },
+       {
+        "name": "n_features",
+        "type": "BIGINT",
+        "description": "Number of features."
+       },
+       {
+        "name": "n_classes",
+        "type": "BIGINT",
+        "description": "Number of classes (NULL for regression)."
+       },
+       {
+        "name": "train_score",
+        "type": "DOUBLE",
+        "description": "In-sample score (accuracy or R^2)."
+       },
+       {
+        "name": "features",
+        "type": "VARCHAR[]",
+        "description": "Ordered feature column names."
+       },
+       {
+        "name": "model",
+        "type": "BLOB",
+        "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+       }
+      ],
+      "vgi.title": "Fit Xgb Rf Regressor"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "VARCHAR",
+      "DOUBLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "booster",
+       "type": "VARCHAR",
+       "description": "Booster: 'gbtree', 'gblinear', or 'dart' ('' = default).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "",
+        "gbtree",
+        "gblinear",
+        "dart"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "colsample_bytree",
+       "type": "DOUBLE",
+       "description": "Column subsample ratio per tree.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "gamma",
+       "type": "DOUBLE",
+       "description": "Min loss reduction to split.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id passthrough column.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "learning_rate",
+       "type": "DOUBLE",
+       "description": "Boosting learning rate / eta.",
+       "default": "0.3",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_depth",
+       "type": "BIGINT",
+       "description": "Max tree depth.",
+       "default": "6",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "min_child_weight",
+       "type": "DOUBLE",
+       "description": "Min sum of instance weight in a child.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Optional registry name; the model is always returned as a BLOB.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_estimators",
+       "type": "BIGINT",
+       "description": "Number of boosting rounds.",
+       "default": "100",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "objective",
+       "type": "VARCHAR",
+       "description": "Learning objective (e.g. 'binary:logistic'); '' = task default.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "random_state",
+       "type": "BIGINT",
+       "description": "Random seed.",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "reg_alpha",
+       "type": "DOUBLE",
+       "description": "L1 regularization on weights.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "reg_lambda",
+       "type": "DOUBLE",
+       "description": "L2 regularization on weights.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "subsample",
+       "type": "DOUBLE",
+       "description": "Row subsample ratio per tree.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Label column name (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "tree_method",
+       "type": "VARCHAR",
+       "description": "Tree construction algorithm ('hist', 'approx', 'exact').",
+       "default": "\"hist\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "hist",
+        "approx",
+        "exact"
+       ],
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_rf_regressor((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)"
+     ],
+     "result_columns": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name the model was stored under ('' if not persisted)."
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator type used."
+      },
+      {
+       "name": "task",
+       "type": "VARCHAR",
+       "description": "classification or regression."
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "description": "Number of training rows."
+      },
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "description": "Number of features."
+      },
+      {
+       "name": "n_classes",
+       "type": "BIGINT",
+       "description": "Number of classes (NULL for regression)."
+      },
+      {
+       "name": "train_score",
+       "type": "DOUBLE",
+       "description": "In-sample score (accuracy or R^2)."
+      },
+      {
+       "name": "features",
+       "type": "VARCHAR[]",
+       "description": "Ordered feature column names."
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+      }
+     ]
+    },
+    {
+     "name": "explain",
+     "kind": "table_in_out",
+     "comment": "Per-row SHAP feature contributions, long format (row, [class], feature, shap_value, base_value)",
+     "tags": {
+      "vgi.category": "interpretation",
+      "vgi.doc_llm": "Streams a table through a stored model and emits SHAP-style per-row prediction contributions (XGBoost's `pred_contribs`) in long format: one row per (input row, feature) with `feature`, `shap_value` (how much that feature pushed this row's raw margin away from the model's base), and `base_value` (the expected margin). Identify the model with `model_name :=` or `model :=` (a `BLOB`); name an `id :=` to tag every emitted row. For multiclass models an extra `class` column appears (one row per (row, class, feature)). Sum `shap_value` over a row's features and add `base_value` to recover the raw margin. Use it for local, per-prediction explanations.",
+      "vgi.doc_md": "**SHAP explanations** — per-row feature contributions, long format.\n\n- Identify the model with `model_name :=` or `model :=`; optional `id :=` passthrough\n- One row per (input row, feature): `feature`, `shap_value`, `base_value`\n- Multiclass adds a `class` `BIGINT` column (one row per (row, class, feature))\n\n`sum(shap_value) + base_value` = the row's raw margin. Local, per-prediction explanation.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT feature, round(avg(abs(shap_value)), 3) AS mean_abs_shap FROM xgboost.main.explain((SELECT * FROM xgboost.main.diabetes()), model_name => 'diab_reg', id => 'sample_id') GROUP BY feature ORDER BY mean_abs_shap DESC",
+        "description": "Explain each row's prediction with per-feature contributions"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "interpretation",
+       "inference"
+      ],
+      "vgi.result_dynamic_columns_md": "Long format: one row per (input row, feature). If `id :=` names a column it is carried through first, and multiclass models add a `class` column (one row per input row, class and feature).\n\n### Binary classification or regression\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | BIGINT | Column named by `id :=` (here `sample_id`), carried through first as-is. |\n| feature | VARCHAR | Feature column name. |\n| shap_value | DOUBLE | Contribution of the feature to the raw margin. |\n| base_value | DOUBLE | Model base (expected) raw-margin value. |\n\n### Multiclass classification\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | BIGINT | Column named by `id :=` (here `sample_id`), carried through first as-is. |\n| class | BIGINT | Class index the contribution is for. |\n| feature | VARCHAR | Feature column name. |\n| shap_value | DOUBLE | Contribution of the feature to the raw margin for this class. |\n| base_value | DOUBLE | Model base (expected) raw-margin value for this class. |",
+      "vgi.title": "Explain"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BLOB",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Rows to explain (must contain the model's feature columns).",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through onto every emitted row.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "A fitted model (as returned by fit). Provide this OR model_name.",
+       "default": "\"b''\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of a model in the registry. Provide this OR model.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT feature, round(avg(abs(shap_value)), 3) AS mean_abs_shap FROM xgboost.main.explain((SELECT * FROM xgboost.main.diabetes()), model_name => 'diab_reg', id => 'sample_id') GROUP BY feature ORDER BY mean_abs_shap DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "sample_id",
+       "type": "BIGINT",
+       "description": "Column named by `id :=` (here `sample_id`), carried through first as-is."
+      },
+      {
+       "name": "feature",
+       "type": "VARCHAR",
+       "description": "Feature column name."
+      },
+      {
+       "name": "shap_value",
+       "type": "DOUBLE",
+       "description": "Contribution of the feature to the raw margin."
+      },
+      {
+       "name": "base_value",
+       "type": "DOUBLE",
+       "description": "Model base (expected) raw-margin value."
+      },
+      {
+       "name": "sample_id",
+       "type": "BIGINT",
+       "description": "Column named by `id :=` (here `sample_id`), carried through first as-is."
+      },
+      {
+       "name": "class",
+       "type": "BIGINT",
+       "description": "Class index the contribution is for."
+      },
+      {
+       "name": "feature",
+       "type": "VARCHAR",
+       "description": "Feature column name."
+      },
+      {
+       "name": "shap_value",
+       "type": "DOUBLE",
+       "description": "Contribution of the feature to the raw margin for this class."
+      },
+      {
+       "name": "base_value",
+       "type": "DOUBLE",
+       "description": "Model base (expected) raw-margin value for this class."
+      }
+     ]
+    },
+    {
+     "name": "fit_xgb_classifier",
+     "kind": "table_in_out",
+     "comment": "Fit a xgb_classifier with typed hyperparameters; returns/stores the model",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Buffers a training table and fits a gradient-boosted decision-tree **classifier** (XGBoost's `XGBClassifier`) with its key hyperparameters exposed as typed, named SQL arguments (`n_estimators`, `max_depth`, `learning_rate`, `subsample`, `colsample_bytree`, `min_child_weight`, `gamma`, `reg_alpha`, `reg_lambda`, ...), each defaulting to XGBoost's own documented default. Equivalent to `fit(estimator := 'xgb_classifier', ...)` but discoverable and type-checked in the catalog instead of a JSON `params` blob. Name the classification label with `target :=`, optionally carry an `id :=` through; every other column is a feature (strings/missing values handled natively). Returns the same one-row summary with a reusable `model` `BLOB`, and persists to the registry when `model_name :=` is given. Feed the `BLOB` to `predict`/`explain`/`feature_importance`.",
+      "vgi.doc_md": "**`fit_xgb_classifier`** — fit a gradient-boosted decision-tree **classifier** (XGBoost's `XGBClassifier`) with typed hyperparameters.\n\n- Input: a training table `(SELECT ...)`; name the label with `target :=`, optional `id :=` passthrough\n- Hyperparameters are named, typed SQL args (`n_estimators`, `max_depth`, `learning_rate`, `subsample`, `reg_lambda`, ...) at XGBoost's real defaults\n- Returns the standard fit summary plus a reusable `model` `BLOB`; `model_name :=` also persists it\n\nThe discoverable, type-checked alternative to `fit(estimator := 'xgb_classifier', ...)`.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_classifier((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)",
+        "description": "Train a xgb_classifier with named hyperparameters"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "typed"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "model_name",
+        "type": "VARCHAR",
+        "description": "Name the model was stored under ('' if not persisted)."
+       },
+       {
+        "name": "estimator",
+        "type": "VARCHAR",
+        "description": "Estimator type used."
+       },
+       {
+        "name": "task",
+        "type": "VARCHAR",
+        "description": "classification or regression."
+       },
+       {
+        "name": "n_samples",
+        "type": "BIGINT",
+        "description": "Number of training rows."
+       },
+       {
+        "name": "n_features",
+        "type": "BIGINT",
+        "description": "Number of features."
+       },
+       {
+        "name": "n_classes",
+        "type": "BIGINT",
+        "description": "Number of classes (NULL for regression)."
+       },
+       {
+        "name": "train_score",
+        "type": "DOUBLE",
+        "description": "In-sample score (accuracy or R^2)."
+       },
+       {
+        "name": "features",
+        "type": "VARCHAR[]",
+        "description": "Ordered feature column names."
+       },
+       {
+        "name": "model",
+        "type": "BLOB",
+        "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+       }
+      ],
+      "vgi.title": "Fit Xgb Classifier"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "VARCHAR",
+      "DOUBLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "booster",
+       "type": "VARCHAR",
+       "description": "Booster: 'gbtree', 'gblinear', or 'dart' ('' = default).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "",
+        "gbtree",
+        "gblinear",
+        "dart"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "colsample_bytree",
+       "type": "DOUBLE",
+       "description": "Column subsample ratio per tree.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "gamma",
+       "type": "DOUBLE",
+       "description": "Min loss reduction to split.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id passthrough column.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "learning_rate",
+       "type": "DOUBLE",
+       "description": "Boosting learning rate / eta.",
+       "default": "0.3",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_depth",
+       "type": "BIGINT",
+       "description": "Max tree depth.",
+       "default": "6",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "min_child_weight",
+       "type": "DOUBLE",
+       "description": "Min sum of instance weight in a child.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Optional registry name; the model is always returned as a BLOB.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_estimators",
+       "type": "BIGINT",
+       "description": "Number of boosting rounds.",
+       "default": "100",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "objective",
+       "type": "VARCHAR",
+       "description": "Learning objective (e.g. 'binary:logistic'); '' = task default.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "random_state",
+       "type": "BIGINT",
+       "description": "Random seed.",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "reg_alpha",
+       "type": "DOUBLE",
+       "description": "L1 regularization on weights.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "reg_lambda",
+       "type": "DOUBLE",
+       "description": "L2 regularization on weights.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "subsample",
+       "type": "DOUBLE",
+       "description": "Row subsample ratio per tree.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Label column name (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "tree_method",
+       "type": "VARCHAR",
+       "description": "Tree construction algorithm ('hist', 'approx', 'exact').",
+       "default": "\"hist\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "hist",
+        "approx",
+        "exact"
+       ],
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_classifier((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)"
+     ],
+     "result_columns": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name the model was stored under ('' if not persisted)."
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator type used."
+      },
+      {
+       "name": "task",
+       "type": "VARCHAR",
+       "description": "classification or regression."
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "description": "Number of training rows."
+      },
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "description": "Number of features."
+      },
+      {
+       "name": "n_classes",
+       "type": "BIGINT",
+       "description": "Number of classes (NULL for regression)."
+      },
+      {
+       "name": "train_score",
+       "type": "DOUBLE",
+       "description": "In-sample score (accuracy or R^2)."
+      },
+      {
+       "name": "features",
+       "type": "VARCHAR[]",
+       "description": "Ordered feature column names."
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+      }
+     ]
+    },
+    {
+     "name": "permutation_importance",
+     "kind": "table_in_out",
+     "comment": "Model-agnostic feature importance: the drop in score when each feature is shuffled",
+     "tags": {
+      "vgi.category": "interpretation",
+      "vgi.doc_llm": "Computes model-agnostic permutation importance over an evaluation table: for each feature, shuffle its values `n_repeats :=` times and measure the resulting drop in the model's score; a larger drop means a more important feature. Returns one ranked row per feature (`feature`, `importance_mean`, `importance_std`, `rank`; rank 1 = most important). Identify the model with `model_name :=` or `model :=`, name the held-out `target :=` column, and optionally set `scoring :=` and `random_state :=`. Unlike `feature_importance` this measures impact on real predictions and respects feature correlations, but it needs labelled data and is slower.",
+      "vgi.doc_md": "**Permutation importance** — model-agnostic, ranked.\n\n- Identify the model with `model_name :=` or `model :=`; name the `target :=` column\n- `n_repeats :=` shuffles per feature, optional `scoring :=`, `random_state :=`\n- Returns `(feature, importance_mean, importance_std, rank)`, sorted descending\n\nMeasures impact on real predictions (needs labels; slower than `feature_importance`).",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT feature, importance_mean, rank FROM xgboost.main.permutation_importance((SELECT * EXCLUDE (target_name) FROM xgboost.main.iris()), model_name := 'iris_clf', target := 'target') ORDER BY importance_mean DESC",
+        "description": "Rank iris features by permutation importance for a stored model"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "interpretation",
+       "evaluation"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "feature",
+        "type": "VARCHAR",
+        "description": "Feature column name."
+       },
+       {
+        "name": "importance_mean",
+        "type": "DOUBLE",
+        "description": "Mean drop in score when the feature is shuffled."
+       },
+       {
+        "name": "importance_std",
+        "type": "DOUBLE",
+        "description": "Std-dev of the importance across repeats."
+       },
+       {
+        "name": "rank",
+        "type": "INTEGER",
+        "description": "1-based rank by importance_mean (1 = most important)."
+       }
+      ],
+      "vgi.title": "Permutation Importance"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BLOB",
+      "VARCHAR",
+      "BIGINT",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Evaluation rows: the model's features + the target column.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "A fitted model. Provide this OR model_name.",
+       "default": "\"b''\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of a model in the registry. Provide this OR model.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_repeats",
+       "type": "BIGINT",
+       "description": "Number of times each feature is shuffled.",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "random_state",
+       "type": "BIGINT",
+       "description": "Random seed.",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "scoring",
+       "type": "VARCHAR",
+       "description": "Scorer name (default: the estimator's own scorer).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Name of the target/label column (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT feature, importance_mean, rank FROM xgboost.main.permutation_importance((SELECT * EXCLUDE (target_name) FROM xgboost.main.iris()), model_name := 'iris_clf', target := 'target') ORDER BY importance_mean DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "feature",
+       "type": "VARCHAR",
+       "description": "Feature column name."
+      },
+      {
+       "name": "importance_mean",
+       "type": "DOUBLE",
+       "description": "Mean drop in score when the feature is shuffled."
+      },
+      {
+       "name": "importance_std",
+       "type": "DOUBLE",
+       "description": "Std-dev of the importance across repeats."
+      },
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "description": "1-based rank by importance_mean (1 = most important)."
+      }
+     ]
+    },
+    {
+     "name": "cross_val_predict",
+     "kind": "table_in_out",
+     "comment": "Out-of-fold cross-validated predictions (no model is stored)",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Computes out-of-fold cross-validated predictions for a training table without persisting any model. Each row is predicted by a model trained on the other folds (`cv :=` folds, default 5), so the result is an honest, leakage-free prediction per row — ideal for building a held-out prediction column to score with metrics or to stack. Name the label with `target :=`, pick the `estimator :=`, optionally carry an `id :=` through, and tune via JSON `params :=`. Classification labels of any dtype are decoded back to the original values.",
+      "vgi.doc_md": "**Cross-validated out-of-fold predictions** — no model is stored.\n\n- Each row is predicted by a model fit on the *other* folds (`cv :=`, default 5)\n- `estimator :=`, `target :=`, optional `id :=` passthrough, JSON `params :=`\n- Returns one `prediction` per input row (label or value), leakage-free\n\nUse it to make a held-out prediction column for metrics or model stacking.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT i.target_name AS actual_species, cv.prediction AS predicted_species, count(*) AS n_flowers FROM xgboost.main.cross_val_predict((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target_name FROM xgboost.main.iris), estimator := 'xgb_classifier', target := 'target_name', id := 'sample_id', cv := 5) AS cv JOIN xgboost.main.iris AS i USING (sample_id) GROUP BY ALL ORDER BY actual_species, predicted_species",
+        "description": "Out-of-fold confusion matrix for an XGBoost iris classifier: 5-fold cross_val_predict on the species name, joined back to the iris table by sample_id and counted per (actual, predicted) species pair. Only non-empty cells are returned; the off-diagonal rows are the held-out misclassifications, almost all of them versicolor/virginica mix-ups."
+       },
+       {
+        "sql": "SELECT d.bmi_quartile, count(*) AS patients, round(avg(abs(cv.prediction - d.target)), 1) AS oof_mae, round(avg(d.target), 1) AS mean_progression FROM xgboost.main.cross_val_predict((SELECT * FROM xgboost.main.diabetes), estimator := 'xgb_regressor', target := 'target', id := 'sample_id', cv := 5) AS cv JOIN (SELECT sample_id, target, ntile(4) OVER (ORDER BY bmi, sample_id) AS bmi_quartile FROM xgboost.main.diabetes) AS d USING (sample_id) GROUP BY d.bmi_quartile ORDER BY d.bmi_quartile",
+        "description": "Where does an XGBoost regressor miss? 5-fold out-of-fold predictions on diabetes joined back to the patients, with the held-out mean absolute error and mean progression score per BMI quartile (1 = lowest BMI)."
+       },
+       {
+        "sql": "SELECT sample_id, prediction FROM xgboost.main.cross_val_predict((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), estimator => 'xgb_classifier', target => 'target', id => 'sample_id')",
+        "description": "5-fold out-of-fold predictions on iris"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "evaluation"
+      ],
+      "vgi.result_dynamic_columns_md": "If `id :=` names a column it is carried through first; the prediction type follows the estimator task.\n\n### Classifier\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | BIGINT | Column named by `id :=` (here `sample_id`), carried through first as-is. |\n| prediction | BIGINT | Out-of-fold class label (`VARCHAR` for string labels). |\n\n### Regressor\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | BIGINT | Column named by `id :=` (here `sample_id`), carried through first as-is. |\n| prediction | DOUBLE | Out-of-fold predicted value. |",
+      "vgi.title": "Cross Val Predict"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cv",
+       "type": "BIGINT",
+       "description": "Number of cross-validation folds.",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator name.",
+       "default": "\"xgb_classifier\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to carry through.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "params",
+       "type": "VARCHAR",
+       "description": "JSON object of hyperparameters.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Name of the target/label column (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT i.target_name AS actual_species, cv.prediction AS predicted_species, count(*) AS n_flowers FROM xgboost.main.cross_val_predict((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target_name FROM xgboost.main.iris), estimator := 'xgb_classifier', target := 'target_name', id := 'sample_id', cv := 5) AS cv JOIN xgboost.main.iris AS i USING (sample_id) GROUP BY ALL ORDER BY actual_species, predicted_species",
+      "SELECT d.bmi_quartile, count(*) AS patients, round(avg(abs(cv.prediction - d.target)), 1) AS oof_mae, round(avg(d.target), 1) AS mean_progression FROM xgboost.main.cross_val_predict((SELECT * FROM xgboost.main.diabetes), estimator := 'xgb_regressor', target := 'target', id := 'sample_id', cv := 5) AS cv JOIN (SELECT sample_id, target, ntile(4) OVER (ORDER BY bmi, sample_id) AS bmi_quartile FROM xgboost.main.diabetes) AS d USING (sample_id) GROUP BY d.bmi_quartile ORDER BY d.bmi_quartile",
+      "SELECT sample_id, prediction FROM xgboost.main.cross_val_predict((SELECT sample_id, sepal_length_cm, sepal_width_cm, petal_length_cm, petal_width_cm, target FROM xgboost.main.iris()), estimator => 'xgb_classifier', target => 'target', id => 'sample_id')"
+     ],
+     "result_columns": [
+      {
+       "name": "sample_id",
+       "type": "BIGINT",
+       "description": "Column named by `id :=` (here `sample_id`), carried through first as-is."
+      },
+      {
+       "name": "prediction",
+       "type": "BIGINT",
+       "description": "Out-of-fold class label (`VARCHAR` for string labels)."
+      },
+      {
+       "name": "sample_id",
+       "type": "BIGINT",
+       "description": "Column named by `id :=` (here `sample_id`), carried through first as-is."
+      },
+      {
+       "name": "prediction",
+       "type": "DOUBLE",
+       "description": "Out-of-fold predicted value."
+      }
+     ]
+    },
+    {
+     "name": "fit_xgb_rf_classifier",
+     "kind": "table_in_out",
+     "comment": "Fit a xgb_rf_classifier with typed hyperparameters; returns/stores the model",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Buffers a training table and fits a **random-forest classifier** built on XGBoost (`XGBRFClassifier`) — a single boosting round of bagged trees with its key hyperparameters exposed as typed, named SQL arguments (`n_estimators`, `max_depth`, `learning_rate`, `subsample`, `colsample_bytree`, `min_child_weight`, `gamma`, `reg_alpha`, `reg_lambda`, ...), each defaulting to XGBoost's own documented default. Equivalent to `fit(estimator := 'xgb_rf_classifier', ...)` but discoverable and type-checked in the catalog instead of a JSON `params` blob. Name the classification label with `target :=`, optionally carry an `id :=` through; every other column is a feature (strings/missing values handled natively). Returns the same one-row summary with a reusable `model` `BLOB`, and persists to the registry when `model_name :=` is given. Feed the `BLOB` to `predict`/`explain`/`feature_importance`.",
+      "vgi.doc_md": "**`fit_xgb_rf_classifier`** — fit a **random-forest classifier** built on XGBoost (`XGBRFClassifier`) — a single boosting round of bagged trees with typed hyperparameters.\n\n- Input: a training table `(SELECT ...)`; name the label with `target :=`, optional `id :=` passthrough\n- Hyperparameters are named, typed SQL args (`n_estimators`, `max_depth`, `learning_rate`, `subsample`, `reg_lambda`, ...) at XGBoost's real defaults\n- Returns the standard fit summary plus a reusable `model` `BLOB`; `model_name :=` also persists it\n\nThe discoverable, type-checked alternative to `fit(estimator := 'xgb_rf_classifier', ...)`.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_rf_classifier((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)",
+        "description": "Train a xgb_rf_classifier with named hyperparameters"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "typed"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "model_name",
+        "type": "VARCHAR",
+        "description": "Name the model was stored under ('' if not persisted)."
+       },
+       {
+        "name": "estimator",
+        "type": "VARCHAR",
+        "description": "Estimator type used."
+       },
+       {
+        "name": "task",
+        "type": "VARCHAR",
+        "description": "classification or regression."
+       },
+       {
+        "name": "n_samples",
+        "type": "BIGINT",
+        "description": "Number of training rows."
+       },
+       {
+        "name": "n_features",
+        "type": "BIGINT",
+        "description": "Number of features."
+       },
+       {
+        "name": "n_classes",
+        "type": "BIGINT",
+        "description": "Number of classes (NULL for regression)."
+       },
+       {
+        "name": "train_score",
+        "type": "DOUBLE",
+        "description": "In-sample score (accuracy or R^2)."
+       },
+       {
+        "name": "features",
+        "type": "VARCHAR[]",
+        "description": "Ordered feature column names."
+       },
+       {
+        "name": "model",
+        "type": "BLOB",
+        "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+       }
+      ],
+      "vgi.title": "Fit Xgb Rf Classifier"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "VARCHAR",
+      "DOUBLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "booster",
+       "type": "VARCHAR",
+       "description": "Booster: 'gbtree', 'gblinear', or 'dart' ('' = default).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "",
+        "gbtree",
+        "gblinear",
+        "dart"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "colsample_bytree",
+       "type": "DOUBLE",
+       "description": "Column subsample ratio per tree.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "gamma",
+       "type": "DOUBLE",
+       "description": "Min loss reduction to split.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id passthrough column.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "learning_rate",
+       "type": "DOUBLE",
+       "description": "Boosting learning rate / eta.",
+       "default": "0.3",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_depth",
+       "type": "BIGINT",
+       "description": "Max tree depth.",
+       "default": "6",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "min_child_weight",
+       "type": "DOUBLE",
+       "description": "Min sum of instance weight in a child.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Optional registry name; the model is always returned as a BLOB.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_estimators",
+       "type": "BIGINT",
+       "description": "Number of boosting rounds.",
+       "default": "100",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "objective",
+       "type": "VARCHAR",
+       "description": "Learning objective (e.g. 'binary:logistic'); '' = task default.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "random_state",
+       "type": "BIGINT",
+       "description": "Random seed.",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "reg_alpha",
+       "type": "DOUBLE",
+       "description": "L1 regularization on weights.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "reg_lambda",
+       "type": "DOUBLE",
+       "description": "L2 regularization on weights.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "subsample",
+       "type": "DOUBLE",
+       "description": "Row subsample ratio per tree.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Label column name (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "tree_method",
+       "type": "VARCHAR",
+       "description": "Tree construction algorithm ('hist', 'approx', 'exact').",
+       "default": "\"hist\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "hist",
+        "approx",
+        "exact"
+       ],
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_rf_classifier((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)"
+     ],
+     "result_columns": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name the model was stored under ('' if not persisted)."
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator type used."
+      },
+      {
+       "name": "task",
+       "type": "VARCHAR",
+       "description": "classification or regression."
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "description": "Number of training rows."
+      },
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "description": "Number of features."
+      },
+      {
+       "name": "n_classes",
+       "type": "BIGINT",
+       "description": "Number of classes (NULL for regression)."
+      },
+      {
+       "name": "train_score",
+       "type": "DOUBLE",
+       "description": "In-sample score (accuracy or R^2)."
+      },
+      {
+       "name": "features",
+       "type": "VARCHAR[]",
+       "description": "Ordered feature column names."
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+      }
+     ]
+    },
+    {
+     "name": "grid_search",
+     "kind": "table_in_out",
+     "comment": "Cross-validated grid search over an XGBoost estimator's hyperparameters",
+     "tags": {
+      "vgi.category": "tuning",
+      "vgi.doc_llm": "Runs scikit-learn's `GridSearchCV` over a training table and returns the cross-validation leaderboard — one row per hyperparameter combination tried, with its `params` (JSON), `mean_test_score`, `std_test_score`, and `rank` (1 = best). The estimator and its grid are one tagged-union argument: `estimator := union_value(<estimator> := {param: [values], ...})`, where the union tag picks the estimator and each member exposes only that estimator's hyperparameters; omitted params stay at their default. Set `target :=`, `cv :=` folds, optional `scoring :=`. The refit best model rides as a `model` `BLOB` on the rank-1 row — grab it with `WHERE model IS NOT NULL`; pass `model_name :=` to also persist it.",
+      "vgi.doc_md": "**Cross-validated grid search** — exhaustive hyperparameter sweep.\n\n- `estimator := union_value(<estimator> := {param: [values], ...})` (a discriminated union; only that estimator's params are exposed)\n- `target :=`, `cv :=` folds, optional `scoring :=`, optional `model_name :=`\n- Returns the leaderboard: `params`, `mean_test_score`, `std_test_score`, `rank`\n\nThe refit best model is a `model` `BLOB` on the rank-1 row — `WHERE model IS NOT NULL`.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT params, mean_test_score, rank FROM xgboost.main.grid_search((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', estimator := union_value(xgb_classifier := {'n_estimators': [50, 100], 'max_depth': [3, 5]})) ORDER BY rank",
+        "description": "Grid-search an XGBoost classifier on iris"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "tuning"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "estimator",
+        "type": "VARCHAR",
+        "description": "Estimator that was searched."
+       },
+       {
+        "name": "params",
+        "type": "VARCHAR",
+        "description": "This combination's hyperparameters (JSON)."
+       },
+       {
+        "name": "mean_test_score",
+        "type": "DOUBLE",
+        "description": "Mean cross-validated score."
+       },
+       {
+        "name": "std_test_score",
+        "type": "DOUBLE",
+        "description": "Std-dev of the cross-validated score."
+       },
+       {
+        "name": "rank",
+        "type": "BIGINT",
+        "description": "Rank by mean score (1 = best)."
+       },
+       {
+        "name": "model",
+        "type": "BLOB",
+        "description": "The refit best model as a BLOB (only on the rank-1 row)."
+       }
+      ],
+      "vgi.title": "Grid Search"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "UNION(xgb_classifier STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_regressor STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_rf_classifier STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_rf_regressor STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]))",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cv",
+       "type": "BIGINT",
+       "description": "Number of cross-validation folds.",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "estimator",
+       "type": "UNION(xgb_classifier STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_regressor STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_rf_classifier STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_rf_regressor STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]))",
+       "description": "union_value(<estimator> := {param: [values], ...}); the tag picks the estimator.",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to exclude from features.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Optional registry name for the refit best model.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "scoring",
+       "type": "VARCHAR",
+       "description": "Scorer name (default: the estimator's own scorer).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Name of the target/label column (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT params, mean_test_score, rank FROM xgboost.main.grid_search((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', estimator := union_value(xgb_classifier := {'n_estimators': [50, 100], 'max_depth': [3, 5]})) ORDER BY rank"
+     ],
+     "result_columns": [
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator that was searched."
+      },
+      {
+       "name": "params",
+       "type": "VARCHAR",
+       "description": "This combination's hyperparameters (JSON)."
+      },
+      {
+       "name": "mean_test_score",
+       "type": "DOUBLE",
+       "description": "Mean cross-validated score."
+      },
+      {
+       "name": "std_test_score",
+       "type": "DOUBLE",
+       "description": "Std-dev of the cross-validated score."
+      },
+      {
+       "name": "rank",
+       "type": "BIGINT",
+       "description": "Rank by mean score (1 = best)."
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "The refit best model as a BLOB (only on the rank-1 row)."
+      }
+     ]
+    },
+    {
+     "name": "partial_dependence",
+     "kind": "table_in_out",
+     "comment": "How a stored model's average prediction changes as one feature varies over a grid",
+     "tags": {
+      "vgi.category": "interpretation",
+      "vgi.doc_llm": "Computes the partial-dependence curve for one numeric feature: sweeps `feature :=` over a grid of `grid_resolution :=` points and reports the model's average prediction at each value, holding the rest of the buffered background table fixed. Returns `(feature_value, class, partial_dependence)` ordered along the grid; `class` is NULL for regression and the single binary curve, and is the class index (one curve per class) for multiclass. Identify the model with `model_name :=` or `model :=`. Numeric features only (categorical features raise a clear error). Use it to see the marginal effect and shape of a feature on the prediction.",
+      "vgi.doc_md": "**Partial dependence** — marginal effect of one feature.\n\n- `feature :=` (numeric only) swept over `grid_resolution :=` points\n- Identify the model with `model_name :=` or `model :=`; input is the background table\n- Returns `(feature_value, class, partial_dependence)` along the grid\n\n`class` is NULL for regression/binary, the class index for multiclass (one curve each).",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT class, feature_value, partial_dependence FROM xgboost.main.partial_dependence((SELECT * FROM xgboost.main.iris()), model_name := 'iris_clf', feature := 'petal_length_cm') ORDER BY feature_value",
+        "description": "Partial dependence of 'iris_clf' on petal length"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "inspection"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "feature_value",
+        "type": "DOUBLE",
+        "description": "Value the feature was set to."
+       },
+       {
+        "name": "class",
+        "type": "BIGINT",
+        "description": "Class index (NULL for regression / the single binary curve)."
+       },
+       {
+        "name": "partial_dependence",
+        "type": "DOUBLE",
+        "description": "Average model output at this feature value."
+       }
+      ],
+      "vgi.title": "Partial Dependence"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "BLOB",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Background rows over the model's feature columns.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "feature",
+       "type": "VARCHAR",
+       "description": "Feature column to vary (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "grid_resolution",
+       "type": "BIGINT",
+       "description": "Number of grid points along the feature.",
+       "default": "100",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "A fitted model. Provide this OR model_name.",
+       "default": "\"b''\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of a model in the registry. Provide this OR model.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT class, feature_value, partial_dependence FROM xgboost.main.partial_dependence((SELECT * FROM xgboost.main.iris()), model_name := 'iris_clf', feature := 'petal_length_cm') ORDER BY feature_value"
+     ],
+     "result_columns": [
+      {
+       "name": "feature_value",
+       "type": "DOUBLE",
+       "description": "Value the feature was set to."
+      },
+      {
+       "name": "class",
+       "type": "BIGINT",
+       "description": "Class index (NULL for regression / the single binary curve)."
+      },
+      {
+       "name": "partial_dependence",
+       "type": "DOUBLE",
+       "description": "Average model output at this feature value."
+      }
+     ]
+    },
+    {
+     "name": "fit_xgb_regressor",
+     "kind": "table_in_out",
+     "comment": "Fit a xgb_regressor with typed hyperparameters; returns/stores the model",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Buffers a training table and fits a gradient-boosted decision-tree **regressor** (XGBoost's `XGBRegressor`) with its key hyperparameters exposed as typed, named SQL arguments (`n_estimators`, `max_depth`, `learning_rate`, `subsample`, `colsample_bytree`, `min_child_weight`, `gamma`, `reg_alpha`, `reg_lambda`, ...), each defaulting to XGBoost's own documented default. Equivalent to `fit(estimator := 'xgb_regressor', ...)` but discoverable and type-checked in the catalog instead of a JSON `params` blob. Name the regression label with `target :=`, optionally carry an `id :=` through; every other column is a feature (strings/missing values handled natively). Returns the same one-row summary with a reusable `model` `BLOB`, and persists to the registry when `model_name :=` is given. Feed the `BLOB` to `predict`/`explain`/`feature_importance`.",
+      "vgi.doc_md": "**`fit_xgb_regressor`** — fit a gradient-boosted decision-tree **regressor** (XGBoost's `XGBRegressor`) with typed hyperparameters.\n\n- Input: a training table `(SELECT ...)`; name the label with `target :=`, optional `id :=` passthrough\n- Hyperparameters are named, typed SQL args (`n_estimators`, `max_depth`, `learning_rate`, `subsample`, `reg_lambda`, ...) at XGBoost's real defaults\n- Returns the standard fit summary plus a reusable `model` `BLOB`; `model_name :=` also persists it\n\nThe discoverable, type-checked alternative to `fit(estimator := 'xgb_regressor', ...)`.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_regressor((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)",
+        "description": "Train a xgb_regressor with named hyperparameters"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "typed"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "model_name",
+        "type": "VARCHAR",
+        "description": "Name the model was stored under ('' if not persisted)."
+       },
+       {
+        "name": "estimator",
+        "type": "VARCHAR",
+        "description": "Estimator type used."
+       },
+       {
+        "name": "task",
+        "type": "VARCHAR",
+        "description": "classification or regression."
+       },
+       {
+        "name": "n_samples",
+        "type": "BIGINT",
+        "description": "Number of training rows."
+       },
+       {
+        "name": "n_features",
+        "type": "BIGINT",
+        "description": "Number of features."
+       },
+       {
+        "name": "n_classes",
+        "type": "BIGINT",
+        "description": "Number of classes (NULL for regression)."
+       },
+       {
+        "name": "train_score",
+        "type": "DOUBLE",
+        "description": "In-sample score (accuracy or R^2)."
+       },
+       {
+        "name": "features",
+        "type": "VARCHAR[]",
+        "description": "Ordered feature column names."
+       },
+       {
+        "name": "model",
+        "type": "BLOB",
+        "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+       }
+      ],
+      "vgi.title": "Fit Xgb Regressor"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR",
+      "DOUBLE",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "VARCHAR",
+      "DOUBLE",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "booster",
+       "type": "VARCHAR",
+       "description": "Booster: 'gbtree', 'gblinear', or 'dart' ('' = default).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "",
+        "gbtree",
+        "gblinear",
+        "dart"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "colsample_bytree",
+       "type": "DOUBLE",
+       "description": "Column subsample ratio per tree.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "gamma",
+       "type": "DOUBLE",
+       "description": "Min loss reduction to split.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id passthrough column.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "learning_rate",
+       "type": "DOUBLE",
+       "description": "Boosting learning rate / eta.",
+       "default": "0.3",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_depth",
+       "type": "BIGINT",
+       "description": "Max tree depth.",
+       "default": "6",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "min_child_weight",
+       "type": "DOUBLE",
+       "description": "Min sum of instance weight in a child.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Optional registry name; the model is always returned as a BLOB.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_estimators",
+       "type": "BIGINT",
+       "description": "Number of boosting rounds.",
+       "default": "100",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "objective",
+       "type": "VARCHAR",
+       "description": "Learning objective (e.g. 'binary:logistic'); '' = task default.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "random_state",
+       "type": "BIGINT",
+       "description": "Random seed.",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "reg_alpha",
+       "type": "DOUBLE",
+       "description": "L1 regularization on weights.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "reg_lambda",
+       "type": "DOUBLE",
+       "description": "L2 regularization on weights.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "subsample",
+       "type": "DOUBLE",
+       "description": "Row subsample ratio per tree.",
+       "default": "1.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Label column name (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "tree_method",
+       "type": "VARCHAR",
+       "description": "Tree construction algorithm ('hist', 'approx', 'exact').",
+       "default": "\"hist\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "hist",
+        "approx",
+        "exact"
+       ],
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT n_samples, n_features, train_score FROM xgboost.main.fit_xgb_regressor((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_estimators := 200, max_depth := 6)"
+     ],
+     "result_columns": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name the model was stored under ('' if not persisted)."
+      },
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator type used."
+      },
+      {
+       "name": "task",
+       "type": "VARCHAR",
+       "description": "classification or regression."
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "description": "Number of training rows."
+      },
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "description": "Number of features."
+      },
+      {
+       "name": "n_classes",
+       "type": "BIGINT",
+       "description": "Number of classes (NULL for regression)."
+      },
+      {
+       "name": "train_score",
+       "type": "DOUBLE",
+       "description": "In-sample score (accuracy or R^2)."
+      },
+      {
+       "name": "features",
+       "type": "VARCHAR[]",
+       "description": "Ordered feature column names."
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "The fitted model as a self-contained `BLOB` (estimator + metadata)."
+      }
+     ]
+    },
+    {
+     "name": "make_classification",
+     "kind": "table",
+     "comment": "Generate a synthetic classification dataset",
+     "tags": {
+      "vgi.category": "datasets",
+      "vgi.doc_llm": "Table function that synthesises a random n-class classification problem (scikit-learn's `make_classification`). Control the shape with `n_samples`, `n_features`, `n_informative`, `n_classes`, and `random_state`; the output schema has a `sample_id`, one `feature_<i>` `DOUBLE` column per feature, and an integer `target`. Use it to generate reproducible training data of an arbitrary size/dimensionality for fit/predict, search, or benchmarks without loading a real dataset.",
+      "vgi.doc_md": "**Synthetic classification generator** — a random n-class problem.\n\n- Args: `n_samples`, `n_features`, `n_informative`, `n_classes`, `random_state`\n- `sample_id` `INTEGER`, `target` `INTEGER` (0-based label)\n- one `feature_<i>` `DOUBLE` column per feature (width set by `n_features`)\n\nReproducible for a fixed `random_state`; great for sizing/stress demos.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT target, count(*) AS n FROM xgboost.main.make_classification(n_samples => 500, n_features => 5, n_classes => 3) GROUP BY target ORDER BY target",
+        "description": "Class balance of 500 generated rows with 5 features and 3 classes"
+       }
+      ],
+      "vgi.keywords": [
+       "datasets",
+       "synthetic",
+       "classification"
+      ],
+      "vgi.result_dynamic_columns_md": "The number of `feature_<i>` columns is set by `n_features`; every other column is fixed.\n\n### With n_features := 5 (one feature_<i> column per feature in general)\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | INTEGER | Row index within the generated sample (0-based). |\n| feature_0 | DOUBLE | Generated feature 0. |\n| feature_1 | DOUBLE | Generated feature 1. |\n| feature_2 | DOUBLE | Generated feature 2. |\n| feature_3 | DOUBLE | Generated feature 3. |\n| feature_4 | DOUBLE | Generated feature 4. |\n| target | INTEGER | Integer class label (0-based). |",
+      "vgi.title": "Make Classification"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "n_classes",
+       "type": "BIGINT",
+       "description": "Number of target classes.",
+       "default": "2",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "description": "Total number of features.",
+       "default": "20",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_informative",
+       "type": "BIGINT",
+       "description": "Number of informative features.",
+       "default": "2",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "description": "Number of samples to generate.",
+       "default": "100",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "random_state",
+       "type": "BIGINT",
+       "description": "Random seed for reproducibility.",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT target, count(*) AS n FROM xgboost.main.make_classification(n_samples => 500, n_features => 5, n_classes => 3) GROUP BY target ORDER BY target"
+     ],
+     "result_columns": [
+      {
+       "name": "sample_id",
+       "type": "INTEGER",
+       "description": "Row index within the generated sample (0-based)."
+      },
+      {
+       "name": "feature_0",
+       "type": "DOUBLE",
+       "description": "Generated feature 0."
+      },
+      {
+       "name": "feature_1",
+       "type": "DOUBLE",
+       "description": "Generated feature 1."
+      },
+      {
+       "name": "feature_2",
+       "type": "DOUBLE",
+       "description": "Generated feature 2."
+      },
+      {
+       "name": "feature_3",
+       "type": "DOUBLE",
+       "description": "Generated feature 3."
+      },
+      {
+       "name": "feature_4",
+       "type": "DOUBLE",
+       "description": "Generated feature 4."
+      },
+      {
+       "name": "target",
+       "type": "INTEGER",
+       "description": "Integer class label (0-based)."
+      }
+     ]
+    },
+    {
+     "name": "make_regression",
+     "kind": "table",
+     "comment": "Generate a synthetic regression dataset",
+     "tags": {
+      "vgi.category": "datasets",
+      "vgi.doc_llm": "Table function that synthesises a random linear regression problem (scikit-learn's `make_regression`). Control the shape with `n_samples`, `n_features`, `n_informative`, `noise`, and `random_state`; the output schema has a `sample_id`, one `feature_<i>` `DOUBLE` column per feature, and a continuous `DOUBLE` `target`. Use it to generate reproducible regression data of an arbitrary size with a tunable noise level for fit/predict, search, or interpretation demos.",
+      "vgi.doc_md": "**Synthetic regression generator** — a random linear problem with optional noise.\n\n- Args: `n_samples`, `n_features`, `n_informative`, `noise`, `random_state`\n- `sample_id` `INTEGER`, `target` `DOUBLE` (continuous)\n- one `feature_<i>` `DOUBLE` column per feature (width set by `n_features`)\n\n`noise` controls the output's standard deviation; reproducible for a fixed seed.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT count(*) AS n, round(stddev(target), 2) AS target_sd FROM xgboost.main.make_regression(n_samples => 500, n_features => 4, noise => 5.0)",
+        "description": "Size and target spread of 500 generated rows with 4 features"
+       }
+      ],
+      "vgi.keywords": [
+       "datasets",
+       "synthetic",
+       "regression"
+      ],
+      "vgi.result_dynamic_columns_md": "The number of `feature_<i>` columns is set by `n_features`; every other column is fixed.\n\n### With n_features := 4 (one feature_<i> column per feature in general)\n\n| Name | Type | Description |\n| --- | --- | --- |\n| sample_id | INTEGER | Row index within the generated sample (0-based). |\n| feature_0 | DOUBLE | Generated feature 0. |\n| feature_1 | DOUBLE | Generated feature 1. |\n| feature_2 | DOUBLE | Generated feature 2. |\n| feature_3 | DOUBLE | Generated feature 3. |\n| target | DOUBLE | Continuous regression target. |",
+      "vgi.title": "Make Regression"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "DOUBLE",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "n_features",
+       "type": "BIGINT",
+       "description": "Total number of features.",
+       "default": "20",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_informative",
+       "type": "BIGINT",
+       "description": "Number of informative features.",
+       "default": "10",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_samples",
+       "type": "BIGINT",
+       "description": "Number of samples to generate.",
+       "default": "100",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "noise",
+       "type": "DOUBLE",
+       "description": "Std-dev of gaussian noise on the output.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "random_state",
+       "type": "BIGINT",
+       "description": "Random seed for reproducibility.",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT count(*) AS n, round(stddev(target), 2) AS target_sd FROM xgboost.main.make_regression(n_samples => 500, n_features => 4, noise => 5.0)"
+     ],
+     "result_columns": [
+      {
+       "name": "sample_id",
+       "type": "INTEGER",
+       "description": "Row index within the generated sample (0-based)."
+      },
+      {
+       "name": "feature_0",
+       "type": "DOUBLE",
+       "description": "Generated feature 0."
+      },
+      {
+       "name": "feature_1",
+       "type": "DOUBLE",
+       "description": "Generated feature 1."
+      },
+      {
+       "name": "feature_2",
+       "type": "DOUBLE",
+       "description": "Generated feature 2."
+      },
+      {
+       "name": "feature_3",
+       "type": "DOUBLE",
+       "description": "Generated feature 3."
+      },
+      {
+       "name": "target",
+       "type": "DOUBLE",
+       "description": "Continuous regression target."
+      }
+     ]
+    },
+    {
+     "name": "randomized_search",
+     "kind": "table_in_out",
+     "comment": "Cross-validated randomized search: sample n_iter hyperparameter combinations",
+     "tags": {
+      "vgi.category": "tuning",
+      "vgi.doc_llm": "Runs scikit-learn's `RandomizedSearchCV` over a training table, sampling `n_iter :=` random hyperparameter combinations (capped at the grid size) instead of exhausting the grid — cheaper than `grid_search` for large spaces. Same tagged-union argument: `estimator := union_value(<estimator> := {param: [values], ...})`; omitted params stay at their default. Set `target :=`, `cv :=` folds, `random_state :=` for reproducible sampling, optional `scoring :=`. Returns the same leaderboard (`params`, `mean_test_score`, `std_test_score`, `rank`) with the refit best model as a `model` `BLOB` on the rank-1 row (`WHERE model IS NOT NULL`); `model_name :=` also persists it.",
+      "vgi.doc_md": "**Cross-validated randomized search** — sample the hyperparameter space.\n\n- `estimator := union_value(<estimator> := {param: [values], ...})` (discriminated union)\n- `n_iter :=` combinations to sample (capped at grid size), `random_state :=` for reproducibility\n- `target :=`, `cv :=` folds, optional `scoring :=`, optional `model_name :=`\n\nCheaper than `grid_search` on large grids; best model is a `model` `BLOB` on the rank-1 row.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT params, mean_test_score, rank FROM xgboost.main.randomized_search((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_iter := 4, estimator := union_value(xgb_classifier := {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 8]})) ORDER BY rank",
+        "description": "Randomized-search an XGBoost classifier on iris"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "supervised",
+       "tuning"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "estimator",
+        "type": "VARCHAR",
+        "description": "Estimator that was searched."
+       },
+       {
+        "name": "params",
+        "type": "VARCHAR",
+        "description": "This combination's hyperparameters (JSON)."
+       },
+       {
+        "name": "mean_test_score",
+        "type": "DOUBLE",
+        "description": "Mean cross-validated score."
+       },
+       {
+        "name": "std_test_score",
+        "type": "DOUBLE",
+        "description": "Std-dev of the cross-validated score."
+       },
+       {
+        "name": "rank",
+        "type": "BIGINT",
+        "description": "Rank by mean score (1 = best)."
+       },
+       {
+        "name": "model",
+        "type": "BLOB",
+        "description": "The refit best model as a BLOB (only on the rank-1 row)."
+       }
+      ],
+      "vgi.title": "Randomized Search"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "BIGINT",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "UNION(xgb_classifier STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_regressor STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_rf_classifier STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_rf_regressor STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]))",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Training rows: features + target [+ id].",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cv",
+       "type": "BIGINT",
+       "description": "Number of cross-validation folds.",
+       "default": "5",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "estimator",
+       "type": "UNION(xgb_classifier STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_regressor STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_rf_classifier STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]), xgb_rf_regressor STRUCT(n_estimators BIGINT[], max_depth BIGINT[], learning_rate DOUBLE[], subsample DOUBLE[], colsample_bytree DOUBLE[], min_child_weight DOUBLE[], gamma DOUBLE[], reg_alpha DOUBLE[], reg_lambda DOUBLE[], objective VARCHAR[], booster VARCHAR[], tree_method VARCHAR[], random_state BIGINT[]))",
+       "description": "union_value(<estimator> := {param: [values], ...}); the tag picks the estimator.",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Optional id column to exclude from features.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Optional registry name for the refit best model.",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n_iter",
+       "type": "BIGINT",
+       "description": "Number of random combinations to sample.",
+       "default": "10",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "random_state",
+       "type": "BIGINT",
+       "description": "Random seed for the sampler.",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "scoring",
+       "type": "VARCHAR",
+       "description": "Scorer name (default: the estimator's own scorer).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "target",
+       "type": "VARCHAR",
+       "description": "Name of the target/label column (required).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT params, mean_test_score, rank FROM xgboost.main.randomized_search((SELECT * FROM xgboost.main.iris()), target := 'target', id := 'sample_id', n_iter := 4, estimator := union_value(xgb_classifier := {'n_estimators': [50, 100, 200], 'max_depth': [3, 5, 8]})) ORDER BY rank"
+     ],
+     "result_columns": [
+      {
+       "name": "estimator",
+       "type": "VARCHAR",
+       "description": "Estimator that was searched."
+      },
+      {
+       "name": "params",
+       "type": "VARCHAR",
+       "description": "This combination's hyperparameters (JSON)."
+      },
+      {
+       "name": "mean_test_score",
+       "type": "DOUBLE",
+       "description": "Mean cross-validated score."
+      },
+      {
+       "name": "std_test_score",
+       "type": "DOUBLE",
+       "description": "Std-dev of the cross-validated score."
+      },
+      {
+       "name": "rank",
+       "type": "BIGINT",
+       "description": "Rank by mean score (1 = best)."
+      },
+      {
+       "name": "model",
+       "type": "BLOB",
+       "description": "The refit best model as a BLOB (only on the rank-1 row)."
+      }
+     ]
+    },
+    {
+     "name": "drop_model",
+     "kind": "table",
+     "comment": "Delete a model from the registry",
+     "tags": {
+      "vgi.category": "models",
+      "vgi.doc_llm": "Deletes a model from the registry by name (`drop_model('my_model')`) and returns one row `(model_name, dropped)` where `dropped` is true when a model was removed and false when the name did not exist. Idempotent and safe to call on an absent model. Use it to clean up models created by `fit`/`fit_<estimator>`/search with a `model_name`.",
+      "vgi.doc_md": "**Delete a stored model** — registry cleanup.\n\n- Call positionally: `drop_model('my_model')`\n- Returns `(model_name, dropped)`; `dropped` is false if the name did not exist\n\nIdempotent — safe on a missing model.",
+      "vgi.example_queries": [
+       {
+        "sql": "SELECT model_name, dropped FROM xgboost.main.drop_model('iris_clf')",
+        "description": "Delete a stored model and report whether it existed"
+       }
+      ],
+      "vgi.keywords": [
+       "models",
+       "registry"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "model_name",
+        "type": "VARCHAR",
+        "description": "Name of the model."
+       },
+       {
+        "name": "dropped",
+        "type": "BOOLEAN",
+        "description": "True if a model was deleted, False if it did not exist."
+       }
+      ],
+      "vgi.title": "Drop Model"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of the model to delete.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT model_name, dropped FROM xgboost.main.drop_model('iris_clf')"
+     ],
+     "result_columns": [
+      {
+       "name": "model_name",
+       "type": "VARCHAR",
+       "description": "Name of the model."
+      },
+      {
+       "name": "dropped",
+       "type": "BOOLEAN",
+       "description": "True if a model was deleted, False if it did not exist."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 6,
+  "views": 0,
+  "scalar_functions": 0,
+  "table_functions": 18,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 38,
+  "executable_examples": 5,
+  "agent_tasks": 22,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 73,
+  "level": "L0"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 5,
+  "passed": 5,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uv run --with git+https://github.com/Query-farm/vgi-xgboost@v0.2.0 https://raw.githubusercontent.com/Query-farm/vgi-xgboost/v0.2.0/xgboost_worker.py",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-01T06:22:49+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

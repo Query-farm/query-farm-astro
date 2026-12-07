@@ -1,0 +1,829 @@
+{
+ "slug": "trajectory",
+ "repo": "vgi-trajectory",
+ "repo_url": "https://github.com/Query-farm/vgi-trajectory",
+ "catalog": "trajectory",
+ "language": "Python",
+ "title": "VGI Trajectory Worker",
+ "tagline": "vgi-trajectory — Query Farm VGI worker with executable SQL notebook examples",
+ "subtitle": "Reconstruct visits, dwell and trips from GPS observations.",
+ "summary": "GPS track analysis: turns timestamped position fixes into geofence visits, trips and explicit observation gaps, interpolating crossings between fixes but never inferring visits across long gaps, implausible speeds or poor-accuracy fixes. Sample fixes and fences are included.",
+ "doc_md": "## GIS analysis\n\nReconstruct visits and trips from timestamped GPS rows, including geofence crossings between fixes. The worker buffers within an explicit point budget, sorts by entity and UTC time, intersects each piecewise-linear track with polygons, and emits visits, trips, and explicit observation gaps. Long gaps, implausible speeds and poor-accuracy fixes never create inferred visits. Durations and paths describe the linear interpolation model, not unobserved ground truth.\n\n### SQL workflow\n\nPass query results to the main schema functions, retaining IDs for joins. Use bundled synthetic data to try the executable examples without network access. CRS, coverage, inference limits and resource bounds are explicit function parameters.\n\n## Sources and references\n\n- [Shapely](https://shapely.readthedocs.io/): the geometry engine behind track/geofence intersections and the WKB episode paths.\n- [pyproj](https://pyproj4.github.io/pyproj/stable/) ([PROJ](https://proj.org/)): coordinate transforms from the input CRS into a projected metre CRS for distances and speeds.\n- [OGC Simple Feature Access](https://www.ogc.org/standards/sfa/): the WKB geometry encoding used for fences and returned paths.",
+ "keywords": [
+  "vgi",
+  "duckdb",
+  "trajectory",
+  "gps",
+  "geofence",
+  "visits",
+  "dwell time",
+  "trips",
+  "gis",
+  "table function"
+ ],
+ "categories": [
+  "GIS Analysis"
+ ],
+ "topics": [],
+ "license": "0BSD",
+ "source_url": "https://github.com/Query-farm/vgi-trajectory",
+ "release": {
+  "tag": "v0.3.1",
+  "published_at": "2026-12-06T20:42:27Z",
+  "assets": [
+   {
+    "name": "vgi_trajectory_worker-0.3.1-py3-none-any.whl",
+    "platform": "wheel",
+    "url": "https://github.com/Query-farm/vgi-trajectory/releases/download/v0.3.1/vgi_trajectory_worker-0.3.1-py3-none-any.whl"
+   },
+   {
+    "name": "vgi_trajectory_worker-0.3.1.tar.gz",
+    "platform": "sdist",
+    "url": "https://github.com/Query-farm/vgi-trajectory/releases/download/v0.3.1/vgi_trajectory_worker-0.3.1.tar.gz"
+   }
+  ],
+  "versions": [
+   "v0.3.1",
+   "v0.3.0",
+   "v0.2.2",
+   "v0.2.1",
+   "v0.2.0",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-trajectory",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-trajectory@v0.3.1 vgi-trajectory-worker",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-trajectory@v0.3.1 vgi-trajectory-worker",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-trajectory@v0.3.1 vgi-trajectory-worker",
+  "script": "vgi-trajectory-worker"
+ },
+ "readme_sql": "SET allow_extension_repositories = 'allowed';\n\nCREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm\n    WITH PREFIX 'https://duckdb-extensions.query.farm';\n\nINSTALL vgi FROM query_farm;\nLOAD vgi FROM query_farm;\n\nATTACH 'trajectory' AS trajectory (\n  TYPE vgi,\n  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-trajectory@v0.3.0 vgi-trajectory-worker'\n);\n\n-- Count observations per synthetic entity\nSELECT entity_id, count(*)\nFROM trajectory.main.sample_fixes\nGROUP BY entity_id\nORDER BY entity_id;\n\n-- Recover a visit even though neither recorded fix is inside the fence\nSELECT entity_id, duration_s, fix_count\nFROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes))\nWHERE episode_type='visit'\nORDER BY entity_id;\n\n-- ASOF-join each reconstructed visit back to the last sample_fixes fix at\n-- or before its entry: the crossing entity entered the yard 30 seconds\n-- after its last fix and has zero fixes inside, while the stopped entity's\n-- visit starts at a recorded fix\nSELECT v.entity_id, v.fence_id, v.started_at, f.observed_at AS last_fix_at,\n  date_diff('second', f.observed_at, v.started_at) AS seconds_after_fix,\n  v.fix_count\nFROM trajectory.main.episodes(\n  (SELECT * FROM trajectory.main.sample_fixes)\n) AS v\nASOF JOIN trajectory.main.sample_fixes AS f\n  ON v.entity_id = f.entity_id AND v.started_at >= f.observed_at\nWHERE v.episode_type = 'visit'\nORDER BY v.entity_id, v.started_at;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "Count observations per synthetic entity",
+   "sql": "SELECT entity_id, count(*) FROM trajectory.main.sample_fixes GROUP BY entity_id ORDER BY entity_id"
+  },
+  {
+   "title": null,
+   "description": "Recover a visit even though neither recorded fix is inside the fence",
+   "sql": "SELECT entity_id, duration_s, fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type='visit' ORDER BY entity_id"
+  },
+  {
+   "title": null,
+   "description": "ASOF-join each reconstructed visit back to the last sample_fixes fix at or before its entry: the crossing entity entered the yard 30 seconds after its last fix and has zero fixes inside, while the stopped entity's visit starts at a recorded fix",
+   "sql": "SELECT v.entity_id, v.fence_id, v.started_at, f.observed_at AS last_fix_at, date_diff('second', f.observed_at, v.started_at) AS seconds_after_fix, v.fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) AS v ASOF JOIN trajectory.main.sample_fixes AS f ON v.entity_id = f.entity_id AND v.started_at >= f.observed_at WHERE v.episode_type = 'visit' ORDER BY v.entity_id, v.started_at"
+  },
+  {
+   "title": null,
+   "description": "Share of each entity's observed span (first to last sample_fixes fix) spent in fence visits: crossing spends 60 of 120 seconds in the yard (0.5), stopped all 600 seconds (1.0)",
+   "sql": "WITH span AS (SELECT entity_id, date_diff('second', min(observed_at), max(observed_at)) AS observed_s FROM trajectory.main.sample_fixes GROUP BY entity_id), visits AS (SELECT entity_id, sum(duration_s) AS visit_s FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type = 'visit' GROUP BY entity_id) SELECT span.entity_id, span.observed_s, coalesce(visits.visit_s, 0) AS visit_s, round(coalesce(visits.visit_s, 0) / span.observed_s, 3) AS visit_share FROM span LEFT JOIN visits USING (entity_id) ORDER BY span.entity_id"
+  }
+ ],
+ "agent_tasks": [
+  "Count observations per synthetic entity. Use the bundled synthetic inputs and return the columns and ordering shown in its catalog example.",
+  "Recover a visit even though neither recorded fix is inside the fence. Use the bundled synthetic inputs and return the columns and ordering shown in its catalog example.",
+  "Using the trajectory worker's bundled sample GPS fixes and its default fences, which entities have a fence visit with the default settings but no fence visit when the maximum interpolation gap is tightened to 300 seconds? Return one VARCHAR column entity_id, ordered by entity_id.",
+  "Using the trajectory worker's bundled sample GPS fixes and its default fences, report for every sample entity the total metres travelled in reconstructed trip episodes (0.0 when it has no trips) alongside how many GPS fixes it recorded. Return entity_id (VARCHAR), trip_m (DOUBLE) and fixes (BIGINT), ordered by entity_id."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Spatial functions and bundled inputs for trajectory analysis.",
+   "tags": {
+    "domain": "geospatial",
+    "vgi.categories": [
+     {
+      "name": "gis",
+      "title": "GIS Analysis",
+      "description": "Spatial analysis over query results and geospatial assets."
+     }
+    ],
+    "vgi.doc_llm": "Reconstruct visits and trips from timestamped GPS rows, including geofence crossings between fixes. The worker buffers within an explicit point budget, sorts by entity and UTC time, intersects each piecewise-linear track with polygons, and emits visits, trips, and explicit observation gaps. Long gaps, implausible speeds and poor-accuracy fixes never create inferred visits. Durations and paths describe the linear interpolation model, not unobserved ground truth.",
+    "vgi.doc_md": "## GIS analysis\n\nReconstruct visits and trips from timestamped GPS rows, including geofence crossings between fixes. The worker buffers within an explicit point budget, sorts by entity and UTC time, intersects each piecewise-linear track with polygons, and emits visits, trips, and explicit observation gaps. Long gaps, implausible speeds and poor-accuracy fixes never create inferred visits. Durations and paths describe the linear interpolation model, not unobserved ground truth.\n\n### SQL workflow\n\nPass query results to the main schema functions, retaining IDs for joins. Use bundled synthetic data to try the executable examples without network access. CRS, coverage, inference limits and resource bounds are explicit function parameters.",
+    "vgi.example_queries": [
+     {
+      "description": "Count observations per synthetic entity",
+      "sql": "SELECT entity_id, count(*) FROM trajectory.main.sample_fixes GROUP BY entity_id ORDER BY entity_id"
+     },
+     {
+      "description": "Recover a visit even though neither recorded fix is inside the fence",
+      "sql": "SELECT entity_id, duration_s, fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type='visit' ORDER BY entity_id"
+     },
+     {
+      "description": "ASOF-join each reconstructed visit back to the last sample_fixes fix at or before its entry: the crossing entity entered the yard 30 seconds after its last fix and has zero fixes inside, while the stopped entity's visit starts at a recorded fix",
+      "sql": "SELECT v.entity_id, v.fence_id, v.started_at, f.observed_at AS last_fix_at, date_diff('second', f.observed_at, v.started_at) AS seconds_after_fix, v.fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) AS v ASOF JOIN trajectory.main.sample_fixes AS f ON v.entity_id = f.entity_id AND v.started_at >= f.observed_at WHERE v.episode_type = 'visit' ORDER BY v.entity_id, v.started_at"
+     },
+     {
+      "description": "Share of each entity's observed span (first to last sample_fixes fix) spent in fence visits: crossing spends 60 of 120 seconds in the yard (0.5), stopped all 600 seconds (1.0)",
+      "sql": "WITH span AS (SELECT entity_id, date_diff('second', min(observed_at), max(observed_at)) AS observed_s FROM trajectory.main.sample_fixes GROUP BY entity_id), visits AS (SELECT entity_id, sum(duration_s) AS visit_s FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type = 'visit' GROUP BY entity_id) SELECT span.entity_id, span.observed_s, coalesce(visits.visit_s, 0) AS visit_s, round(coalesce(visits.visit_s, 0) / span.observed_s, 3) AS visit_share FROM span LEFT JOIN visits USING (entity_id) ORDER BY span.entity_id"
+     }
+    ],
+    "vgi.keywords": [
+     "GIS",
+     "spatial",
+     "raster",
+     "analysis"
+    ],
+    "vgi.title": "GIS Analysis"
+   },
+   "tables": [
+    {
+     "name": "sample_fixes",
+     "kind": "table",
+     "comment": "Two synthetic GPS tracks demonstrating a between-fix crossing and a stop",
+     "tags": {
+      "domain": "geospatial",
+      "vgi.category": "gis",
+      "vgi.doc_llm": "Four fixes in EPSG:32618 at UTC times. The crossing entity moves from 10 m west to 10 m east of a 20 m wide fence in 120 seconds; neither fix is inside. The stopped entity remains inside for 600 seconds. Use with the bundled fences.json.",
+      "vgi.doc_md": "## Sample GPS fixes\n\nFour fixes in EPSG:32618 at UTC times. The crossing entity moves from 10 m west to 10 m east of a 20 m wide fence in 120 seconds; neither fix is inside. The stopped entity remains inside for 600 seconds. Use with the bundled fences.json.",
+      "vgi.example_queries": [
+       {
+        "description": "Count observations per synthetic entity",
+        "sql": "SELECT entity_id, count(*) FROM trajectory.main.sample_fixes GROUP BY entity_id ORDER BY entity_id"
+       }
+      ],
+      "vgi.executable_examples": [
+       {
+        "description": "Sample GPS fixes on bundled synthetic data",
+        "sql": "SELECT entity_id, count(*) FROM trajectory.main.sample_fixes GROUP BY entity_id ORDER BY entity_id",
+        "expected_result": [
+         [
+          "crossing",
+          2
+         ],
+         [
+          "stopped",
+          2
+         ]
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "GIS",
+       "geospatial",
+       "trajectory",
+       "analysis",
+       "Arrow",
+       "SQL"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "entity_id",
+        "type": "VARCHAR",
+        "description": "Caller-owned vehicle or device identity."
+       },
+       {
+        "name": "observed_at",
+        "type": "TIMESTAMP",
+        "description": "UTC GPS observation time; naive timestamps are interpreted as UTC."
+       },
+       {
+        "name": "x",
+        "type": "DOUBLE",
+        "description": "Position X in input_crs."
+       },
+       {
+        "name": "y",
+        "type": "DOUBLE",
+        "description": "Position Y in input_crs."
+       }
+      ],
+      "vgi.title": "Sample GPS fixes"
+     },
+     "columns": [
+      {
+       "name": "entity_id",
+       "type": "VARCHAR",
+       "comment": "Caller-owned vehicle or device identity.",
+       "nullable": false
+      },
+      {
+       "name": "observed_at",
+       "type": "TIMESTAMP",
+       "comment": "UTC GPS observation time; naive timestamps are interpreted as UTC.",
+       "nullable": true
+      },
+      {
+       "name": "x",
+       "type": "DOUBLE",
+       "comment": "Position X in input_crs.",
+       "nullable": true
+      },
+      {
+       "name": "y",
+       "type": "DOUBLE",
+       "comment": "Position Y in input_crs.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (entity_id, observed_at)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT entity_id, count(*) FROM trajectory.main.sample_fixes GROUP BY entity_id ORDER BY entity_id",
+      "SELECT entity_id, count(*) FROM trajectory.main.sample_fixes GROUP BY entity_id ORDER BY entity_id;"
+     ]
+    }
+   ],
+   "functions": [
+    {
+     "name": "episodes",
+     "kind": "table_in_out",
+     "comment": "Reconstruct visits, dwell, trips and gaps from timestamped GPS rows",
+     "tags": {
+      "vgi.category": "gis",
+      "vgi.doc_llm": "Reconstruct visits and trips from timestamped GPS rows, including geofence crossings between fixes. The worker buffers within an explicit point budget, sorts by entity and UTC time, intersects each piecewise-linear track with polygons, and emits visits, trips, and explicit observation gaps. Long gaps, implausible speeds and poor-accuracy fixes never create inferred visits. Durations and paths describe the linear interpolation model, not unobserved ground truth. Identical duplicate fixes are collapsed; conflicting positions at one timestamp fail. Fence boundaries count as inside. A tangent with zero residence time does not produce a visit. Censored endpoints and interpolated boundaries are explicit. Input/output state uses invocation-scoped VGI storage, so entity histories survive multiple batches and parallel producers.",
+      "vgi.doc_md": "## Trajectory visit and trip reconstruction\n\nReconstruct visits and trips from timestamped GPS rows, including geofence crossings between fixes. The worker buffers within an explicit point budget, sorts by entity and UTC time, intersects each piecewise-linear track with polygons, and emits visits, trips, and explicit observation gaps. Long gaps, implausible speeds and poor-accuracy fixes never create inferred visits. Durations and paths describe the linear interpolation model, not unobserved ground truth. Identical duplicate fixes are collapsed; conflicting positions at one timestamp fail. Fence boundaries count as inside. A tangent with zero residence time does not produce a visit. Censored endpoints and interpolated boundaries are explicit. Input/output state uses invocation-scoped VGI storage, so entity histories survive multiple batches and parallel producers.",
+      "vgi.example_queries": [
+       {
+        "description": "Recover a visit even though neither recorded fix is inside the fence",
+        "sql": "SELECT entity_id, duration_s, fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type='visit' ORDER BY entity_id"
+       },
+       {
+        "description": "ASOF-join each reconstructed visit back to the last sample_fixes fix at or before its entry: the crossing entity entered the yard 30 seconds after its last fix and has zero fixes inside, while the stopped entity's visit starts at a recorded fix",
+        "sql": "SELECT v.entity_id, v.fence_id, v.started_at, f.observed_at AS last_fix_at, date_diff('second', f.observed_at, v.started_at) AS seconds_after_fix, v.fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) AS v ASOF JOIN trajectory.main.sample_fixes AS f ON v.entity_id = f.entity_id AND v.started_at >= f.observed_at WHERE v.episode_type = 'visit' ORDER BY v.entity_id, v.started_at"
+       },
+       {
+        "description": "Share of each entity's observed span (first to last sample_fixes fix) spent in fence visits: crossing spends 60 of 120 seconds in the yard (0.5), stopped all 600 seconds (1.0)",
+        "sql": "WITH span AS (SELECT entity_id, date_diff('second', min(observed_at), max(observed_at)) AS observed_s FROM trajectory.main.sample_fixes GROUP BY entity_id), visits AS (SELECT entity_id, sum(duration_s) AS visit_s FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type = 'visit' GROUP BY entity_id) SELECT span.entity_id, span.observed_s, coalesce(visits.visit_s, 0) AS visit_s, round(coalesce(visits.visit_s, 0) / span.observed_s, 3) AS visit_share FROM span LEFT JOIN visits USING (entity_id) ORDER BY span.entity_id"
+       }
+      ],
+      "vgi.executable_examples": [
+       {
+        "description": "Trajectory visit and trip reconstruction on bundled synthetic data",
+        "sql": "SELECT entity_id, duration_s, fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type='visit' ORDER BY entity_id",
+        "expected_result": [
+         [
+          "crossing",
+          60.0,
+          0
+         ],
+         [
+          "stopped",
+          600.0,
+          2
+         ]
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "GIS",
+       "geospatial",
+       "trajectory",
+       "analysis",
+       "Arrow",
+       "SQL"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "entity_id",
+        "type": "VARCHAR",
+        "description": "Input device/vehicle identity."
+       },
+       {
+        "name": "episode_id",
+        "type": "BIGINT",
+        "description": "Stable chronological episode number within an entity for the supplied query."
+       },
+       {
+        "name": "episode_type",
+        "type": "VARCHAR",
+        "description": "visit, trip, or gap. Overlapping fences produce independent visit rows."
+       },
+       {
+        "name": "fence_id",
+        "type": "VARCHAR",
+        "description": "Visited fence identity, or NULL for trips and gaps."
+       },
+       {
+        "name": "started_at",
+        "type": "TIMESTAMP",
+        "description": "UTC episode start; inferred boundary time when a segment crosses a fence."
+       },
+       {
+        "name": "ended_at",
+        "type": "TIMESTAMP",
+        "description": "UTC episode end; inferred boundary time when a segment exits a fence."
+       },
+       {
+        "name": "duration_s",
+        "type": "DOUBLE",
+        "description": "Elapsed seconds under the piecewise-linear interpolation model."
+       },
+       {
+        "name": "distance_m",
+        "type": "DOUBLE",
+        "description": "Length of reconstructed projected track in metres; NULL for unknown movement gaps."
+       },
+       {
+        "name": "fix_count",
+        "type": "BIGINT",
+        "description": "Number of observation timestamps inside this episode's time interval; may be zero for a between-fix visit."
+       },
+       {
+        "name": "interpolated_boundaries",
+        "type": "BOOLEAN",
+        "description": "True if at least one episode boundary occurs between recorded GPS fixes."
+       },
+       {
+        "name": "left_censored",
+        "type": "BOOLEAN",
+        "description": "True if the episode was already in progress at the start of available continuous observations."
+       },
+       {
+        "name": "right_censored",
+        "type": "BOOLEAN",
+        "description": "True if the episode may continue past the end of available continuous observations."
+       },
+       {
+        "name": "status",
+        "type": "VARCHAR",
+        "description": "linear_interpolation, long_gap, implausible_speed, or poor_accuracy."
+       },
+       {
+        "name": "geometry_wkb",
+        "type": "BLOB",
+        "description": "Reconstructed episode LineString WKB in analysis_crs; NULL for gaps."
+       },
+       {
+        "name": "analysis_crs",
+        "type": "VARCHAR",
+        "description": "Projected metre CRS used for lengths and reconstructed geometry."
+       }
+      ],
+      "vgi.title": "Trajectory visit and trip reconstruction"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "DOUBLE",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "BIGINT",
+      "DOUBLE",
+      "VARCHAR",
+      "BIGINT",
+      "DOUBLE",
+      "DOUBLE",
+      "VARCHAR",
+      "BIGINT",
+      "DOUBLE",
+      "BIGINT",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Rows with entity_id, observed_at, x and y; optional accuracy_m. Unsorted and interleaved entities are accepted.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "analysis_crs",
+       "type": "VARCHAR",
+       "description": "Suitable local projected metre CRS for segment interpolation and distances.",
+       "default": "\"EPSG:32618\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "fence_buffer_m",
+       "type": "DOUBLE",
+       "description": "Explicit outward polygon tolerance for GPS jitter, metres; changes the spatial definition of visits.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "fence_crs",
+       "type": "VARCHAR",
+       "description": "Explicit CRS of fence coordinates; use EPSG:4326 for standard GeoJSON.",
+       "default": "\"EPSG:32618\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "fences",
+       "type": "VARCHAR",
+       "description": "Local FeatureCollection JSON path with unique feature id or properties.fence_id and Polygon/MultiPolygon geometry.",
+       "default": "\"demo://fences.json\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "input_crs",
+       "type": "VARCHAR",
+       "description": "CRS of GPS XY input coordinates; always XY axis order.",
+       "default": "\"EPSG:32618\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_accuracy_m",
+       "type": "DOUBLE",
+       "description": "Optional accuracy_m values above this bound prevent interpolation through that fix.",
+       "default": "100.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_episodes",
+       "type": "BIGINT",
+       "description": "Maximum reconstructed episodes, including visits later removed by min_dwell_s.",
+       "default": "1000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_fence_vertices",
+       "type": "BIGINT",
+       "description": "Maximum total fence coordinates after projection and optional buffering.",
+       "default": "250000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[4, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_fences",
+       "type": "BIGINT",
+       "description": "Maximum geofence polygons in the collection.",
+       "default": "10000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_gap_s",
+       "type": "DOUBLE",
+       "description": "Maximum seconds between fixes permitting movement interpolation; longer intervals become gap rows.",
+       "default": "900.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_input_bytes",
+       "type": "BIGINT",
+       "description": "Maximum total Arrow bytes of used input columns before global reconstruction.",
+       "default": "268435456",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_json_bytes",
+       "type": "BIGINT",
+       "description": "Maximum bytes in the geofence JSON file.",
+       "default": "16777216",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1024, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_path_vertices",
+       "type": "BIGINT",
+       "description": "Maximum coordinates stored across reconstructed paths, including overlapping visits.",
+       "default": "2000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[2, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_points",
+       "type": "BIGINT",
+       "description": "Hard input-point budget before global sorting; partition large histories by entity and time with overlap.",
+       "default": "1000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_segment_splits",
+       "type": "BIGINT",
+       "description": "Maximum distinct boundary cut positions along one GPS segment.",
+       "default": "10000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[2, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "max_speed_m_s",
+       "type": "DOUBLE",
+       "description": "Maximum plausible straight-line speed; faster intervals become gaps.",
+       "default": "80.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "(0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "min_dwell_s",
+       "type": "DOUBLE",
+       "description": "Exclude visit episodes shorter than this duration; trips are not merged across excluded visits.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT entity_id, duration_s, fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type='visit' ORDER BY entity_id",
+      "SELECT v.entity_id, v.fence_id, v.started_at, f.observed_at AS last_fix_at, date_diff('second', f.observed_at, v.started_at) AS seconds_after_fix, v.fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) AS v ASOF JOIN trajectory.main.sample_fixes AS f ON v.entity_id = f.entity_id AND v.started_at >= f.observed_at WHERE v.episode_type = 'visit' ORDER BY v.entity_id, v.started_at",
+      "WITH span AS (SELECT entity_id, date_diff('second', min(observed_at), max(observed_at)) AS observed_s FROM trajectory.main.sample_fixes GROUP BY entity_id), visits AS (SELECT entity_id, sum(duration_s) AS visit_s FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type = 'visit' GROUP BY entity_id) SELECT span.entity_id, span.observed_s, coalesce(visits.visit_s, 0) AS visit_s, round(coalesce(visits.visit_s, 0) / span.observed_s, 3) AS visit_share FROM span LEFT JOIN visits USING (entity_id) ORDER BY span.entity_id",
+      "SELECT entity_id, duration_s, fix_count FROM trajectory.main.episodes((SELECT * FROM trajectory.main.sample_fixes)) WHERE episode_type='visit' ORDER BY entity_id;"
+     ],
+     "result_columns": [
+      {
+       "name": "entity_id",
+       "type": "VARCHAR",
+       "description": "Input device/vehicle identity."
+      },
+      {
+       "name": "episode_id",
+       "type": "BIGINT",
+       "description": "Stable chronological episode number within an entity for the supplied query."
+      },
+      {
+       "name": "episode_type",
+       "type": "VARCHAR",
+       "description": "visit, trip, or gap. Overlapping fences produce independent visit rows."
+      },
+      {
+       "name": "fence_id",
+       "type": "VARCHAR",
+       "description": "Visited fence identity, or NULL for trips and gaps."
+      },
+      {
+       "name": "started_at",
+       "type": "TIMESTAMP",
+       "description": "UTC episode start; inferred boundary time when a segment crosses a fence."
+      },
+      {
+       "name": "ended_at",
+       "type": "TIMESTAMP",
+       "description": "UTC episode end; inferred boundary time when a segment exits a fence."
+      },
+      {
+       "name": "duration_s",
+       "type": "DOUBLE",
+       "description": "Elapsed seconds under the piecewise-linear interpolation model."
+      },
+      {
+       "name": "distance_m",
+       "type": "DOUBLE",
+       "description": "Length of reconstructed projected track in metres; NULL for unknown movement gaps."
+      },
+      {
+       "name": "fix_count",
+       "type": "BIGINT",
+       "description": "Number of observation timestamps inside this episode's time interval; may be zero for a between-fix visit."
+      },
+      {
+       "name": "interpolated_boundaries",
+       "type": "BOOLEAN",
+       "description": "True if at least one episode boundary occurs between recorded GPS fixes."
+      },
+      {
+       "name": "left_censored",
+       "type": "BOOLEAN",
+       "description": "True if the episode was already in progress at the start of available continuous observations."
+      },
+      {
+       "name": "right_censored",
+       "type": "BOOLEAN",
+       "description": "True if the episode may continue past the end of available continuous observations."
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "description": "linear_interpolation, long_gap, implausible_speed, or poor_accuracy."
+      },
+      {
+       "name": "geometry_wkb",
+       "type": "BLOB",
+       "description": "Reconstructed episode LineString WKB in analysis_crs; NULL for gaps."
+      },
+      {
+       "name": "analysis_crs",
+       "type": "VARCHAR",
+       "description": "Projected metre CRS used for lengths and reconstructed geometry."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 1,
+  "views": 0,
+  "scalar_functions": 0,
+  "table_functions": 1,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 4,
+  "executable_examples": 3,
+  "agent_tasks": 4,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 100,
+  "level": "L1"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 3,
+  "passed": 3,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-trajectory@v0.3.1 vgi-trajectory-worker",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-07T02:31:31+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

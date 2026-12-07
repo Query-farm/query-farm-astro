@@ -1,12 +1,19 @@
 import { objectResourceMarkdown } from './object-markdown';
 
+// Each connector's object documents are split into hashed shards. Small connectors use
+// OBJECT_SHARDS; a large one (vgi-aws: ~70 MB of documents) uses enough shards to keep
+// each one near SHARD_TARGET_BYTES, and publishes the count in shards.json, which the
+// handler reads first. Without a shards.json the count is OBJECT_SHARDS.
 export const OBJECT_SHARDS = 4;
-export function objectShard(id: string) {
+export const SHARD_TARGET_BYTES = 3 * 1024 * 1024;
+export const shardCountFor = (totalBytes: number) => Math.max(OBJECT_SHARDS, Math.ceil(totalBytes / SHARD_TARGET_BYTES));
+export function objectShard(id: string, shards = OBJECT_SHARDS) {
   let hash = 2166136261;
   for (const char of id) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
-  return (hash >>> 0) % OBJECT_SHARDS;
+  return (hash >>> 0) % shards;
 }
-export const objectAssetPath = (slug: string, id: string) => `/orchard-agent-data/${slug}/${objectShard(id)}.json`;
+export const shardManifestPath = (slug: string) => `/orchard-agent-data/${slug}/shards.json`;
+export const objectAssetPath = (slug: string, id: string, shards = OBJECT_SHARDS) => `/orchard-agent-data/${slug}/${objectShard(id, shards)}.json`;
 export interface ObjectBundle { schemaVersion: 1; connector: string; documents: Record<string, { json: string }> }
 interface Context { request: Request; env: { ASSETS: { fetch(url: URL): Promise<Response> } } }
 
@@ -14,6 +21,7 @@ export function createObjectHandler() {
   // Bound retained text by bytes and entries. Oversized shards are served once.
   const cache = new Map<string, { data: ObjectBundle; bytes: number }>();
   const pending = new Map<string, Promise<ObjectBundle>>();
+  const shardCounts = new Map<string, number>();
   let retained = 0;
   return async ({ request, env }: Context) => {
     const headers = { 'Content-Signal': 'search=yes, ai-input=yes, ai-train=no', 'X-Content-Type-Options': 'nosniff' };
@@ -30,7 +38,21 @@ export function createObjectHandler() {
     if (!match) return error('not_found', 404);
     const [, slug, id] = match;
     if (id.length > 1000) return error('not_found', 404);
-    const path = objectAssetPath(slug, id);
+    let shards = shardCounts.get(slug);
+    if (shards === undefined) {
+      // A missing shards.json means the default count; any other failure is transient
+      // and must not be remembered, or a large connector would 404 until recycled.
+      try {
+        const r = await env.ASSETS.fetch(new URL(shardManifestPath(slug), url));
+        if (!r.ok && r.status !== 404) return error('data_unavailable', 503);
+        const n = r.ok ? Number((await r.json() as { shards?: unknown }).shards) : OBJECT_SHARDS;
+        if (!(Number.isInteger(n) && n >= 1 && n <= 4096)) return error('data_unavailable', 503);
+        shards = n;
+      } catch { return error('data_unavailable', 503); }
+      if (shardCounts.size >= 1024) shardCounts.clear();
+      shardCounts.set(slug, shards);
+    }
+    const path = objectAssetPath(slug, id, shards);
     let data = cache.get(path)?.data;
     if (data) { const cached = cache.get(path)!; cache.delete(path); cache.set(path, cached); }
     else {

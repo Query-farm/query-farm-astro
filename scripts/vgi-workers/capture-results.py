@@ -39,10 +39,11 @@ import sys
 from pathlib import Path
 from typing import Any
 from runtime_policy import require_engine, require_worker_protocol, require_protocol_version, use_github_auth
+from catalog_store import CATALOG_DIR, read_catalog
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-CATALOG = ROOT / "src" / "data" / "vgi-workers" / "catalog.generated.json"
+CATALOG = CATALOG_DIR  # one JSON file per worker (catalog_store.py)
 SHOWCASE = ROOT / "src" / "data" / "vgi-workers" / "showcase.json"
 RESULTS = ROOT / "src" / "data" / "vgi-workers" / "results.generated.json"
 
@@ -71,7 +72,7 @@ def norm_sql(q: str) -> str:
 
 
 def phase_plan(args: argparse.Namespace) -> None:
-    doc = json.loads(CATALOG.read_text())
+    doc = read_catalog(CATALOG)
     showcase = json.loads(SHOWCASE.read_text()) if SHOWCASE.exists() else {}
     want = set(args.repos.split(","))
     jobs = []

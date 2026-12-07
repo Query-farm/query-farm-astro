@@ -22,6 +22,7 @@ SITE = HERE.parents[2]
 sys.path.insert(0, str(HERE.parent))
 from harvest import apply_listing_facets, build_plan_entry, fetch_github, from_dump, merge_worker
 from runtime_policy import require_engine, require_worker_protocol
+from catalog_store import upsert_workers
 
 CATALOGS = {
     "vgi-gtfs": "gtfs",
@@ -99,13 +100,8 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
     verified = list(pool.map(verify, CATALOGS))
 records = [record for record, _ in verified]
 apply_listing_facets(records, HERE.parent / "inventory.toml")
-target = SITE / "src/data/vgi-workers/catalog.generated.json"
-document = json.loads(target.read_text())
-workers = {w["repo"]: w for w in document["workers"]}
-workers.update({w["repo"]: w for w in records})
-document["workers"] = [workers[key] for key in sorted(workers)]
-document["generated_at"] = datetime.now(timezone.utc).isoformat()
-target.write_text(json.dumps(document, indent=1, ensure_ascii=False) + "\n")
+# One file per worker under src/data/vgi-workers/catalog/ (catalog_store.py).
+upsert_workers(records, SITE / "src/data/vgi-workers/catalog", generated_at=datetime.now(timezone.utc).isoformat())
 evidence_path = HERE / "publication.json"
 evidence = json.loads(evidence_path.read_text()) if evidence_path.exists() else {}
 evidence["release_verification"] = [item for _, item in verified]

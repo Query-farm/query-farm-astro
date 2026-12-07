@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Compare the website snapshot with GitHub release metadata. No worker is run.
 import { execFileSync } from 'node:child_process';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
+import { CATALOG_DIR, readCatalog } from './catalog-store.mjs';
 
-const CATALOG = fileURLToPath(new URL('../../src/data/vgi-workers/catalog.generated.json', import.meta.url));
+const CATALOG = CATALOG_DIR; // one JSON per worker; --catalog also takes a legacy single .json
 const BATCH_SIZE = 50;
 const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -168,7 +169,7 @@ async function main() {
     console.log('Usage: npm run check:orchard-releases -- [--catalog FILE] [--report FILE]\nChecks GitHub metadata and saved install pins. Never runs workers or changes catalog data.');
     return;
   }
-  const catalog = JSON.parse(await readFile(values.catalog, 'utf8'));
+  const catalog = readCatalog(values.catalog);
   catalogEntries(catalog);
   const token = githubToken();
   const report = await checkReleases(catalog, { query: query => githubQuery(query, { token }) });

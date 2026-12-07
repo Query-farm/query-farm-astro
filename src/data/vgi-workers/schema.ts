@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-// Shape of catalog.generated.json, written by scripts/vgi-workers/harvest.py.
+// Shape of the assembled worker catalog (one JSON per worker under catalog/, see
+// scripts/vgi-workers/catalog_store.py), written by scripts/vgi-workers/harvest.py.
 // The harvest attaches each released worker through haybarn's community `vgi`
 // extension and serialises what the catalog itself declares, so most fields are
 // optional: a worker whose attach failed still lists with its repo metadata.

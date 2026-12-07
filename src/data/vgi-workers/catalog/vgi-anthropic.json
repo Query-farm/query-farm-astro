@@ -1,0 +1,3289 @@
+{
+ "slug": "anthropic",
+ "repo": "vgi-anthropic",
+ "repo_url": "https://github.com/Query-farm/vgi-anthropic",
+ "catalog": "anthropic",
+ "language": "Python",
+ "title": "Anthropic Admin, Usage & Cost",
+ "tagline": "A read-only VGI worker exposing the Anthropic Admin, Usage and Cost APIs to DuckDB/SQL",
+ "subtitle": "Read-only view of your Anthropic organization's members, API keys, token usage and cost.",
+ "summary": "Read-only Anthropic organization data: members, workspaces, API keys, rate limits, token usage, cost and Claude Code analytics",
+ "doc_md": "The Anthropic Admin API, Usage & Cost API and Claude Code Analytics API as SQL.\n\n### Access\n\nEvery object needs an Admin API key (`sk-ant-admin01-...`) or an organization-scoped personal or service-account key, provided as a DuckDB secret:\n\n```sql\nCREATE SECRET anthropic (TYPE anthropic_admin, api_key 'sk-ant-admin01-...');\n```\n\nA workspace-scoped key is refused by the API. The key is never an ATTACH option, so it cannot leak through `duckdb_databases()`.\n\n### Shape\n\nThe organization's own records (members, invites, workspaces, workspace membership, API key metadata and rate limits) are tables that need no arguments and return current state. The time-series reports (token usage, daily cost and Claude Code activity) are functions taking a start time. IDs join across all of them, so a report row can be named by its workspace, key or user.\n\n### Read-only\n\nThe Admin API can invite and remove members, archive workspaces and disable keys. This worker issues `GET` requests only, enforced structurally and by a CI guard.\n\n### Sources and references\n\nThe data comes from the [Anthropic Admin API](https://platform.claude.com/docs/en/manage-claude/admin-api), the [Usage and Cost API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api) and the [Claude Code Analytics API](https://platform.claude.com/docs/en/manage-claude/claude-code-analytics-api). An organization admin creates the Admin API key under [Admin keys in the Claude Console](https://platform.claude.com/settings/admin-keys).",
+ "keywords": [
+  "anthropic",
+  "claude",
+  "admin api",
+  "usage",
+  "cost",
+  "spend",
+  "api keys",
+  "workspaces",
+  "claude code"
+ ],
+ "categories": [
+  "Organization & Members",
+  "API Keys",
+  "Rate Limits",
+  "Token Usage",
+  "Cost",
+  "Claude Code Analytics"
+ ],
+ "topics": [],
+ "license": "MIT",
+ "source_url": "https://github.com/Query-farm/vgi-anthropic",
+ "release": {
+  "tag": "v0.2.1",
+  "published_at": "2026-11-29T20:29:01Z",
+  "assets": [],
+  "versions": [
+   "v0.2.1",
+   "v0.2.0",
+   "v0.1.3",
+   "v0.1.2",
+   "v0.1.1",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-anthropic",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-anthropic@v0.2.1 vgi-anthropic",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-anthropic@v0.2.1 vgi-anthropic",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-anthropic@v0.2.1 vgi-anthropic",
+  "script": "vgi-anthropic"
+ },
+ "readme_sql": "CREATE SECRET anthropic (TYPE anthropic_admin, api_key 'sk-ant-admin01-...');\nATTACH 'anthropic' (TYPE vgi, LOCATION 'uv run anthropic_worker.py');\n\n-- Who is spending what, this month?\nSELECT COALESCE(w.name, 'Default') AS workspace, c.model, sum(c.amount_usd) AS usd\nFROM anthropic.cost_report(date_trunc('month', current_date)) c\nLEFT JOIN anthropic.workspaces w ON w.id = c.workspace_id\nGROUP BY ALL ORDER BY usd DESC;\n\n-- Which roles use Claude Code, and what does it cost? (8 days, today included)\nSELECT u.role, sum(c.num_sessions) AS sessions, sum(c.estimated_cost_usd) AS usd\nFROM anthropic.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) c\nJOIN anthropic.users u ON u.email = c.email_address\nGROUP BY u.role ORDER BY sessions DESC;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": "credential_resolves_to_one_organization",
+   "description": "The Admin credential belongs to exactly one organization.",
+   "sql": "SELECT count(*) = 1 FROM anthropic.main.organization;"
+  },
+  {
+   "title": "someone_administers_the_organization",
+   "description": "Whoever issued the Admin key is an admin, so the role exists.",
+   "sql": "SELECT count(*) > 0 FROM anthropic.main.users WHERE role IN ('admin', 'owner', 'primary_owner');"
+  },
+  {
+   "title": "users_table_and_scan_agree",
+   "description": "The `users` table and the `all_users` function behind it are the same rows.",
+   "sql": "SELECT (SELECT count(*) FROM anthropic.main.users) = (SELECT count(*) FROM anthropic.main.all_users());"
+  },
+  {
+   "title": "cost_is_exact_decimal",
+   "description": "Money comes back as DECIMAL, never a float.",
+   "sql": "SELECT column_type FROM (DESCRIBE SELECT amount_usd FROM anthropic.main.cost_report(current_date - INTERVAL 1 DAY));"
+  },
+  {
+   "title": "usage_buckets_are_days_by_default",
+   "description": "Default buckets are one day wide.",
+   "sql": "SELECT bool_and(bucket_end - bucket_start = INTERVAL 1 DAY) IS NOT FALSE FROM anthropic.main.messages_usage(current_date - INTERVAL 3 DAY);"
+  },
+  {
+   "title": null,
+   "description": "Which organization is this?",
+   "sql": "SELECT id, name FROM anthropic.main.organization"
+  },
+  {
+   "title": null,
+   "description": "Members by role",
+   "sql": "SELECT role, count(*) AS members FROM anthropic.main.users GROUP BY role ORDER BY members DESC"
+  },
+  {
+   "title": null,
+   "description": "Token volume by model over the last week",
+   "sql": "SELECT model, sum(output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date - INTERVAL 7 DAY) GROUP BY model ORDER BY output_tokens DESC"
+  },
+  {
+   "title": null,
+   "description": "Month-to-date spend by workspace, with names",
+   "sql": "SELECT COALESCE(w.name, 'Default') AS workspace, sum(c.amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) c LEFT JOIN anthropic.main.workspaces w ON w.id = c.workspace_id GROUP BY ALL ORDER BY usd DESC"
+  },
+  {
+   "title": null,
+   "description": "Active keys nobody has used in 30 days",
+   "sql": "SELECT k.name, k.created_at FROM anthropic.main.api_keys k WHERE k.status = 'active' AND k.id NOT IN (SELECT api_key_id FROM anthropic.main.messages_usage(current_date - INTERVAL 30 DAY) WHERE api_key_id IS NOT NULL)"
+  },
+  {
+   "title": null,
+   "description": "Last week's Claude Code usage per developer",
+   "sql": "SELECT email_address, sum(num_sessions) AS sessions, sum(estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) WHERE actor_type = 'user_actor' GROUP BY email_address ORDER BY usd DESC"
+  },
+  {
+   "title": null,
+   "description": "Claude Code sessions, lines added and estimated cost over the last week, by organization role",
+   "sql": "SELECT u.role, count(DISTINCT u.email) AS people, sum(c.num_sessions) AS sessions, sum(c.lines_added) AS lines_added, sum(c.estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) c JOIN anthropic.main.users u ON u.email = c.email_address GROUP BY u.role ORDER BY sessions DESC"
+  },
+  {
+   "title": null,
+   "description": "Members who have not used Claude Code in the last 30 days",
+   "sql": "SELECT u.email, u.role FROM anthropic.main.users u WHERE u.email NOT IN (SELECT email_address FROM anthropic.main.claude_code_usage(current_date - INTERVAL 30 DAY, ending_date => current_date) WHERE email_address IS NOT NULL) ORDER BY u.email"
+  },
+  {
+   "title": null,
+   "description": "Today's peak output tokens per minute in each model group with usage, as a share of that group's output-tokens-per-minute limit",
+   "sql": "WITH per_minute AS (SELECT u.bucket_start, r.group_display_name, r.value AS otpm_limit, sum(u.output_tokens) AS otpm FROM anthropic.main.messages_usage(current_date, bucket_width => '1m') u JOIN anthropic.main.rate_limits r ON list_contains(r.models, u.model) AND r.limit_type = 'output_tokens_per_minute' GROUP BY ALL) SELECT group_display_name, otpm_limit, max(otpm) AS peak_otpm, round(100.0 * max(otpm) / otpm_limit, 2) AS peak_pct_of_limit FROM per_minute GROUP BY group_display_name, otpm_limit ORDER BY peak_pct_of_limit DESC"
+  },
+  {
+   "title": null,
+   "description": "Month-to-date spend, tokens and blended dollars per million tokens, by model",
+   "sql": "WITH spend AS (SELECT model, sum(amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) WHERE model IS NOT NULL GROUP BY model), tokens AS (SELECT model, sum(uncached_input_tokens + cache_read_input_tokens + cache_creation_5m_input_tokens + cache_creation_1h_input_tokens + output_tokens) AS tokens FROM anthropic.main.messages_usage(date_trunc('month', current_date)) GROUP BY model) SELECT s.model, s.usd, t.tokens, round(s.usd * 1000000 / nullif(t.tokens, 0), 2) AS usd_per_million_tokens FROM spend s JOIN tokens t USING (model) ORDER BY s.usd DESC"
+  },
+  {
+   "title": null,
+   "description": "Workspace overrides",
+   "sql": "SELECT workspace_id, limit_type, value, org_limit FROM anthropic.main.workspace_rate_limits WHERE source = 'workspace'"
+  },
+  {
+   "title": null,
+   "description": "Limits per model group",
+   "sql": "SELECT group_display_name, limit_type, value FROM anthropic.main.rate_limits WHERE group_type = 'model_group' ORDER BY 1, 2"
+  },
+  {
+   "title": null,
+   "description": "Active keys without an expiry",
+   "sql": "SELECT name, created_at FROM anthropic.main.api_keys WHERE status = 'active' AND expires_at IS NULL"
+  },
+  {
+   "title": null,
+   "description": "Active workspaces",
+   "sql": "SELECT id, name, created_at FROM anthropic.main.workspaces WHERE NOT is_archived"
+  },
+  {
+   "title": null,
+   "description": "Members by role",
+   "sql": "SELECT role, count(*) AS members FROM anthropic.main.users GROUP BY role"
+  },
+  {
+   "title": null,
+   "description": "Outstanding invites",
+   "sql": "SELECT email, role, expires_at FROM anthropic.main.invites WHERE status = 'pending'"
+  },
+  {
+   "title": null,
+   "description": "Members per workspace",
+   "sql": "SELECT workspace_id, count(*) AS members FROM anthropic.main.workspace_members GROUP BY workspace_id"
+  },
+  {
+   "title": null,
+   "description": "Who created each active key",
+   "sql": "SELECT k.name, u.email FROM anthropic.main.api_keys k LEFT JOIN LATERAL anthropic.main.user_by_id(k.created_by_id) u ON true WHERE k.status = 'active' AND k.created_by_type = 'user'"
+  },
+  {
+   "title": null,
+   "description": "Month-to-date spend by model",
+   "sql": "SELECT model, sum(amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) GROUP BY model ORDER BY usd DESC"
+  },
+  {
+   "title": null,
+   "description": "Daily spend per workspace, with names",
+   "sql": "SELECT c.bucket_start::DATE AS day, COALESCE(w.name, 'Default') AS workspace, sum(c.amount_usd) AS usd FROM anthropic.main.cost_report(current_date - INTERVAL 30 DAY) c LEFT JOIN anthropic.main.workspaces w ON w.id = c.workspace_id GROUP BY ALL ORDER BY day, workspace"
+  },
+  {
+   "title": null,
+   "description": "Workspace admins with their emails",
+   "sql": "SELECT w.name, u.email FROM anthropic.main.all_workspace_members() m JOIN anthropic.main.users u ON u.id = m.user_id JOIN anthropic.main.workspaces w ON w.id = m.workspace_id WHERE m.workspace_role = 'workspace_admin' ORDER BY w.name, u.email"
+  },
+  {
+   "title": null,
+   "description": "Per-minute limits for every model group",
+   "sql": "SELECT group_display_name, limit_type, value FROM anthropic.main.all_rate_limits() WHERE group_type = 'model_group' ORDER BY group_display_name, limit_type"
+  },
+  {
+   "title": null,
+   "description": "Workspaces that override an organization limit",
+   "sql": "SELECT workspace_id, group_display_name, limit_type, value, org_limit FROM anthropic.main.all_workspace_rate_limits() WHERE source = 'workspace'"
+  },
+  {
+   "title": null,
+   "description": "Which organization is this credential for?",
+   "sql": "SELECT id, name FROM anthropic.main.all_organization()"
+  },
+  {
+   "title": null,
+   "description": "Admins of the organization",
+   "sql": "SELECT email, name FROM anthropic.main.all_users() WHERE role = 'admin'"
+  },
+  {
+   "title": null,
+   "description": "Look up one key",
+   "sql": "SELECT name, status FROM anthropic.main.api_key_by_id((SELECT id FROM anthropic.main.api_keys LIMIT 1))"
+  },
+  {
+   "title": null,
+   "description": "Invites still waiting to be accepted",
+   "sql": "SELECT email, role, expires_at FROM anthropic.main.all_invites() WHERE status = 'pending' ORDER BY expires_at"
+  },
+  {
+   "title": null,
+   "description": "Last week's Claude Code leaderboard",
+   "sql": "SELECT email_address, sum(num_sessions) AS sessions, sum(lines_added) AS lines_added, sum(estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) WHERE actor_type = 'user_actor' GROUP BY email_address ORDER BY usd DESC"
+  },
+  {
+   "title": null,
+   "description": "Edit acceptance rate by day",
+   "sql": "SELECT date, sum(tool_actions['edit_tool'].accepted) / nullif(sum(tool_actions['edit_tool'].accepted + tool_actions['edit_tool'].rejected), 0) AS acceptance FROM anthropic.main.claude_code_usage(current_date - INTERVAL 14 DAY, ending_date => current_date) GROUP BY date ORDER BY date"
+  },
+  {
+   "title": null,
+   "description": "Active workspaces, newest first",
+   "sql": "SELECT id, name, created_at FROM anthropic.main.all_workspaces() WHERE NOT is_archived ORDER BY created_at DESC"
+  },
+  {
+   "title": null,
+   "description": "Token volume by model over the last week",
+   "sql": "SELECT model, sum(uncached_input_tokens + cache_read_input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date - INTERVAL 7 DAY) GROUP BY model ORDER BY output_tokens DESC"
+  },
+  {
+   "title": null,
+   "description": "Hourly output tokens for one model today",
+   "sql": "SELECT bucket_start, sum(output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date, bucket_width => '1h') WHERE model = 'claude-opus-5-5' GROUP BY bucket_start ORDER BY bucket_start"
+  },
+  {
+   "title": null,
+   "description": "Usage by API key name",
+   "sql": "SELECT k.name, sum(u.output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date - INTERVAL 30 DAY) u LEFT JOIN anthropic.main.api_keys k ON k.id = u.api_key_id GROUP BY k.name ORDER BY output_tokens DESC"
+  },
+  {
+   "title": null,
+   "description": "Active keys that never expire",
+   "sql": "SELECT name, workspace_id, created_at FROM anthropic.main.all_api_keys() WHERE status = 'active' AND expires_at IS NULL ORDER BY created_at"
+  },
+  {
+   "title": null,
+   "description": "Look up one workspace",
+   "sql": "SELECT name, created_at FROM anthropic.main.workspace_by_id((SELECT id FROM anthropic.main.workspaces LIMIT 1))"
+  }
+ ],
+ "agent_tasks": [
+  "Which Anthropic organization does this connection read from?",
+  "Who are the admins of our Anthropic organization?",
+  "Which invitations to join our organization are still outstanding, and when do they expire?",
+  "List our active workspaces and when each was created.",
+  "Who administers each workspace? Give workspace names and emails.",
+  "List our active API keys that have no expiry date.",
+  "What is our requests-per-minute limit for Claude Sonnet models?",
+  "Which workspaces override an organization rate limit, and how do the values compare?",
+  "How much have we spent on the Anthropic API so far this month, in dollars?",
+  "Break down the last 30 days of Anthropic spend by workspace name.",
+  "Which Claude models did we use most last week, by output tokens?",
+  "Who used Claude Code the most over the past week, by number of sessions?",
+  "For each active API key, which person created it?",
+  "What are the data-residency settings of our most recently created workspace?",
+  "What is the status of our newest API key, and which workspace is it in?",
+  "Which of our workspace admins used Claude Code from 7 days ago through today (inclusive), and how many sessions did each run in total? Return one row per admin with columns email and sessions; leave out admins with no sessions."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Anthropic Admin, Usage & Cost APIs — requires an anthropic_admin secret",
+   "tags": {
+    "domain": "ai-platform-administration",
+    "provider": "anthropic",
+    "vgi.categories": [
+     {
+      "name": "organization",
+      "title": "Organization & Members",
+      "description": "The organization, its members, invites, workspaces and workspace roles.",
+      "keywords": [
+       "users",
+       "members",
+       "invites",
+       "workspaces",
+       "roles"
+      ]
+     },
+     {
+      "name": "access",
+      "title": "API Keys",
+      "description": "Every API key's metadata — status, workspace, creator, expiry. Never the secret.",
+      "keywords": [
+       "api keys",
+       "credentials",
+       "audit"
+      ]
+     },
+     {
+      "name": "rate-limits",
+      "title": "Rate Limits",
+      "description": "Configured request and token limits, for the organization and each workspace.",
+      "keywords": [
+       "rate limits",
+       "rpm",
+       "tpm",
+       "quota"
+      ]
+     },
+     {
+      "name": "usage",
+      "title": "Token Usage",
+      "description": "Messages API token consumption over time, by model, workspace, key and tier.",
+      "keywords": [
+       "usage",
+       "tokens",
+       "consumption"
+      ]
+     },
+     {
+      "name": "cost",
+      "title": "Cost",
+      "description": "Daily spend in exact decimal dollars, by workspace and line item.",
+      "keywords": [
+       "cost",
+       "spend",
+       "billing",
+       "usd"
+      ]
+     },
+     {
+      "name": "claude-code",
+      "title": "Claude Code Analytics",
+      "description": "Per-developer Claude Code sessions, code changes, commits, PRs, tokens and cost.",
+      "keywords": [
+       "claude code",
+       "developer productivity",
+       "adoption"
+      ]
+     }
+    ],
+    "vgi.doc_llm": "Everything about one Anthropic organization in one schema. Tables hold the current state (members, workspaces, keys, limits); functions report history (usage, cost, Claude Code). Join the reports' workspace_id, api_key_id and account_id to the tables for names. A NULL workspace_id in usage or cost is the default workspace.",
+    "vgi.doc_md": "One schema per organization.\n\n### Tables for state, functions for history\n\nThe tables need no arguments and return the organization's current records. The reports are functions because they need a start time; each is bucketed in UTC.\n\n### Report dimensions follow your query\n\n`messages_usage` and `cost_report` group by exactly the dimension columns a query references: selecting `model` next to `sum(output_tokens)` breaks usage down by model without a `group_by` argument, and totals are the same whichever columns you pick.\n\n### The default workspace\n\nIt is not in `workspaces`, and usage and cost report it with a NULL `workspace_id`. Use a LEFT JOIN and `COALESCE(w.name, 'Default')`.",
+    "vgi.example_queries": [
+     {
+      "description": "Which organization is this?",
+      "sql": "SELECT id, name FROM anthropic.main.organization"
+     },
+     {
+      "description": "Members by role",
+      "sql": "SELECT role, count(*) AS members FROM anthropic.main.users GROUP BY role ORDER BY members DESC"
+     },
+     {
+      "description": "Token volume by model over the last week",
+      "sql": "SELECT model, sum(output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date - INTERVAL 7 DAY) GROUP BY model ORDER BY output_tokens DESC"
+     },
+     {
+      "description": "Month-to-date spend by workspace, with names",
+      "sql": "SELECT COALESCE(w.name, 'Default') AS workspace, sum(c.amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) c LEFT JOIN anthropic.main.workspaces w ON w.id = c.workspace_id GROUP BY ALL ORDER BY usd DESC"
+     },
+     {
+      "description": "Active keys nobody has used in 30 days",
+      "sql": "SELECT k.name, k.created_at FROM anthropic.main.api_keys k WHERE k.status = 'active' AND k.id NOT IN (SELECT api_key_id FROM anthropic.main.messages_usage(current_date - INTERVAL 30 DAY) WHERE api_key_id IS NOT NULL)"
+     },
+     {
+      "description": "Last week's Claude Code usage per developer",
+      "sql": "SELECT email_address, sum(num_sessions) AS sessions, sum(estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) WHERE actor_type = 'user_actor' GROUP BY email_address ORDER BY usd DESC"
+     },
+     {
+      "description": "Claude Code sessions, lines added and estimated cost over the last week, by organization role",
+      "sql": "SELECT u.role, count(DISTINCT u.email) AS people, sum(c.num_sessions) AS sessions, sum(c.lines_added) AS lines_added, sum(c.estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) c JOIN anthropic.main.users u ON u.email = c.email_address GROUP BY u.role ORDER BY sessions DESC"
+     },
+     {
+      "description": "Members who have not used Claude Code in the last 30 days",
+      "sql": "SELECT u.email, u.role FROM anthropic.main.users u WHERE u.email NOT IN (SELECT email_address FROM anthropic.main.claude_code_usage(current_date - INTERVAL 30 DAY, ending_date => current_date) WHERE email_address IS NOT NULL) ORDER BY u.email"
+     },
+     {
+      "description": "Today's peak output tokens per minute in each model group with usage, as a share of that group's output-tokens-per-minute limit",
+      "sql": "WITH per_minute AS (SELECT u.bucket_start, r.group_display_name, r.value AS otpm_limit, sum(u.output_tokens) AS otpm FROM anthropic.main.messages_usage(current_date, bucket_width => '1m') u JOIN anthropic.main.rate_limits r ON list_contains(r.models, u.model) AND r.limit_type = 'output_tokens_per_minute' GROUP BY ALL) SELECT group_display_name, otpm_limit, max(otpm) AS peak_otpm, round(100.0 * max(otpm) / otpm_limit, 2) AS peak_pct_of_limit FROM per_minute GROUP BY group_display_name, otpm_limit ORDER BY peak_pct_of_limit DESC"
+     },
+     {
+      "description": "Month-to-date spend, tokens and blended dollars per million tokens, by model",
+      "sql": "WITH spend AS (SELECT model, sum(amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) WHERE model IS NOT NULL GROUP BY model), tokens AS (SELECT model, sum(uncached_input_tokens + cache_read_input_tokens + cache_creation_5m_input_tokens + cache_creation_1h_input_tokens + output_tokens) AS tokens FROM anthropic.main.messages_usage(date_trunc('month', current_date)) GROUP BY model) SELECT s.model, s.usd, t.tokens, round(s.usd * 1000000 / nullif(t.tokens, 0), 2) AS usd_per_million_tokens FROM spend s JOIN tokens t USING (model) ORDER BY s.usd DESC"
+     }
+    ],
+    "vgi.keywords": [
+     "anthropic",
+     "usage",
+     "cost",
+     "api keys",
+     "workspaces",
+     "members"
+    ],
+    "vgi.title": "Anthropic Organization"
+   },
+   "tables": [
+    {
+     "name": "workspace_rate_limits",
+     "kind": "table",
+     "comment": "Each active workspace's rate limits, with whether each is overridden or inherited",
+     "tags": {
+      "domain": "ai-platform-administration",
+      "provider": "anthropic",
+      "vgi.category": "rate-limits",
+      "vgi.doc_llm": "Limits in force per workspace; source = 'workspace' marks an override of the organization's value, which is in org_limit.",
+      "vgi.doc_md": "Effective per-workspace limits, inherited ones included. One request per active workspace.\n\n### Joining\n\nJoin `workspace_id` to `workspaces.id` for the workspace name, and `rate_limit_id` to `rate_limits.id` (with `limit_type`) for the organization entry it refines.",
+      "vgi.example_queries": [
+       {
+        "description": "Workspace overrides",
+        "sql": "SELECT workspace_id, limit_type, value, org_limit FROM anthropic.main.workspace_rate_limits WHERE source = 'workspace'"
+       }
+      ],
+      "vgi.keywords": [
+       "rate limits",
+       "workspace",
+       "overrides"
+      ],
+      "vgi.title": "Per-Workspace Rate Limits"
+     },
+     "columns": [
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "comment": "Workspace the limit applies to.",
+       "nullable": false
+      },
+      {
+       "name": "rate_limit_id",
+       "type": "VARCHAR",
+       "comment": "The organization rate-limit entry this refines; joins to rate_limits.id.",
+       "nullable": true
+      },
+      {
+       "name": "group_id",
+       "type": "VARCHAR",
+       "comment": "Rate-limit group ID (rlg_...).",
+       "nullable": true
+      },
+      {
+       "name": "group_type",
+       "type": "VARCHAR",
+       "comment": "model_group (a model family, listed in models), batch, files, skills, token_count or web_search.",
+       "nullable": true
+      },
+      {
+       "name": "group_display_name",
+       "type": "VARCHAR",
+       "comment": "Model group name. Display only.",
+       "nullable": true
+      },
+      {
+       "name": "models",
+       "type": "VARCHAR[]",
+       "comment": "Models and aliases the limit applies to; NULL for non-model groups.",
+       "nullable": true
+      },
+      {
+       "name": "limit_type",
+       "type": "VARCHAR",
+       "comment": "The limiter, e.g. requests_per_minute.",
+       "nullable": false
+      },
+      {
+       "name": "value",
+       "type": "BIGINT",
+       "comment": "The limit in force for this workspace, in the limiter's unit (requests or tokens per minute).",
+       "nullable": true
+      },
+      {
+       "name": "org_limit",
+       "type": "BIGINT",
+       "comment": "The organization-level value for the same limiter (same unit as value), for comparison.",
+       "nullable": true
+      },
+      {
+       "name": "source",
+       "type": "VARCHAR",
+       "comment": "workspace when the workspace overrides the limit; organization when it inherits it.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (workspace_id, rate_limit_id, limit_type)",
+      "FOREIGN KEY (workspace_id) REFERENCES workspaces(id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "rate_limits",
+     "kind": "table",
+     "comment": "The organization's configured rate limits, one row per group and limiter",
+     "tags": {
+      "domain": "ai-platform-administration",
+      "provider": "anthropic",
+      "vgi.category": "rate-limits",
+      "vgi.doc_llm": "Configured limits per (group, limiter), e.g. requests_per_minute for a model group. Use list_contains(models, 'claude-...') to find one model's limits.",
+      "vgi.doc_md": "Configured limits, flattened to one row per limiter. Workspaces may lower them.",
+      "vgi.example_queries": [
+       {
+        "description": "Limits per model group",
+        "sql": "SELECT group_display_name, limit_type, value FROM anthropic.main.rate_limits WHERE group_type = 'model_group' ORDER BY 1, 2"
+       },
+       {
+        "description": "Today's peak output tokens per minute in each model group with usage, as a share of that group's output-tokens-per-minute limit",
+        "sql": "WITH per_minute AS (SELECT u.bucket_start, r.group_display_name, r.value AS otpm_limit, sum(u.output_tokens) AS otpm FROM anthropic.main.messages_usage(current_date, bucket_width => '1m') u JOIN anthropic.main.rate_limits r ON list_contains(r.models, u.model) AND r.limit_type = 'output_tokens_per_minute' GROUP BY ALL) SELECT group_display_name, otpm_limit, max(otpm) AS peak_otpm, round(100.0 * max(otpm) / otpm_limit, 2) AS peak_pct_of_limit FROM per_minute GROUP BY group_display_name, otpm_limit ORDER BY peak_pct_of_limit DESC"
+       }
+      ],
+      "vgi.keywords": [
+       "rate limits",
+       "rpm",
+       "tpm",
+       "quota"
+      ],
+      "vgi.title": "Organization Rate Limits"
+     },
+     "columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "comment": "The organization's rate-limit entry ID.",
+       "nullable": false
+      },
+      {
+       "name": "group_id",
+       "type": "VARCHAR",
+       "comment": "Rate-limit group ID (rlg_...), the same in every organization.",
+       "nullable": true
+      },
+      {
+       "name": "group_type",
+       "type": "VARCHAR",
+       "comment": "model_group (a model family, listed in models), batch, files, skills, token_count or web_search.",
+       "nullable": true
+      },
+      {
+       "name": "group_display_name",
+       "type": "VARCHAR",
+       "comment": "Model group name, e.g. 'Claude Sonnet 4.x'. Display only.",
+       "nullable": true
+      },
+      {
+       "name": "models",
+       "type": "VARCHAR[]",
+       "comment": "Models and aliases the limit applies to; NULL for non-model groups.",
+       "nullable": true
+      },
+      {
+       "name": "limit_type",
+       "type": "VARCHAR",
+       "comment": "The limiter, e.g. requests_per_minute, input_tokens_per_minute, output_tokens_per_minute.",
+       "nullable": false
+      },
+      {
+       "name": "value",
+       "type": "BIGINT",
+       "comment": "The configured limit, in the limiter's own unit: requests or tokens per minute.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (id, limit_type)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "api_keys",
+     "kind": "table",
+     "comment": "Metadata of every API key in the organization (never the secret)",
+     "tags": {
+      "domain": "ai-platform-administration",
+      "provider": "anthropic",
+      "vgi.category": "access",
+      "vgi.doc_llm": "Every API key: name, status, workspace, creator, expiry. Never the secret. id joins to messages_usage.api_key_id.",
+      "vgi.doc_md": "API key metadata. `workspace_id` is the real workspace ID even for the default workspace. `status`, `workspace_id` and `created_by_id = 'user_...'` filters are sent to the API.",
+      "vgi.example_queries": [
+       {
+        "description": "Active keys without an expiry",
+        "sql": "SELECT name, created_at FROM anthropic.main.api_keys WHERE status = 'active' AND expires_at IS NULL"
+       }
+      ],
+      "vgi.keywords": [
+       "api keys",
+       "credentials",
+       "security",
+       "audit"
+      ],
+      "vgi.title": "API Key Inventory"
+     },
+     "columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "comment": "API key ID (apikey_...). Not the secret, which the API never returns.",
+       "nullable": false
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "comment": "The key's name.",
+       "nullable": true
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "comment": "active, inactive, archived or expired.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the key was created.",
+       "nullable": true
+      },
+      {
+       "name": "expires_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the key expires; NULL if it never does.",
+       "nullable": true
+      },
+      {
+       "name": "partial_key_hint",
+       "type": "VARCHAR",
+       "comment": "Redacted hint of the key value, e.g. sk-ant-api03-R2D...igAA.",
+       "nullable": true
+      },
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "comment": "Workspace the key belongs to — its real ID even for the default workspace. NULL for an organization-scoped key (scope_type = 'organization').",
+       "nullable": true
+      },
+      {
+       "name": "scope_type",
+       "type": "VARCHAR",
+       "comment": "workspace, or organization for a principal-bound key with no workspace.",
+       "nullable": true
+      },
+      {
+       "name": "created_by_type",
+       "type": "VARCHAR",
+       "comment": "user or service_account; NULL when the creator is not recorded.",
+       "nullable": true
+      },
+      {
+       "name": "created_by_id",
+       "type": "VARCHAR",
+       "comment": "ID of the user or service account that created the key.",
+       "nullable": true
+      },
+      {
+       "name": "principal_type",
+       "type": "VARCHAR",
+       "comment": "user_actor or service_account_actor; NULL when not principal-bound.",
+       "nullable": true
+      },
+      {
+       "name": "principal_user_id",
+       "type": "VARCHAR",
+       "comment": "User the key acts as, when principal_type = 'user_actor'.",
+       "nullable": true
+      },
+      {
+       "name": "principal_service_account_id",
+       "type": "VARCHAR",
+       "comment": "Service account the key acts as, when principal_type = 'service_account_actor'.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "workspaces",
+     "kind": "table",
+     "comment": "Every workspace, archived ones included (the default workspace is not listed)",
+     "tags": {
+      "domain": "ai-platform-administration",
+      "provider": "anthropic",
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Every workspace including archived (filter NOT is_archived for live ones). The default workspace is not listed; reports give it a NULL workspace_id.",
+      "vgi.doc_md": "Workspaces, archived included so historical usage and cost still join to a name. The default workspace is not listed — label it with `COALESCE(name, 'Default')` after a LEFT JOIN.",
+      "vgi.example_queries": [
+       {
+        "description": "Active workspaces",
+        "sql": "SELECT id, name, created_at FROM anthropic.main.workspaces WHERE NOT is_archived"
+       }
+      ],
+      "vgi.keywords": [
+       "workspaces",
+       "projects",
+       "environments"
+      ],
+      "vgi.title": "Workspace Directory"
+     },
+     "columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "comment": "Workspace ID (wrkspc_...).",
+       "nullable": false
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "comment": "Workspace name.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the workspace was created.",
+       "nullable": true
+      },
+      {
+       "name": "archived_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the workspace was archived; NULL while it is active.",
+       "nullable": true
+      },
+      {
+       "name": "is_archived",
+       "type": "BOOLEAN",
+       "comment": "Whether the workspace is archived (archived_at IS NOT NULL).",
+       "nullable": true
+      },
+      {
+       "name": "display_color",
+       "type": "VARCHAR",
+       "comment": "Hex colour the Console shows the workspace in.",
+       "nullable": true
+      },
+      {
+       "name": "tags",
+       "type": "MAP(VARCHAR, VARCHAR)",
+       "comment": "User-defined key/value tags.",
+       "nullable": true
+      },
+      {
+       "name": "workspace_geo",
+       "type": "VARCHAR",
+       "comment": "Region where the workspace's data is stored (immutable after creation).",
+       "nullable": true
+      },
+      {
+       "name": "default_inference_geo",
+       "type": "VARCHAR",
+       "comment": "Inference geo applied when a request does not name one: global or us.",
+       "nullable": true
+      },
+      {
+       "name": "allowed_inference_geos",
+       "type": "VARCHAR[]",
+       "comment": "Inference geos requests may name. NULL when unrestricted — see inference_geo_unrestricted.",
+       "nullable": true
+      },
+      {
+       "name": "inference_geo_unrestricted",
+       "type": "BOOLEAN",
+       "comment": "True when every inference geo is allowed (the API's 'unrestricted').",
+       "nullable": true
+      },
+      {
+       "name": "external_key_id",
+       "type": "VARCHAR",
+       "comment": "Customer-managed encryption key (CMEK) attached to the workspace; NULL when none.",
+       "nullable": true
+      },
+      {
+       "name": "compartment_id",
+       "type": "VARCHAR",
+       "comment": "Encryption compartment ID, referenced by CMEK key policies.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "users",
+     "kind": "table",
+     "comment": "Every member of the organization, with their role",
+     "tags": {
+      "domain": "ai-platform-administration",
+      "provider": "anthropic",
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Every member with email, name and organization role. `id` joins to workspace_members.user_id, api_keys.created_by_id and messages_usage.account_id.",
+      "vgi.doc_md": "Organization members. `WHERE email = '...'` is a single API request whatever the size of the organization.",
+      "vgi.example_queries": [
+       {
+        "description": "Members by role",
+        "sql": "SELECT role, count(*) AS members FROM anthropic.main.users GROUP BY role"
+       },
+       {
+        "description": "Members who have not used Claude Code in the last 30 days",
+        "sql": "SELECT u.email, u.role FROM anthropic.main.users u WHERE u.email NOT IN (SELECT email_address FROM anthropic.main.claude_code_usage(current_date - INTERVAL 30 DAY, ending_date => current_date) WHERE email_address IS NOT NULL) ORDER BY u.email"
+       }
+      ],
+      "vgi.keywords": [
+       "users",
+       "members",
+       "roles",
+       "people"
+      ],
+      "vgi.title": "Organization Members"
+     },
+     "columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "comment": "User ID (user_...). The key every per-user lookup takes.",
+       "nullable": false
+      },
+      {
+       "name": "email",
+       "type": "VARCHAR",
+       "comment": "The member's email address.",
+       "nullable": true
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "comment": "The member's display name.",
+       "nullable": true
+      },
+      {
+       "name": "role",
+       "type": "VARCHAR",
+       "comment": "Organization role. Console/API organizations use user, developer, billing, admin and claude_code_user; Claude Enterprise organizations use user, owner, primary_owner, membership_admin and managed.",
+       "nullable": true
+      },
+      {
+       "name": "added_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the member joined the organization.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "invites",
+     "kind": "table",
+     "comment": "Invites to join the organization: pending, accepted and expired",
+     "tags": {
+      "domain": "ai-platform-administration",
+      "provider": "anthropic",
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Invites sent to join the organization. status = 'pending' are outstanding.",
+      "vgi.doc_md": "Pending, accepted and expired invites. Expired invites are listed until removed.",
+      "vgi.example_queries": [
+       {
+        "description": "Outstanding invites",
+        "sql": "SELECT email, role, expires_at FROM anthropic.main.invites WHERE status = 'pending'"
+       }
+      ],
+      "vgi.keywords": [
+       "invites",
+       "invitations",
+       "onboarding"
+      ],
+      "vgi.title": "Organization Invites"
+     },
+     "columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "comment": "Invite ID (invite_...).",
+       "nullable": false
+      },
+      {
+       "name": "email",
+       "type": "VARCHAR",
+       "comment": "The address the invite was sent to.",
+       "nullable": true
+      },
+      {
+       "name": "role",
+       "type": "VARCHAR",
+       "comment": "Organization role the invitee will receive. Organization role. Console/API organizations use user, developer, billing, admin and claude_code_user; Claude Enterprise organizations use user, owner, primary_owner, membership_admin and managed.",
+       "nullable": true
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "comment": "pending, accepted, expired or deleted. An expired invite still lists until removed.",
+       "nullable": true
+      },
+      {
+       "name": "invited_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the invite was sent.",
+       "nullable": true
+      },
+      {
+       "name": "expires_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the invite stops being redeemable.",
+       "nullable": true
+      },
+      {
+       "name": "accepted_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the invite was accepted; NULL if it has not been.",
+       "nullable": true
+      },
+      {
+       "name": "rbac_group_ids",
+       "type": "VARCHAR[]",
+       "comment": "RBAC groups the user joins on acceptance (Claude Enterprise); empty when none.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "workspace_members",
+     "kind": "table",
+     "comment": "Each member's role in each active workspace",
+     "tags": {
+      "domain": "ai-platform-administration",
+      "provider": "anthropic",
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Who can access which workspace, with what workspace role. Join user_id to users.id.",
+      "vgi.doc_md": "One row per (workspace, member). One request per active workspace unless `workspace_id = '...'` narrows it.",
+      "vgi.example_queries": [
+       {
+        "description": "Members per workspace",
+        "sql": "SELECT workspace_id, count(*) AS members FROM anthropic.main.workspace_members GROUP BY workspace_id"
+       }
+      ],
+      "vgi.keywords": [
+       "workspace members",
+       "access",
+       "roles"
+      ],
+      "vgi.title": "Workspace Memberships"
+     },
+     "columns": [
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "comment": "Workspace the membership is in.",
+       "nullable": false
+      },
+      {
+       "name": "user_id",
+       "type": "VARCHAR",
+       "comment": "Member's user ID; joins to users.id.",
+       "nullable": false
+      },
+      {
+       "name": "workspace_role",
+       "type": "VARCHAR",
+       "comment": "workspace_user, workspace_developer, workspace_restricted_developer, workspace_admin or workspace_billing.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (workspace_id, user_id)",
+      "FOREIGN KEY (workspace_id) REFERENCES workspaces(id)",
+      "FOREIGN KEY (user_id) REFERENCES users(id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "organization",
+     "kind": "table",
+     "comment": "The organization the Admin credential belongs to",
+     "tags": {
+      "domain": "ai-platform-administration",
+      "provider": "anthropic",
+      "vgi.category": "organization",
+      "vgi.doc_llm": "One row: the organization's ID and name. Confirms which organization the secret points at.",
+      "vgi.doc_md": "The organization behind the configured `anthropic_admin` secret, as a single row.",
+      "vgi.example_queries": [
+       {
+        "description": "Which organization is this?",
+        "sql": "SELECT id, name FROM anthropic.main.organization"
+       }
+      ],
+      "vgi.keywords": [
+       "organization",
+       "account"
+      ],
+      "vgi.title": "Organization Identity"
+     },
+     "columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "comment": "Organization ID (a UUID).",
+       "nullable": false
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "comment": "Organization name.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    }
+   ],
+   "functions": [
+    {
+     "name": "user_by_id",
+     "kind": "table",
+     "comment": "One organization member by user ID (no row if the user is gone)",
+     "tags": {
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Look up one member by user ID. Composes under LATERAL to resolve an ID column (api_keys.created_by_id, messages_usage.account_id) into a name and email. An unknown ID returns no row. For many IDs, a join to the `users` table is cheaper.",
+      "vgi.doc_md": "A point lookup into the member list, one request per input row. Departed members return no row rather than an error, so a LATERAL over historical IDs completes; use a LEFT JOIN LATERAL to keep the unmatched rows.",
+      "vgi.example_queries": [
+       {
+        "description": "Who created each active key",
+        "sql": "SELECT k.name, u.email FROM anthropic.main.api_keys k LEFT JOIN LATERAL anthropic.main.user_by_id(k.created_by_id) u ON true WHERE k.status = 'active' AND k.created_by_type = 'user'"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "User ID (user_...). The key every per-user lookup takes."
+       },
+       {
+        "name": "email",
+        "type": "VARCHAR",
+        "description": "The member's email address."
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "description": "The member's display name."
+       },
+       {
+        "name": "role",
+        "type": "VARCHAR",
+        "description": "Organization role. Console/API organizations use user, developer, billing, admin and claude_code_user; Claude Enterprise organizations use user, owner, primary_owner, membership_admin and managed."
+       },
+       {
+        "name": "added_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the member joined the organization."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "user_id",
+       "type": "VARCHAR",
+       "description": "User ID input column (user_...)",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT k.name, u.email FROM anthropic.main.api_keys k LEFT JOIN LATERAL anthropic.main.user_by_id(k.created_by_id) u ON true WHERE k.status = 'active' AND k.created_by_type = 'user'"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "User ID (user_...). The key every per-user lookup takes."
+      },
+      {
+       "name": "email",
+       "type": "VARCHAR",
+       "description": "The member's email address."
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "description": "The member's display name."
+      },
+      {
+       "name": "role",
+       "type": "VARCHAR",
+       "description": "Organization role. Console/API organizations use user, developer, billing, admin and claude_code_user; Claude Enterprise organizations use user, owner, primary_owner, membership_admin and managed."
+      },
+      {
+       "name": "added_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the member joined the organization."
+      }
+     ]
+    },
+    {
+     "name": "cost_report",
+     "kind": "table",
+     "comment": "Daily spend in USD, by workspace and line item (model, token type, tool)",
+     "tags": {
+      "vgi.category": "cost",
+      "vgi.doc_llm": "What the organization spent, per day, in exact decimal dollars (`amount_usd`) and cents (`amount_cents`). Pass the start date. Selecting `workspace_id` breaks it down by workspace; selecting `model`, `token_type`, `cost_type` or `description` breaks it down by line item. Excludes Priority Tier, which is billed differently — use messages_usage with service_tier for that.",
+      "vgi.doc_md": "Spend from the Cost API, one row per (day, group).\n\n### Money\n\nThe API reports cents as a decimal string. `amount_cents` carries it exactly and `amount_usd` divides by 100 exactly; both are `DECIMAL`, never a float, so sums reconcile to the invoice line.\n\n### Grouping follows your query\n\nThe endpoint groups by `workspace_id` and/or `description`. Without a `group_by` argument the worker picks them from the columns you reference: `description`, `model`, `cost_type`, `token_type`, `service_tier`, `context_window` and `inference_geo` are all populated by grouping on description.\n\n### What is not here\n\nPriority Tier costs are not in this endpoint. Days are UTC.",
+      "vgi.example_queries": [
+       {
+        "description": "Month-to-date spend by model",
+        "sql": "SELECT model, sum(amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) GROUP BY model ORDER BY usd DESC"
+       },
+       {
+        "description": "Daily spend per workspace, with names",
+        "sql": "SELECT c.bucket_start::DATE AS day, COALESCE(w.name, 'Default') AS workspace, sum(c.amount_usd) AS usd FROM anthropic.main.cost_report(current_date - INTERVAL 30 DAY) c LEFT JOIN anthropic.main.workspaces w ON w.id = c.workspace_id GROUP BY ALL ORDER BY day, workspace"
+       },
+       {
+        "description": "Month-to-date spend, tokens and blended dollars per million tokens, by model",
+        "sql": "WITH spend AS (SELECT model, sum(amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) WHERE model IS NOT NULL GROUP BY model), tokens AS (SELECT model, sum(uncached_input_tokens + cache_read_input_tokens + cache_creation_5m_input_tokens + cache_creation_1h_input_tokens + output_tokens) AS tokens FROM anthropic.main.messages_usage(date_trunc('month', current_date)) GROUP BY model) SELECT s.model, s.usd, t.tokens, round(s.usd * 1000000 / nullif(t.tokens, 0), 2) AS usd_per_million_tokens FROM spend s JOIN tokens t USING (model) ORDER BY s.usd DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "bucket_start",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "Start of the time bucket (inclusive), UTC."
+       },
+       {
+        "name": "bucket_end",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "End of the time bucket (exclusive), UTC."
+       },
+       {
+        "name": "workspace_id",
+        "type": "VARCHAR",
+        "description": "Workspace the cost accrued in. NULL for the default workspace, and when not grouped by it."
+       },
+       {
+        "name": "description",
+        "type": "VARCHAR",
+        "description": "Line-item description, e.g. 'Claude Opus 5 Usage - Input Tokens'. This and the columns after it are NULL unless the report is grouped by description."
+       },
+       {
+        "name": "cost_type",
+        "type": "VARCHAR",
+        "description": "tokens, web_search, code_execution or session_usage."
+       },
+       {
+        "name": "model",
+        "type": "VARCHAR",
+        "description": "Model the cost is for; NULL for non-token costs."
+       },
+       {
+        "name": "service_tier",
+        "type": "VARCHAR",
+        "description": "standard or batch; NULL for non-token costs."
+       },
+       {
+        "name": "token_type",
+        "type": "VARCHAR",
+        "description": "uncached_input_tokens, output_tokens, cache_read_input_tokens, cache_creation.ephemeral_5m_input_tokens or cache_creation.ephemeral_1h_input_tokens."
+       },
+       {
+        "name": "context_window",
+        "type": "VARCHAR",
+        "description": "0-200k or 200k-1M; NULL for non-token costs."
+       },
+       {
+        "name": "inference_geo",
+        "type": "VARCHAR",
+        "description": "global, us or not_available."
+       },
+       {
+        "name": "currency",
+        "type": "VARCHAR",
+        "description": "Currency of the amount; currently always USD."
+       },
+       {
+        "name": "amount_cents",
+        "type": "DECIMAL(38,12)",
+        "description": "Cost in cents, exactly as the API reports it (a decimal, not a float)."
+       },
+       {
+        "name": "amount_usd",
+        "type": "DECIMAL(38,14)",
+        "description": "The same cost in dollars: amount_cents / 100, exact."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "ANY",
+      "VARCHAR[]",
+      "ANY",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "starting_at",
+       "type": "ANY",
+       "description": "Start of the report (inclusive), snapped down to the UTC day; strings read as UTC",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cache_ttl",
+       "type": "BIGINT",
+       "description": "Seconds to cache the result (0 = off)",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "ending_at",
+       "type": "ANY",
+       "description": "End of the report (exclusive); defaults to now",
+       "default": "null",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "group_by",
+       "type": "VARCHAR[]",
+       "description": "Dimensions to break cost down by; omit to group by the columns the query uses",
+       "default": "[]",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT model, sum(amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) GROUP BY model ORDER BY usd DESC",
+      "SELECT c.bucket_start::DATE AS day, COALESCE(w.name, 'Default') AS workspace, sum(c.amount_usd) AS usd FROM anthropic.main.cost_report(current_date - INTERVAL 30 DAY) c LEFT JOIN anthropic.main.workspaces w ON w.id = c.workspace_id GROUP BY ALL ORDER BY day, workspace",
+      "WITH spend AS (SELECT model, sum(amount_usd) AS usd FROM anthropic.main.cost_report(date_trunc('month', current_date)) WHERE model IS NOT NULL GROUP BY model), tokens AS (SELECT model, sum(uncached_input_tokens + cache_read_input_tokens + cache_creation_5m_input_tokens + cache_creation_1h_input_tokens + output_tokens) AS tokens FROM anthropic.main.messages_usage(date_trunc('month', current_date)) GROUP BY model) SELECT s.model, s.usd, t.tokens, round(s.usd * 1000000 / nullif(t.tokens, 0), 2) AS usd_per_million_tokens FROM spend s JOIN tokens t USING (model) ORDER BY s.usd DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "bucket_start",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "Start of the time bucket (inclusive), UTC."
+      },
+      {
+       "name": "bucket_end",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "End of the time bucket (exclusive), UTC."
+      },
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "description": "Workspace the cost accrued in. NULL for the default workspace, and when not grouped by it."
+      },
+      {
+       "name": "description",
+       "type": "VARCHAR",
+       "description": "Line-item description, e.g. 'Claude Opus 5 Usage - Input Tokens'. This and the columns after it are NULL unless the report is grouped by description."
+      },
+      {
+       "name": "cost_type",
+       "type": "VARCHAR",
+       "description": "tokens, web_search, code_execution or session_usage."
+      },
+      {
+       "name": "model",
+       "type": "VARCHAR",
+       "description": "Model the cost is for; NULL for non-token costs."
+      },
+      {
+       "name": "service_tier",
+       "type": "VARCHAR",
+       "description": "standard or batch; NULL for non-token costs."
+      },
+      {
+       "name": "token_type",
+       "type": "VARCHAR",
+       "description": "uncached_input_tokens, output_tokens, cache_read_input_tokens, cache_creation.ephemeral_5m_input_tokens or cache_creation.ephemeral_1h_input_tokens."
+      },
+      {
+       "name": "context_window",
+       "type": "VARCHAR",
+       "description": "0-200k or 200k-1M; NULL for non-token costs."
+      },
+      {
+       "name": "inference_geo",
+       "type": "VARCHAR",
+       "description": "global, us or not_available."
+      },
+      {
+       "name": "currency",
+       "type": "VARCHAR",
+       "description": "Currency of the amount; currently always USD."
+      },
+      {
+       "name": "amount_cents",
+       "type": "DECIMAL(38,12)",
+       "description": "Cost in cents, exactly as the API reports it (a decimal, not a float)."
+      },
+      {
+       "name": "amount_usd",
+       "type": "DECIMAL(38,14)",
+       "description": "The same cost in dollars: amount_cents / 100, exact."
+      }
+     ]
+    },
+    {
+     "name": "all_workspace_members",
+     "kind": "table",
+     "comment": "Every user's role in every active workspace (the scan backing `workspace_members`)",
+     "tags": {
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Who has access to which workspace, and with what workspace role. Prefer the `workspace_members` table. Join user_id to users.id for names and emails. Filter on workspace_id to read a single workspace cheaply.",
+      "vgi.doc_md": "One row per (workspace, member).\n\n### Cost\n\nThe API lists members one workspace at a time, so an unfiltered scan makes one request per active workspace. `WHERE workspace_id = '...'` is pushed down and reads only that workspace.",
+      "vgi.example_queries": [
+       {
+        "description": "Workspace admins with their emails",
+        "sql": "SELECT w.name, u.email FROM anthropic.main.all_workspace_members() m JOIN anthropic.main.users u ON u.id = m.user_id JOIN anthropic.main.workspaces w ON w.id = m.workspace_id WHERE m.workspace_role = 'workspace_admin' ORDER BY w.name, u.email"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "workspace_id",
+        "type": "VARCHAR",
+        "description": "Workspace the membership is in."
+       },
+       {
+        "name": "user_id",
+        "type": "VARCHAR",
+        "description": "Member's user ID; joins to users.id."
+       },
+       {
+        "name": "workspace_role",
+        "type": "VARCHAR",
+        "description": "workspace_user, workspace_developer, workspace_restricted_developer, workspace_admin or workspace_billing."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT w.name, u.email FROM anthropic.main.all_workspace_members() m JOIN anthropic.main.users u ON u.id = m.user_id JOIN anthropic.main.workspaces w ON w.id = m.workspace_id WHERE m.workspace_role = 'workspace_admin' ORDER BY w.name, u.email"
+     ],
+     "result_columns": [
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "description": "Workspace the membership is in."
+      },
+      {
+       "name": "user_id",
+       "type": "VARCHAR",
+       "description": "Member's user ID; joins to users.id."
+      },
+      {
+       "name": "workspace_role",
+       "type": "VARCHAR",
+       "description": "workspace_user, workspace_developer, workspace_restricted_developer, workspace_admin or workspace_billing."
+      }
+     ]
+    },
+    {
+     "name": "all_rate_limits",
+     "kind": "table",
+     "comment": "The organization's Messages API rate limits (the scan backing `rate_limits`)",
+     "tags": {
+      "vgi.category": "rate-limits",
+      "vgi.doc_llm": "The rate limits configured for the organization, one row per (limit group, limiter) — e.g. requests_per_minute for the Claude Sonnet model group. Prefer the `rate_limits` table. For a given model, filter with `list_contains(models, 'claude-...')`.",
+      "vgi.doc_md": "Configured limits, flattened to one row per limiter.\n\n### Model groups\n\nLimits apply to a *group*: a model family (`group_type = 'model_group'`, with its models and aliases in `models`) or an API surface such as `batch` or `web_search`. Use `list_contains(models, ...)` to find the limits for one model.\n\n### Workspace limits\n\nWorkspaces can lower these; see `workspace_rate_limits`.",
+      "vgi.example_queries": [
+       {
+        "description": "Per-minute limits for every model group",
+        "sql": "SELECT group_display_name, limit_type, value FROM anthropic.main.all_rate_limits() WHERE group_type = 'model_group' ORDER BY group_display_name, limit_type"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "The organization's rate-limit entry ID."
+       },
+       {
+        "name": "group_id",
+        "type": "VARCHAR",
+        "description": "Rate-limit group ID (rlg_...), the same in every organization."
+       },
+       {
+        "name": "group_type",
+        "type": "VARCHAR",
+        "description": "model_group (a model family, listed in models), batch, files, skills, token_count or web_search."
+       },
+       {
+        "name": "group_display_name",
+        "type": "VARCHAR",
+        "description": "Model group name, e.g. 'Claude Sonnet 4.x'. Display only."
+       },
+       {
+        "name": "models",
+        "type": "VARCHAR[]",
+        "description": "Models and aliases the limit applies to; NULL for non-model groups."
+       },
+       {
+        "name": "limit_type",
+        "type": "VARCHAR",
+        "description": "The limiter, e.g. requests_per_minute, input_tokens_per_minute, output_tokens_per_minute."
+       },
+       {
+        "name": "value",
+        "type": "BIGINT",
+        "description": "The configured limit, in the limiter's own unit: requests or tokens per minute."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT group_display_name, limit_type, value FROM anthropic.main.all_rate_limits() WHERE group_type = 'model_group' ORDER BY group_display_name, limit_type"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "The organization's rate-limit entry ID."
+      },
+      {
+       "name": "group_id",
+       "type": "VARCHAR",
+       "description": "Rate-limit group ID (rlg_...), the same in every organization."
+      },
+      {
+       "name": "group_type",
+       "type": "VARCHAR",
+       "description": "model_group (a model family, listed in models), batch, files, skills, token_count or web_search."
+      },
+      {
+       "name": "group_display_name",
+       "type": "VARCHAR",
+       "description": "Model group name, e.g. 'Claude Sonnet 4.x'. Display only."
+      },
+      {
+       "name": "models",
+       "type": "VARCHAR[]",
+       "description": "Models and aliases the limit applies to; NULL for non-model groups."
+      },
+      {
+       "name": "limit_type",
+       "type": "VARCHAR",
+       "description": "The limiter, e.g. requests_per_minute, input_tokens_per_minute, output_tokens_per_minute."
+      },
+      {
+       "name": "value",
+       "type": "BIGINT",
+       "description": "The configured limit, in the limiter's own unit: requests or tokens per minute."
+      }
+     ]
+    },
+    {
+     "name": "all_workspace_rate_limits",
+     "kind": "table",
+     "comment": "Each active workspace's rate limits, inherited and overridden (backs `workspace_rate_limits`)",
+     "tags": {
+      "vgi.category": "rate-limits",
+      "vgi.doc_llm": "The rate limits in force for each active workspace, one row per (workspace, group, limiter), with `source` saying whether the workspace overrides the organization's value or inherits it. Prefer the `workspace_rate_limits` table. Filter `source = 'workspace'` for overrides only.",
+      "vgi.doc_md": "Effective per-workspace limits. Inherited values are included (the API's `include_inherited=true`), so every workspace shows its complete picture and `source` distinguishes `workspace` overrides from `organization` defaults. `org_limit` carries the organization's value alongside for comparison.\n\n### Cost\n\nOne request per active workspace; `WHERE workspace_id = '...'` reads just one.",
+      "vgi.example_queries": [
+       {
+        "description": "Workspaces that override an organization limit",
+        "sql": "SELECT workspace_id, group_display_name, limit_type, value, org_limit FROM anthropic.main.all_workspace_rate_limits() WHERE source = 'workspace'"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "workspace_id",
+        "type": "VARCHAR",
+        "description": "Workspace the limit applies to."
+       },
+       {
+        "name": "rate_limit_id",
+        "type": "VARCHAR",
+        "description": "The organization rate-limit entry this refines; joins to rate_limits.id."
+       },
+       {
+        "name": "group_id",
+        "type": "VARCHAR",
+        "description": "Rate-limit group ID (rlg_...)."
+       },
+       {
+        "name": "group_type",
+        "type": "VARCHAR",
+        "description": "model_group (a model family, listed in models), batch, files, skills, token_count or web_search."
+       },
+       {
+        "name": "group_display_name",
+        "type": "VARCHAR",
+        "description": "Model group name. Display only."
+       },
+       {
+        "name": "models",
+        "type": "VARCHAR[]",
+        "description": "Models and aliases the limit applies to; NULL for non-model groups."
+       },
+       {
+        "name": "limit_type",
+        "type": "VARCHAR",
+        "description": "The limiter, e.g. requests_per_minute."
+       },
+       {
+        "name": "value",
+        "type": "BIGINT",
+        "description": "The limit in force for this workspace, in the limiter's unit (requests or tokens per minute)."
+       },
+       {
+        "name": "org_limit",
+        "type": "BIGINT",
+        "description": "The organization-level value for the same limiter (same unit as value), for comparison."
+       },
+       {
+        "name": "source",
+        "type": "VARCHAR",
+        "description": "workspace when the workspace overrides the limit; organization when it inherits it."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT workspace_id, group_display_name, limit_type, value, org_limit FROM anthropic.main.all_workspace_rate_limits() WHERE source = 'workspace'"
+     ],
+     "result_columns": [
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "description": "Workspace the limit applies to."
+      },
+      {
+       "name": "rate_limit_id",
+       "type": "VARCHAR",
+       "description": "The organization rate-limit entry this refines; joins to rate_limits.id."
+      },
+      {
+       "name": "group_id",
+       "type": "VARCHAR",
+       "description": "Rate-limit group ID (rlg_...)."
+      },
+      {
+       "name": "group_type",
+       "type": "VARCHAR",
+       "description": "model_group (a model family, listed in models), batch, files, skills, token_count or web_search."
+      },
+      {
+       "name": "group_display_name",
+       "type": "VARCHAR",
+       "description": "Model group name. Display only."
+      },
+      {
+       "name": "models",
+       "type": "VARCHAR[]",
+       "description": "Models and aliases the limit applies to; NULL for non-model groups."
+      },
+      {
+       "name": "limit_type",
+       "type": "VARCHAR",
+       "description": "The limiter, e.g. requests_per_minute."
+      },
+      {
+       "name": "value",
+       "type": "BIGINT",
+       "description": "The limit in force for this workspace, in the limiter's unit (requests or tokens per minute)."
+      },
+      {
+       "name": "org_limit",
+       "type": "BIGINT",
+       "description": "The organization-level value for the same limiter (same unit as value), for comparison."
+      },
+      {
+       "name": "source",
+       "type": "VARCHAR",
+       "description": "workspace when the workspace overrides the limit; organization when it inherits it."
+      }
+     ]
+    },
+    {
+     "name": "all_organization",
+     "kind": "table",
+     "comment": "The organization the Admin credential belongs to (the scan backing `organization`)",
+     "tags": {
+      "vgi.category": "organization",
+      "vgi.doc_llm": "One row: the ID and name of the organization the configured Admin credential belongs to. Prefer the `organization` table, which scans this. Useful to confirm which organization a secret points at before reading anything else.",
+      "vgi.doc_md": "The organization behind the `anthropic_admin` secret, as one row.\n\n### Prefer the table\n\nThe `organization` table is backed by this function and returns the same row; the function exists so the table and its scan can coexist in one schema.",
+      "vgi.example_queries": [
+       {
+        "description": "Which organization is this credential for?",
+        "sql": "SELECT id, name FROM anthropic.main.all_organization()"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "Organization ID (a UUID)."
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "description": "Organization name."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT id, name FROM anthropic.main.all_organization()"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Organization ID (a UUID)."
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "description": "Organization name."
+      }
+     ]
+    },
+    {
+     "name": "all_users",
+     "kind": "table",
+     "comment": "Every member of the organization (the scan backing `users`)",
+     "tags": {
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Every member of the organization with their email and organization role. Prefer the `users` table, which scans this. `id` joins to workspace_members.user_id, api_keys.created_by_id and principal_user_id, and messages_usage.account_id.",
+      "vgi.doc_md": "Organization members, one row each.\n\n### Filtering\n\n`WHERE email = '...'` is sent to the API as its own filter, so a lookup by email costs one request whatever the size of the organization. The API matches case-insensitively; the exact SQL predicate is still applied to what comes back.",
+      "vgi.example_queries": [
+       {
+        "description": "Admins of the organization",
+        "sql": "SELECT email, name FROM anthropic.main.all_users() WHERE role = 'admin'"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "User ID (user_...). The key every per-user lookup takes."
+       },
+       {
+        "name": "email",
+        "type": "VARCHAR",
+        "description": "The member's email address."
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "description": "The member's display name."
+       },
+       {
+        "name": "role",
+        "type": "VARCHAR",
+        "description": "Organization role. Console/API organizations use user, developer, billing, admin and claude_code_user; Claude Enterprise organizations use user, owner, primary_owner, membership_admin and managed."
+       },
+       {
+        "name": "added_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the member joined the organization."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT email, name FROM anthropic.main.all_users() WHERE role = 'admin'"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "User ID (user_...). The key every per-user lookup takes."
+      },
+      {
+       "name": "email",
+       "type": "VARCHAR",
+       "description": "The member's email address."
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "description": "The member's display name."
+      },
+      {
+       "name": "role",
+       "type": "VARCHAR",
+       "description": "Organization role. Console/API organizations use user, developer, billing, admin and claude_code_user; Claude Enterprise organizations use user, owner, primary_owner, membership_admin and managed."
+      },
+      {
+       "name": "added_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the member joined the organization."
+      }
+     ]
+    },
+    {
+     "name": "api_key_by_id",
+     "kind": "table",
+     "comment": "One API key's metadata by ID (never the secret; no row if it does not exist)",
+     "tags": {
+      "vgi.category": "access",
+      "vgi.doc_llm": "Look up one API key's metadata by ID — name, status, workspace, creator. Composes under LATERAL, e.g. to name the keys in messages_usage.api_key_id. Never returns the secret. An unknown ID returns no row.",
+      "vgi.doc_md": "A point lookup, one request per input row. The secret value is never returned by the API. Unknown IDs return no row.",
+      "vgi.example_queries": [
+       {
+        "description": "Look up one key",
+        "sql": "SELECT name, status FROM anthropic.main.api_key_by_id((SELECT id FROM anthropic.main.api_keys LIMIT 1))"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "API key ID (apikey_...). Not the secret, which the API never returns."
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "description": "The key's name."
+       },
+       {
+        "name": "status",
+        "type": "VARCHAR",
+        "description": "active, inactive, archived or expired."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the key was created."
+       },
+       {
+        "name": "expires_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the key expires; NULL if it never does."
+       },
+       {
+        "name": "partial_key_hint",
+        "type": "VARCHAR",
+        "description": "Redacted hint of the key value, e.g. sk-ant-api03-R2D...igAA."
+       },
+       {
+        "name": "workspace_id",
+        "type": "VARCHAR",
+        "description": "Workspace the key belongs to — its real ID even for the default workspace. NULL for an organization-scoped key (scope_type = 'organization')."
+       },
+       {
+        "name": "scope_type",
+        "type": "VARCHAR",
+        "description": "workspace, or organization for a principal-bound key with no workspace."
+       },
+       {
+        "name": "created_by_type",
+        "type": "VARCHAR",
+        "description": "user or service_account; NULL when the creator is not recorded."
+       },
+       {
+        "name": "created_by_id",
+        "type": "VARCHAR",
+        "description": "ID of the user or service account that created the key."
+       },
+       {
+        "name": "principal_type",
+        "type": "VARCHAR",
+        "description": "user_actor or service_account_actor; NULL when not principal-bound."
+       },
+       {
+        "name": "principal_user_id",
+        "type": "VARCHAR",
+        "description": "User the key acts as, when principal_type = 'user_actor'."
+       },
+       {
+        "name": "principal_service_account_id",
+        "type": "VARCHAR",
+        "description": "Service account the key acts as, when principal_type = 'service_account_actor'."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "api_key_id",
+       "type": "VARCHAR",
+       "description": "API key ID input column (apikey_...)",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT name, status FROM anthropic.main.api_key_by_id((SELECT id FROM anthropic.main.api_keys LIMIT 1))"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "API key ID (apikey_...). Not the secret, which the API never returns."
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "description": "The key's name."
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "description": "active, inactive, archived or expired."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the key was created."
+      },
+      {
+       "name": "expires_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the key expires; NULL if it never does."
+      },
+      {
+       "name": "partial_key_hint",
+       "type": "VARCHAR",
+       "description": "Redacted hint of the key value, e.g. sk-ant-api03-R2D...igAA."
+      },
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "description": "Workspace the key belongs to — its real ID even for the default workspace. NULL for an organization-scoped key (scope_type = 'organization')."
+      },
+      {
+       "name": "scope_type",
+       "type": "VARCHAR",
+       "description": "workspace, or organization for a principal-bound key with no workspace."
+      },
+      {
+       "name": "created_by_type",
+       "type": "VARCHAR",
+       "description": "user or service_account; NULL when the creator is not recorded."
+      },
+      {
+       "name": "created_by_id",
+       "type": "VARCHAR",
+       "description": "ID of the user or service account that created the key."
+      },
+      {
+       "name": "principal_type",
+       "type": "VARCHAR",
+       "description": "user_actor or service_account_actor; NULL when not principal-bound."
+      },
+      {
+       "name": "principal_user_id",
+       "type": "VARCHAR",
+       "description": "User the key acts as, when principal_type = 'user_actor'."
+      },
+      {
+       "name": "principal_service_account_id",
+       "type": "VARCHAR",
+       "description": "Service account the key acts as, when principal_type = 'service_account_actor'."
+      }
+     ]
+    },
+    {
+     "name": "all_invites",
+     "kind": "table",
+     "comment": "Every invite the organization has sent (the scan backing `invites`)",
+     "tags": {
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Invites sent to join the organization, with status pending, accepted or expired. Prefer the `invites` table. Use it to find outstanding invitations (status = 'pending') or ones that lapsed without being accepted.",
+      "vgi.doc_md": "Organization invites, one row each.\n\n### Status\n\n`pending`, `accepted` and `expired` invites are all listed; an expired invite is not removed automatically. `WHERE email = '...'` is sent to the API as its own filter.",
+      "vgi.example_queries": [
+       {
+        "description": "Invites still waiting to be accepted",
+        "sql": "SELECT email, role, expires_at FROM anthropic.main.all_invites() WHERE status = 'pending' ORDER BY expires_at"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "Invite ID (invite_...)."
+       },
+       {
+        "name": "email",
+        "type": "VARCHAR",
+        "description": "The address the invite was sent to."
+       },
+       {
+        "name": "role",
+        "type": "VARCHAR",
+        "description": "Organization role the invitee will receive. Organization role. Console/API organizations use user, developer, billing, admin and claude_code_user; Claude Enterprise organizations use user, owner, primary_owner, membership_admin and managed."
+       },
+       {
+        "name": "status",
+        "type": "VARCHAR",
+        "description": "pending, accepted, expired or deleted. An expired invite still lists until removed."
+       },
+       {
+        "name": "invited_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the invite was sent."
+       },
+       {
+        "name": "expires_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the invite stops being redeemable."
+       },
+       {
+        "name": "accepted_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the invite was accepted; NULL if it has not been."
+       },
+       {
+        "name": "rbac_group_ids",
+        "type": "VARCHAR[]",
+        "description": "RBAC groups the user joins on acceptance (Claude Enterprise); empty when none."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT email, role, expires_at FROM anthropic.main.all_invites() WHERE status = 'pending' ORDER BY expires_at"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Invite ID (invite_...)."
+      },
+      {
+       "name": "email",
+       "type": "VARCHAR",
+       "description": "The address the invite was sent to."
+      },
+      {
+       "name": "role",
+       "type": "VARCHAR",
+       "description": "Organization role the invitee will receive. Organization role. Console/API organizations use user, developer, billing, admin and claude_code_user; Claude Enterprise organizations use user, owner, primary_owner, membership_admin and managed."
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "description": "pending, accepted, expired or deleted. An expired invite still lists until removed."
+      },
+      {
+       "name": "invited_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the invite was sent."
+      },
+      {
+       "name": "expires_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the invite stops being redeemable."
+      },
+      {
+       "name": "accepted_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the invite was accepted; NULL if it has not been."
+      },
+      {
+       "name": "rbac_group_ids",
+       "type": "VARCHAR[]",
+       "description": "RBAC groups the user joins on acceptance (Claude Enterprise); empty when none."
+      }
+     ]
+    },
+    {
+     "name": "claude_code_usage",
+     "kind": "table",
+     "comment": "Daily Claude Code sessions, lines changed, commits, PRs, tokens and cost per user",
+     "tags": {
+      "vgi.category": "claude-code",
+      "vgi.doc_llm": "Claude Code adoption and impact, one row per user (or API key) per day per terminal: sessions, lines added/removed, commits, pull requests, tokens and estimated cost. Pass a starting_date, and ending_date for a range. `model_breakdown` and `tool_actions` hold per-model and per-tool detail.",
+      "vgi.doc_md": "The Claude Code Analytics report, one row per (day, actor, terminal, local/remote).\n\n### Range\n\nThe API answers one UTC day per request, so `starting_date` through `ending_date` (inclusive) is a walk over days, streamed a page at a time. Future days are skipped; ranges over a year are refused.\n\n### Nested detail\n\nToken and cost totals are summed across `model_breakdown`; `UNNEST(model_breakdown)` gives one row per model. `tool_actions` maps a tool name to accepted/rejected counts, e.g. `tool_actions['edit_tool'].accepted`.\n\n### Cost\n\n`estimated_cost_*` is an estimate, not billing; subscription seats are not billed per token.",
+      "vgi.example_queries": [
+       {
+        "description": "Last week's Claude Code leaderboard",
+        "sql": "SELECT email_address, sum(num_sessions) AS sessions, sum(lines_added) AS lines_added, sum(estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) WHERE actor_type = 'user_actor' GROUP BY email_address ORDER BY usd DESC"
+       },
+       {
+        "description": "Edit acceptance rate by day",
+        "sql": "SELECT date, sum(tool_actions['edit_tool'].accepted) / nullif(sum(tool_actions['edit_tool'].accepted + tool_actions['edit_tool'].rejected), 0) AS acceptance FROM anthropic.main.claude_code_usage(current_date - INTERVAL 14 DAY, ending_date => current_date) GROUP BY date ORDER BY date"
+       },
+       {
+        "description": "Claude Code sessions, lines added and estimated cost over the last week, by organization role",
+        "sql": "SELECT u.role, count(DISTINCT u.email) AS people, sum(c.num_sessions) AS sessions, sum(c.lines_added) AS lines_added, sum(c.estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) c JOIN anthropic.main.users u ON u.email = c.email_address GROUP BY u.role ORDER BY sessions DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "date",
+        "type": "DATE",
+        "description": "UTC day the metrics cover."
+       },
+       {
+        "name": "actor_type",
+        "type": "VARCHAR",
+        "description": "user_actor (a person) or api_actor (an API key)."
+       },
+       {
+        "name": "email_address",
+        "type": "VARCHAR",
+        "description": "The user's email, for user_actor rows."
+       },
+       {
+        "name": "api_key_name",
+        "type": "VARCHAR",
+        "description": "The API key's name, for api_actor rows."
+       },
+       {
+        "name": "organization_id",
+        "type": "VARCHAR",
+        "description": "Organization that owns the usage."
+       },
+       {
+        "name": "customer_type",
+        "type": "VARCHAR",
+        "description": "api (API customers) or subscription (Pro/Team/Enterprise)."
+       },
+       {
+        "name": "subscription_type",
+        "type": "VARCHAR",
+        "description": "team or enterprise for subscription customers; NULL for api."
+       },
+       {
+        "name": "terminal_type",
+        "type": "VARCHAR",
+        "description": "Terminal or environment Claude Code ran in, e.g. iTerm.app, vscode."
+       },
+       {
+        "name": "is_remote",
+        "type": "BOOLEAN",
+        "description": "Whether the usage came from remote sessions (e.g. Claude Code on the web). Remote and local usage are separate rows."
+       },
+       {
+        "name": "num_sessions",
+        "type": "BIGINT",
+        "description": "Distinct Claude Code sessions."
+       },
+       {
+        "name": "lines_added",
+        "type": "BIGINT",
+        "description": "Lines of code added by Claude Code."
+       },
+       {
+        "name": "lines_removed",
+        "type": "BIGINT",
+        "description": "Lines of code removed by Claude Code."
+       },
+       {
+        "name": "commits",
+        "type": "BIGINT",
+        "description": "Git commits created through Claude Code."
+       },
+       {
+        "name": "pull_requests",
+        "type": "BIGINT",
+        "description": "Pull requests created through Claude Code."
+       },
+       {
+        "name": "input_tokens",
+        "type": "BIGINT",
+        "description": "Input tokens, summed across models."
+       },
+       {
+        "name": "output_tokens",
+        "type": "BIGINT",
+        "description": "Output tokens, summed across models."
+       },
+       {
+        "name": "cache_read_tokens",
+        "type": "BIGINT",
+        "description": "Cache-read tokens, summed across models."
+       },
+       {
+        "name": "cache_creation_tokens",
+        "type": "BIGINT",
+        "description": "Cache-creation tokens, summed across models."
+       },
+       {
+        "name": "estimated_cost_cents",
+        "type": "DECIMAL(38,12)",
+        "description": "Estimated cost in cents, summed across models."
+       },
+       {
+        "name": "estimated_cost_usd",
+        "type": "DECIMAL(38,14)",
+        "description": "Estimated cost in dollars, summed across models."
+       },
+       {
+        "name": "model_breakdown",
+        "type": "STRUCT(\"model\" VARCHAR, \"input_tokens\" BIGINT, \"output_tokens\" BIGINT, \"cache_read_tokens\" BIGINT, \"cache_creation_tokens\" BIGINT, \"estimated_cost_cents\" DECIMAL(38,12), \"estimated_cost_usd\" DECIMAL(38,14), \"currency\" VARCHAR)[]",
+        "description": "Per-model tokens and estimated cost; UNNEST it for one row per model."
+       },
+       {
+        "name": "tool_actions",
+        "type": "MAP(VARCHAR, STRUCT(\"accepted\" BIGINT, \"rejected\" BIGINT))",
+        "description": "Accepted/rejected tool proposals by tool, e.g. tool_actions['edit_tool'].accepted."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "ANY",
+      "ANY",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "starting_date",
+       "type": "ANY",
+       "description": "First UTC day to report",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cache_ttl",
+       "type": "BIGINT",
+       "description": "Seconds to cache the result (0 = off)",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "ending_date",
+       "type": "ANY",
+       "description": "Last UTC day to report, inclusive; omit for just starting_date",
+       "default": "null",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT email_address, sum(num_sessions) AS sessions, sum(lines_added) AS lines_added, sum(estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) WHERE actor_type = 'user_actor' GROUP BY email_address ORDER BY usd DESC",
+      "SELECT date, sum(tool_actions['edit_tool'].accepted) / nullif(sum(tool_actions['edit_tool'].accepted + tool_actions['edit_tool'].rejected), 0) AS acceptance FROM anthropic.main.claude_code_usage(current_date - INTERVAL 14 DAY, ending_date => current_date) GROUP BY date ORDER BY date",
+      "SELECT u.role, count(DISTINCT u.email) AS people, sum(c.num_sessions) AS sessions, sum(c.lines_added) AS lines_added, sum(c.estimated_cost_usd) AS usd FROM anthropic.main.claude_code_usage(current_date - INTERVAL 7 DAY, ending_date => current_date) c JOIN anthropic.main.users u ON u.email = c.email_address GROUP BY u.role ORDER BY sessions DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "date",
+       "type": "DATE",
+       "description": "UTC day the metrics cover."
+      },
+      {
+       "name": "actor_type",
+       "type": "VARCHAR",
+       "description": "user_actor (a person) or api_actor (an API key)."
+      },
+      {
+       "name": "email_address",
+       "type": "VARCHAR",
+       "description": "The user's email, for user_actor rows."
+      },
+      {
+       "name": "api_key_name",
+       "type": "VARCHAR",
+       "description": "The API key's name, for api_actor rows."
+      },
+      {
+       "name": "organization_id",
+       "type": "VARCHAR",
+       "description": "Organization that owns the usage."
+      },
+      {
+       "name": "customer_type",
+       "type": "VARCHAR",
+       "description": "api (API customers) or subscription (Pro/Team/Enterprise)."
+      },
+      {
+       "name": "subscription_type",
+       "type": "VARCHAR",
+       "description": "team or enterprise for subscription customers; NULL for api."
+      },
+      {
+       "name": "terminal_type",
+       "type": "VARCHAR",
+       "description": "Terminal or environment Claude Code ran in, e.g. iTerm.app, vscode."
+      },
+      {
+       "name": "is_remote",
+       "type": "BOOLEAN",
+       "description": "Whether the usage came from remote sessions (e.g. Claude Code on the web). Remote and local usage are separate rows."
+      },
+      {
+       "name": "num_sessions",
+       "type": "BIGINT",
+       "description": "Distinct Claude Code sessions."
+      },
+      {
+       "name": "lines_added",
+       "type": "BIGINT",
+       "description": "Lines of code added by Claude Code."
+      },
+      {
+       "name": "lines_removed",
+       "type": "BIGINT",
+       "description": "Lines of code removed by Claude Code."
+      },
+      {
+       "name": "commits",
+       "type": "BIGINT",
+       "description": "Git commits created through Claude Code."
+      },
+      {
+       "name": "pull_requests",
+       "type": "BIGINT",
+       "description": "Pull requests created through Claude Code."
+      },
+      {
+       "name": "input_tokens",
+       "type": "BIGINT",
+       "description": "Input tokens, summed across models."
+      },
+      {
+       "name": "output_tokens",
+       "type": "BIGINT",
+       "description": "Output tokens, summed across models."
+      },
+      {
+       "name": "cache_read_tokens",
+       "type": "BIGINT",
+       "description": "Cache-read tokens, summed across models."
+      },
+      {
+       "name": "cache_creation_tokens",
+       "type": "BIGINT",
+       "description": "Cache-creation tokens, summed across models."
+      },
+      {
+       "name": "estimated_cost_cents",
+       "type": "DECIMAL(38,12)",
+       "description": "Estimated cost in cents, summed across models."
+      },
+      {
+       "name": "estimated_cost_usd",
+       "type": "DECIMAL(38,14)",
+       "description": "Estimated cost in dollars, summed across models."
+      },
+      {
+       "name": "model_breakdown",
+       "type": "STRUCT(\"model\" VARCHAR, \"input_tokens\" BIGINT, \"output_tokens\" BIGINT, \"cache_read_tokens\" BIGINT, \"cache_creation_tokens\" BIGINT, \"estimated_cost_cents\" DECIMAL(38,12), \"estimated_cost_usd\" DECIMAL(38,14), \"currency\" VARCHAR)[]",
+       "description": "Per-model tokens and estimated cost; UNNEST it for one row per model."
+      },
+      {
+       "name": "tool_actions",
+       "type": "MAP(VARCHAR, STRUCT(\"accepted\" BIGINT, \"rejected\" BIGINT))",
+       "description": "Accepted/rejected tool proposals by tool, e.g. tool_actions['edit_tool'].accepted."
+      }
+     ]
+    },
+    {
+     "name": "all_workspaces",
+     "kind": "table",
+     "comment": "Every workspace in the organization, archived included (the scan backing `workspaces`)",
+     "tags": {
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Every workspace in the organization, including archived ones — filter `WHERE NOT is_archived` for the live set. Prefer the `workspaces` table. `id` is the workspace_id that API keys, members, rate limits, usage and cost are attributed to. The default workspace is not listed here, and usage and cost attribute it to a NULL workspace_id.",
+      "vgi.doc_md": "Workspaces, one row each, archived ones included so that historical usage and cost can still be joined to a name.\n\n### The default workspace\n\nThe organization's default workspace does not appear in this list. In the usage and cost reports its `workspace_id` is NULL — `COALESCE(w.name, 'Default')` after a left join is the usual way to label it.\n\n### Data residency\n\n`allowed_inference_geos` is NULL when every geo is allowed; `inference_geo_unrestricted` says so explicitly.",
+      "vgi.example_queries": [
+       {
+        "description": "Active workspaces, newest first",
+        "sql": "SELECT id, name, created_at FROM anthropic.main.all_workspaces() WHERE NOT is_archived ORDER BY created_at DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "Workspace ID (wrkspc_...)."
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "description": "Workspace name."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the workspace was created."
+       },
+       {
+        "name": "archived_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the workspace was archived; NULL while it is active."
+       },
+       {
+        "name": "is_archived",
+        "type": "BOOLEAN",
+        "description": "Whether the workspace is archived (archived_at IS NOT NULL)."
+       },
+       {
+        "name": "display_color",
+        "type": "VARCHAR",
+        "description": "Hex colour the Console shows the workspace in."
+       },
+       {
+        "name": "tags",
+        "type": "MAP(VARCHAR, VARCHAR)",
+        "description": "User-defined key/value tags."
+       },
+       {
+        "name": "workspace_geo",
+        "type": "VARCHAR",
+        "description": "Region where the workspace's data is stored (immutable after creation)."
+       },
+       {
+        "name": "default_inference_geo",
+        "type": "VARCHAR",
+        "description": "Inference geo applied when a request does not name one: global or us."
+       },
+       {
+        "name": "allowed_inference_geos",
+        "type": "VARCHAR[]",
+        "description": "Inference geos requests may name. NULL when unrestricted — see inference_geo_unrestricted."
+       },
+       {
+        "name": "inference_geo_unrestricted",
+        "type": "BOOLEAN",
+        "description": "True when every inference geo is allowed (the API's 'unrestricted')."
+       },
+       {
+        "name": "external_key_id",
+        "type": "VARCHAR",
+        "description": "Customer-managed encryption key (CMEK) attached to the workspace; NULL when none."
+       },
+       {
+        "name": "compartment_id",
+        "type": "VARCHAR",
+        "description": "Encryption compartment ID, referenced by CMEK key policies."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT id, name, created_at FROM anthropic.main.all_workspaces() WHERE NOT is_archived ORDER BY created_at DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Workspace ID (wrkspc_...)."
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "description": "Workspace name."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the workspace was created."
+      },
+      {
+       "name": "archived_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the workspace was archived; NULL while it is active."
+      },
+      {
+       "name": "is_archived",
+       "type": "BOOLEAN",
+       "description": "Whether the workspace is archived (archived_at IS NOT NULL)."
+      },
+      {
+       "name": "display_color",
+       "type": "VARCHAR",
+       "description": "Hex colour the Console shows the workspace in."
+      },
+      {
+       "name": "tags",
+       "type": "MAP(VARCHAR, VARCHAR)",
+       "description": "User-defined key/value tags."
+      },
+      {
+       "name": "workspace_geo",
+       "type": "VARCHAR",
+       "description": "Region where the workspace's data is stored (immutable after creation)."
+      },
+      {
+       "name": "default_inference_geo",
+       "type": "VARCHAR",
+       "description": "Inference geo applied when a request does not name one: global or us."
+      },
+      {
+       "name": "allowed_inference_geos",
+       "type": "VARCHAR[]",
+       "description": "Inference geos requests may name. NULL when unrestricted — see inference_geo_unrestricted."
+      },
+      {
+       "name": "inference_geo_unrestricted",
+       "type": "BOOLEAN",
+       "description": "True when every inference geo is allowed (the API's 'unrestricted')."
+      },
+      {
+       "name": "external_key_id",
+       "type": "VARCHAR",
+       "description": "Customer-managed encryption key (CMEK) attached to the workspace; NULL when none."
+      },
+      {
+       "name": "compartment_id",
+       "type": "VARCHAR",
+       "description": "Encryption compartment ID, referenced by CMEK key policies."
+      }
+     ]
+    },
+    {
+     "name": "messages_usage",
+     "kind": "table",
+     "comment": "Messages API token usage over time, by model, workspace, API key and more",
+     "tags": {
+      "vgi.category": "usage",
+      "vgi.doc_llm": "Token consumption of the Messages API, one row per time bucket per combination of the dimensions you use — model, workspace_id, api_key_id, service_tier and so on. Pass the start time; grouping follows the columns your query selects, so selecting `model` breaks usage down by model without a group_by argument. Use this for token volumes; use cost_report for dollars.",
+      "vgi.doc_md": "Token usage from the Usage API, flattened to one row per (bucket, group).\n\n### Arguments\n\n`starting_at` (required) and `ending_at` bound the report; `bucket_width` is `1d` (default), `1h` or `1m`. Buckets with no usage produce no rows.\n\n### Grouping follows your query\n\nA dimension column is only populated when the report is grouped by it. Without a `group_by` argument the worker groups by exactly the dimension columns the query references, so the columns you select are the breakdown you get and totals are unaffected. `WHERE model = '...'` (and the same for every dimension) is sent to the API as its own filter. Pass `group_by => ['speed']` to break down by fast mode.\n\n### Attribution\n\n`workspace_id` is NULL for the default workspace. Join `api_key_id` to `api_keys.id` and `account_id` to `users.id` for names.\n\n### Freshness\n\nUsage usually appears within five minutes of the request completing.",
+      "vgi.example_queries": [
+       {
+        "description": "Token volume by model over the last week",
+        "sql": "SELECT model, sum(uncached_input_tokens + cache_read_input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date - INTERVAL 7 DAY) GROUP BY model ORDER BY output_tokens DESC"
+       },
+       {
+        "description": "Hourly output tokens for one model today",
+        "sql": "SELECT bucket_start, sum(output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date, bucket_width => '1h') WHERE model = 'claude-opus-5-5' GROUP BY bucket_start ORDER BY bucket_start"
+       },
+       {
+        "description": "Usage by API key name",
+        "sql": "SELECT k.name, sum(u.output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date - INTERVAL 30 DAY) u LEFT JOIN anthropic.main.api_keys k ON k.id = u.api_key_id GROUP BY k.name ORDER BY output_tokens DESC"
+       },
+       {
+        "description": "Today's peak output tokens per minute in each model group with usage, as a share of that group's output-tokens-per-minute limit",
+        "sql": "WITH per_minute AS (SELECT u.bucket_start, r.group_display_name, r.value AS otpm_limit, sum(u.output_tokens) AS otpm FROM anthropic.main.messages_usage(current_date, bucket_width => '1m') u JOIN anthropic.main.rate_limits r ON list_contains(r.models, u.model) AND r.limit_type = 'output_tokens_per_minute' GROUP BY ALL) SELECT group_display_name, otpm_limit, max(otpm) AS peak_otpm, round(100.0 * max(otpm) / otpm_limit, 2) AS peak_pct_of_limit FROM per_minute GROUP BY group_display_name, otpm_limit ORDER BY peak_pct_of_limit DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "bucket_start",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "Start of the time bucket (inclusive), UTC."
+       },
+       {
+        "name": "bucket_end",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "End of the time bucket (exclusive), UTC."
+       },
+       {
+        "name": "workspace_id",
+        "type": "VARCHAR",
+        "description": "Workspace the usage ran in. NULL for the default workspace, and when not grouped by it."
+       },
+       {
+        "name": "api_key_id",
+        "type": "VARCHAR",
+        "description": "API key used; NULL for Console usage and when not grouped by it."
+       },
+       {
+        "name": "account_id",
+        "type": "VARCHAR",
+        "description": "User account (OAuth) that made the requests; NULL when not grouped by it."
+       },
+       {
+        "name": "service_account_id",
+        "type": "VARCHAR",
+        "description": "Service account that made the requests; NULL when not grouped by it."
+       },
+       {
+        "name": "model",
+        "type": "VARCHAR",
+        "description": "Model used; NULL when not grouped by it."
+       },
+       {
+        "name": "service_tier",
+        "type": "VARCHAR",
+        "description": "standard, batch, priority, priority_on_demand, flex or flex_discount."
+       },
+       {
+        "name": "context_window",
+        "type": "VARCHAR",
+        "description": "0-200k or 200k-1M."
+       },
+       {
+        "name": "inference_geo",
+        "type": "VARCHAR",
+        "description": "global, us, or not_available for models without geo routing."
+       },
+       {
+        "name": "speed",
+        "type": "VARCHAR",
+        "description": "standard or fast (fast mode). Only populated with group_by => ['speed']."
+       },
+       {
+        "name": "uncached_input_tokens",
+        "type": "BIGINT",
+        "description": "Input tokens processed without a cache hit."
+       },
+       {
+        "name": "cache_read_input_tokens",
+        "type": "BIGINT",
+        "description": "Input tokens read from the prompt cache."
+       },
+       {
+        "name": "cache_creation_5m_input_tokens",
+        "type": "BIGINT",
+        "description": "Input tokens written to a 5-minute cache entry."
+       },
+       {
+        "name": "cache_creation_1h_input_tokens",
+        "type": "BIGINT",
+        "description": "Input tokens written to a 1-hour cache entry."
+       },
+       {
+        "name": "output_tokens",
+        "type": "BIGINT",
+        "description": "Output tokens generated."
+       },
+       {
+        "name": "web_search_requests",
+        "type": "BIGINT",
+        "description": "Server-side web search tool requests."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "ANY",
+      "VARCHAR[]",
+      "ANY",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "starting_at",
+       "type": "ANY",
+       "description": "Start of the report (inclusive), snapped down to the bucket boundary; strings read as UTC",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "bucket_width",
+       "type": "VARCHAR",
+       "description": "Bucket size: 1d, 1h or 1m",
+       "default": "\"1d\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "1d",
+        "1h",
+        "1m"
+       ],
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cache_ttl",
+       "type": "BIGINT",
+       "description": "Seconds to cache the result (0 = off)",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "ending_at",
+       "type": "ANY",
+       "description": "End of the report (exclusive); defaults to now",
+       "default": "null",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": true,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "group_by",
+       "type": "VARCHAR[]",
+       "description": "Dimensions to break usage down by; omit to group by the dimension columns the query uses",
+       "default": "[]",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT model, sum(uncached_input_tokens + cache_read_input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date - INTERVAL 7 DAY) GROUP BY model ORDER BY output_tokens DESC",
+      "SELECT bucket_start, sum(output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date, bucket_width => '1h') WHERE model = 'claude-opus-5-5' GROUP BY bucket_start ORDER BY bucket_start",
+      "SELECT k.name, sum(u.output_tokens) AS output_tokens FROM anthropic.main.messages_usage(current_date - INTERVAL 30 DAY) u LEFT JOIN anthropic.main.api_keys k ON k.id = u.api_key_id GROUP BY k.name ORDER BY output_tokens DESC",
+      "WITH per_minute AS (SELECT u.bucket_start, r.group_display_name, r.value AS otpm_limit, sum(u.output_tokens) AS otpm FROM anthropic.main.messages_usage(current_date, bucket_width => '1m') u JOIN anthropic.main.rate_limits r ON list_contains(r.models, u.model) AND r.limit_type = 'output_tokens_per_minute' GROUP BY ALL) SELECT group_display_name, otpm_limit, max(otpm) AS peak_otpm, round(100.0 * max(otpm) / otpm_limit, 2) AS peak_pct_of_limit FROM per_minute GROUP BY group_display_name, otpm_limit ORDER BY peak_pct_of_limit DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "bucket_start",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "Start of the time bucket (inclusive), UTC."
+      },
+      {
+       "name": "bucket_end",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "End of the time bucket (exclusive), UTC."
+      },
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "description": "Workspace the usage ran in. NULL for the default workspace, and when not grouped by it."
+      },
+      {
+       "name": "api_key_id",
+       "type": "VARCHAR",
+       "description": "API key used; NULL for Console usage and when not grouped by it."
+      },
+      {
+       "name": "account_id",
+       "type": "VARCHAR",
+       "description": "User account (OAuth) that made the requests; NULL when not grouped by it."
+      },
+      {
+       "name": "service_account_id",
+       "type": "VARCHAR",
+       "description": "Service account that made the requests; NULL when not grouped by it."
+      },
+      {
+       "name": "model",
+       "type": "VARCHAR",
+       "description": "Model used; NULL when not grouped by it."
+      },
+      {
+       "name": "service_tier",
+       "type": "VARCHAR",
+       "description": "standard, batch, priority, priority_on_demand, flex or flex_discount."
+      },
+      {
+       "name": "context_window",
+       "type": "VARCHAR",
+       "description": "0-200k or 200k-1M."
+      },
+      {
+       "name": "inference_geo",
+       "type": "VARCHAR",
+       "description": "global, us, or not_available for models without geo routing."
+      },
+      {
+       "name": "speed",
+       "type": "VARCHAR",
+       "description": "standard or fast (fast mode). Only populated with group_by => ['speed']."
+      },
+      {
+       "name": "uncached_input_tokens",
+       "type": "BIGINT",
+       "description": "Input tokens processed without a cache hit."
+      },
+      {
+       "name": "cache_read_input_tokens",
+       "type": "BIGINT",
+       "description": "Input tokens read from the prompt cache."
+      },
+      {
+       "name": "cache_creation_5m_input_tokens",
+       "type": "BIGINT",
+       "description": "Input tokens written to a 5-minute cache entry."
+      },
+      {
+       "name": "cache_creation_1h_input_tokens",
+       "type": "BIGINT",
+       "description": "Input tokens written to a 1-hour cache entry."
+      },
+      {
+       "name": "output_tokens",
+       "type": "BIGINT",
+       "description": "Output tokens generated."
+      },
+      {
+       "name": "web_search_requests",
+       "type": "BIGINT",
+       "description": "Server-side web search tool requests."
+      }
+     ]
+    },
+    {
+     "name": "all_api_keys",
+     "kind": "table",
+     "comment": "Metadata of every API key in the organization (the scan backing `api_keys`)",
+     "tags": {
+      "vgi.category": "access",
+      "vgi.doc_llm": "Every API key in the organization: name, status, workspace, who created it and when it expires. Prefer the `api_keys` table. Never contains the secret — only a redacted hint. `id` joins to messages_usage.api_key_id, so usage can be attributed to a key by name.",
+      "vgi.doc_md": "API key metadata, one row per key. The secret value is never returned by the API, only `partial_key_hint`.\n\n### Workspace\n\n`workspace_id` is taken from the key's `scope`, which carries the real ID even for the default workspace — unlike the API's deprecated top-level field, which is NULL there. Organization-scoped keys have `scope_type = 'organization'` and a NULL `workspace_id`.\n\n### Filtering\n\n`status = '...'`, `workspace_id = '...'` and `created_by_id = 'user_...'` are sent to the API as its own filters.",
+      "vgi.example_queries": [
+       {
+        "description": "Active keys that never expire",
+        "sql": "SELECT name, workspace_id, created_at FROM anthropic.main.all_api_keys() WHERE status = 'active' AND expires_at IS NULL ORDER BY created_at"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "API key ID (apikey_...). Not the secret, which the API never returns."
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "description": "The key's name."
+       },
+       {
+        "name": "status",
+        "type": "VARCHAR",
+        "description": "active, inactive, archived or expired."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the key was created."
+       },
+       {
+        "name": "expires_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the key expires; NULL if it never does."
+       },
+       {
+        "name": "partial_key_hint",
+        "type": "VARCHAR",
+        "description": "Redacted hint of the key value, e.g. sk-ant-api03-R2D...igAA."
+       },
+       {
+        "name": "workspace_id",
+        "type": "VARCHAR",
+        "description": "Workspace the key belongs to — its real ID even for the default workspace. NULL for an organization-scoped key (scope_type = 'organization')."
+       },
+       {
+        "name": "scope_type",
+        "type": "VARCHAR",
+        "description": "workspace, or organization for a principal-bound key with no workspace."
+       },
+       {
+        "name": "created_by_type",
+        "type": "VARCHAR",
+        "description": "user or service_account; NULL when the creator is not recorded."
+       },
+       {
+        "name": "created_by_id",
+        "type": "VARCHAR",
+        "description": "ID of the user or service account that created the key."
+       },
+       {
+        "name": "principal_type",
+        "type": "VARCHAR",
+        "description": "user_actor or service_account_actor; NULL when not principal-bound."
+       },
+       {
+        "name": "principal_user_id",
+        "type": "VARCHAR",
+        "description": "User the key acts as, when principal_type = 'user_actor'."
+       },
+       {
+        "name": "principal_service_account_id",
+        "type": "VARCHAR",
+        "description": "Service account the key acts as, when principal_type = 'service_account_actor'."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [],
+     "stability": null,
+     "arguments": [],
+     "examples": [
+      "SELECT name, workspace_id, created_at FROM anthropic.main.all_api_keys() WHERE status = 'active' AND expires_at IS NULL ORDER BY created_at"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "API key ID (apikey_...). Not the secret, which the API never returns."
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "description": "The key's name."
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "description": "active, inactive, archived or expired."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the key was created."
+      },
+      {
+       "name": "expires_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the key expires; NULL if it never does."
+      },
+      {
+       "name": "partial_key_hint",
+       "type": "VARCHAR",
+       "description": "Redacted hint of the key value, e.g. sk-ant-api03-R2D...igAA."
+      },
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "description": "Workspace the key belongs to — its real ID even for the default workspace. NULL for an organization-scoped key (scope_type = 'organization')."
+      },
+      {
+       "name": "scope_type",
+       "type": "VARCHAR",
+       "description": "workspace, or organization for a principal-bound key with no workspace."
+      },
+      {
+       "name": "created_by_type",
+       "type": "VARCHAR",
+       "description": "user or service_account; NULL when the creator is not recorded."
+      },
+      {
+       "name": "created_by_id",
+       "type": "VARCHAR",
+       "description": "ID of the user or service account that created the key."
+      },
+      {
+       "name": "principal_type",
+       "type": "VARCHAR",
+       "description": "user_actor or service_account_actor; NULL when not principal-bound."
+      },
+      {
+       "name": "principal_user_id",
+       "type": "VARCHAR",
+       "description": "User the key acts as, when principal_type = 'user_actor'."
+      },
+      {
+       "name": "principal_service_account_id",
+       "type": "VARCHAR",
+       "description": "Service account the key acts as, when principal_type = 'service_account_actor'."
+      }
+     ]
+    },
+    {
+     "name": "workspace_by_id",
+     "kind": "table",
+     "comment": "One workspace by ID (no row if it does not exist)",
+     "tags": {
+      "vgi.category": "organization",
+      "vgi.doc_llm": "Look up one workspace by ID, archived or not. Composes under LATERAL. An unknown ID returns no row. A join to the `workspaces` table is usually cheaper.",
+      "vgi.doc_md": "A point lookup, one request per input row. Unknown IDs return no row. The default workspace has no ID in the usage and cost reports (it is NULL there), so it cannot be looked up this way.",
+      "vgi.example_queries": [
+       {
+        "description": "Look up one workspace",
+        "sql": "SELECT name, created_at FROM anthropic.main.workspace_by_id((SELECT id FROM anthropic.main.workspaces LIMIT 1))"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "VARCHAR",
+        "description": "Workspace ID (wrkspc_...)."
+       },
+       {
+        "name": "name",
+        "type": "VARCHAR",
+        "description": "Workspace name."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the workspace was created."
+       },
+       {
+        "name": "archived_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the workspace was archived; NULL while it is active."
+       },
+       {
+        "name": "is_archived",
+        "type": "BOOLEAN",
+        "description": "Whether the workspace is archived (archived_at IS NOT NULL)."
+       },
+       {
+        "name": "display_color",
+        "type": "VARCHAR",
+        "description": "Hex colour the Console shows the workspace in."
+       },
+       {
+        "name": "tags",
+        "type": "MAP(VARCHAR, VARCHAR)",
+        "description": "User-defined key/value tags."
+       },
+       {
+        "name": "workspace_geo",
+        "type": "VARCHAR",
+        "description": "Region where the workspace's data is stored (immutable after creation)."
+       },
+       {
+        "name": "default_inference_geo",
+        "type": "VARCHAR",
+        "description": "Inference geo applied when a request does not name one: global or us."
+       },
+       {
+        "name": "allowed_inference_geos",
+        "type": "VARCHAR[]",
+        "description": "Inference geos requests may name. NULL when unrestricted — see inference_geo_unrestricted."
+       },
+       {
+        "name": "inference_geo_unrestricted",
+        "type": "BOOLEAN",
+        "description": "True when every inference geo is allowed (the API's 'unrestricted')."
+       },
+       {
+        "name": "external_key_id",
+        "type": "VARCHAR",
+        "description": "Customer-managed encryption key (CMEK) attached to the workspace; NULL when none."
+       },
+       {
+        "name": "compartment_id",
+        "type": "VARCHAR",
+        "description": "Encryption compartment ID, referenced by CMEK key policies."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "workspace_id",
+       "type": "VARCHAR",
+       "description": "Workspace ID input column (wrkspc_...)",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT name, created_at FROM anthropic.main.workspace_by_id((SELECT id FROM anthropic.main.workspaces LIMIT 1))"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "VARCHAR",
+       "description": "Workspace ID (wrkspc_...)."
+      },
+      {
+       "name": "name",
+       "type": "VARCHAR",
+       "description": "Workspace name."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the workspace was created."
+      },
+      {
+       "name": "archived_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the workspace was archived; NULL while it is active."
+      },
+      {
+       "name": "is_archived",
+       "type": "BOOLEAN",
+       "description": "Whether the workspace is archived (archived_at IS NOT NULL)."
+      },
+      {
+       "name": "display_color",
+       "type": "VARCHAR",
+       "description": "Hex colour the Console shows the workspace in."
+      },
+      {
+       "name": "tags",
+       "type": "MAP(VARCHAR, VARCHAR)",
+       "description": "User-defined key/value tags."
+      },
+      {
+       "name": "workspace_geo",
+       "type": "VARCHAR",
+       "description": "Region where the workspace's data is stored (immutable after creation)."
+      },
+      {
+       "name": "default_inference_geo",
+       "type": "VARCHAR",
+       "description": "Inference geo applied when a request does not name one: global or us."
+      },
+      {
+       "name": "allowed_inference_geos",
+       "type": "VARCHAR[]",
+       "description": "Inference geos requests may name. NULL when unrestricted — see inference_geo_unrestricted."
+      },
+      {
+       "name": "inference_geo_unrestricted",
+       "type": "BOOLEAN",
+       "description": "True when every inference geo is allowed (the API's 'unrestricted')."
+      },
+      {
+       "name": "external_key_id",
+       "type": "VARCHAR",
+       "description": "Customer-managed encryption key (CMEK) attached to the workspace; NULL when none."
+      },
+      {
+       "name": "compartment_id",
+       "type": "VARCHAR",
+       "description": "Encryption compartment ID, referenced by CMEK key policies."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 8,
+  "views": 0,
+  "scalar_functions": 0,
+  "table_functions": 14,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 40,
+  "executable_examples": 5,
+  "agent_tasks": 16,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 73,
+  "level": "L0"
+ },
+ "secret_types": [
+  {
+   "name": "anthropic_admin",
+   "default_provider": "config",
+   "extension": "vgi"
+  }
+ ],
+ "secret_type_details": [
+  {
+   "name": "anthropic_admin",
+   "description": "Anthropic Admin API credentials. Provide api_key (an Admin API key, sk-ant-admin01-..., or an organization-scoped personal or service-account key) or oauth_token (an OAuth access token with the org:admin scope). Required: every object in this catalog reads organization data.",
+   "doc_url": "https://docs.anthropic.com/en/api/administration-api",
+   "parameters": [
+    {
+     "name": "api_key",
+     "type": "VARCHAR",
+     "required": false,
+     "redact": true,
+     "description": "An Admin API key (sk-ant-admin01-...) from Console > Settings > Admin keys, or an organization-scoped personal or service-account key. Set this or oauth_token."
+    },
+    {
+     "name": "oauth_token",
+     "type": "VARCHAR",
+     "required": false,
+     "redact": true,
+     "description": "An OAuth access token carrying the org:admin scope. Used only when api_key is not set."
+    }
+   ],
+   "required_by": [
+    "main.all_organization",
+    "main.all_users",
+    "main.all_invites",
+    "main.all_workspaces",
+    "main.all_workspace_members",
+    "main.all_api_keys",
+    "main.all_rate_limits",
+    "main.all_workspace_rate_limits",
+    "main.messages_usage",
+    "main.cost_report",
+    "main.claude_code_usage",
+    "main.user_by_id",
+    "main.workspace_by_id",
+    "main.api_key_by_id"
+   ]
+  }
+ ],
+ "verification": {
+  "verified": true,
+  "status": "passed_with_credential_skips",
+  "total": 5,
+  "passed": 1,
+  "failed": 0,
+  "needs_credentials": 4,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-anthropic@v0.2.1 vgi-anthropic",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-01T06:10:02+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

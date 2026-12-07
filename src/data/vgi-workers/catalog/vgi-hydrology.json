@@ -1,0 +1,700 @@
+{
+ "slug": "hydrology",
+ "repo": "vgi-hydrology",
+ "repo_url": "https://github.com/Query-farm/vgi-hydrology",
+ "catalog": "hydrology",
+ "language": "Python",
+ "title": "VGI Hydrology Worker",
+ "tagline": "vgi-hydrology — Query Farm VGI worker with executable SQL notebook examples",
+ "subtitle": "Upstream catchments and land-cover summaries for monitoring stations.",
+ "summary": "Watershed analysis over digital elevation models: upstream catchments for river gauges and monitoring stations from D8 flow routing, and the land cover inside each catchment. Drainage analysis only, not a flood model. Sample rasters are included.",
+ "doc_md": "## GIS analysis\n\nDelineate DEM-derived upstream catchments for monitoring-station rows, then summarize categorical land cover and spatially join facilities with the returned WKB polygons. Flow uses PyFlwDir's depression-filled D8 network. Catchments reaching the DEM boundary or nodata are flagged as potentially incomplete. Projected metre DEMs and explicit input coordinate systems are required. This is drainage analysis, not a flood model.\n\n### SQL workflow\n\nPass query results to the main schema functions, retaining IDs for joins. Use bundled synthetic data to try the executable examples without network access. CRS, coverage, inference limits and resource bounds are explicit function parameters.\n\n## Sources and references\n\n- [PyFlwDir](https://deltares.github.io/pyflwdir/latest/): the Deltares flow-direction library; [pyflwdir.from_dem](https://deltares.github.io/pyflwdir/latest/_generated/pyflwdir.from_dem.html) fills depressions and derives the D8 network used for catchments.\n- [Rasterio](https://rasterio.readthedocs.io/): reads the DEM and land-cover rasters and polygonizes catchment masks.\n- [Shapely](https://shapely.readthedocs.io/) and [pyproj](https://pyproj4.github.io/pyproj/stable/): geometry handling and the coordinate transforms between station, DEM and land-cover CRSs.",
+ "keywords": [
+  "vgi",
+  "duckdb",
+  "hydrology",
+  "catchments",
+  "D8 routing",
+  "land cover",
+  "geospatial"
+ ],
+ "categories": [
+  "GIS Analysis"
+ ],
+ "topics": [],
+ "license": "0BSD",
+ "source_url": "https://github.com/Query-farm/vgi-hydrology",
+ "release": {
+  "tag": "v0.3.1",
+  "published_at": "2026-12-06T20:34:08Z",
+  "assets": [
+   {
+    "name": "vgi_hydrology_worker-0.3.1-py3-none-any.whl",
+    "platform": "wheel",
+    "url": "https://github.com/Query-farm/vgi-hydrology/releases/download/v0.3.1/vgi_hydrology_worker-0.3.1-py3-none-any.whl"
+   },
+   {
+    "name": "vgi_hydrology_worker-0.3.1.tar.gz",
+    "platform": "sdist",
+    "url": "https://github.com/Query-farm/vgi-hydrology/releases/download/v0.3.1/vgi_hydrology_worker-0.3.1.tar.gz"
+   }
+  ],
+  "versions": [
+   "v0.3.1",
+   "v0.3.0",
+   "v0.2.2",
+   "v0.2.1",
+   "v0.2.0",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-hydrology",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-hydrology@v0.3.1 vgi-hydrology-worker",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-hydrology@v0.3.1 vgi-hydrology-worker",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-hydrology@v0.3.1 vgi-hydrology-worker",
+  "script": "vgi-hydrology-worker"
+ },
+ "readme_sql": "SET allow_extension_repositories = 'allowed';\n\nCREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm\n    WITH PREFIX 'https://duckdb-extensions.query.farm';\n\nINSTALL vgi FROM query_farm;\nLOAD vgi FROM query_farm;\n\nATTACH 'hydrology' AS hydrology (\n  TYPE vgi,\n  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-hydrology@v0.3.0 vgi-hydrology-worker'\n);\n\n-- Delineate the known synthetic valley\nSELECT station_id, cell_count, area_m2\nFROM hydrology.main.catchments(\n  (\n    SELECT * FROM (\n      VALUES ('outlet', 500035.0, 4100005.0)\n    ) AS gauges(station_id, x, y)\n  )\n)\nORDER BY station_id;\n\n-- Dominant upstream land-cover class for four gauges on the synthetic\n-- valley: the two single-cell side gauges are pure class 10 (west) and\n-- class 20 (east), while the nested mid-valley gauge and the outlet are\n-- both mostly class 20\nWITH basins AS (\n  SELECT station_id, area_m2, geometry_wkb\n  FROM hydrology.main.catchments(\n    (\n      SELECT * FROM (\n        VALUES ('west', 500015.0, 4100035.0),\n          ('mid', 500035.0, 4100035.0),\n          ('east', 500055.0, 4100035.0),\n          ('outlet', 500035.0, 4100005.0)\n      ) AS gauges(station_id, x, y)\n    )\n  )\n  WHERE status = 'ok'\n)\nSELECT b.station_id, b.area_m2,\n  arg_max(l.class_code, l.area_m2) AS dominant_class,\n  max(l.fraction_of_valid) AS dominant_share\nFROM basins AS b\nJOIN hydrology.main.landcover(\n  (SELECT station_id, geometry_wkb FROM basins)\n) AS l\n  ON l.station_id = b.station_id\nGROUP BY b.station_id, b.area_m2\nORDER BY b.station_id;\n\n-- Confirm the entire synthetic upstream area has classified land cover\nSELECT sum(area_m2), min(coverage_fraction)\nFROM hydrology.main.landcover(\n  (\n    SELECT station_id, geometry_wkb\n    FROM hydrology.main.catchments(\n      (\n        SELECT * FROM (\n          VALUES ('outlet', 500035.0, 4100005.0)\n        ) AS gauges(station_id, x, y)\n      )\n    )\n    WHERE status = 'ok'\n  )\n);",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "Delineate the known synthetic valley",
+   "sql": "SELECT station_id, cell_count, area_m2 FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) ORDER BY station_id"
+  },
+  {
+   "title": null,
+   "description": "Dominant upstream land-cover class for four gauges on the synthetic valley: the two single-cell side gauges are pure class 10 (west) and class 20 (east), while the nested mid-valley gauge and the outlet are both mostly class 20",
+   "sql": "WITH basins AS (SELECT station_id, area_m2, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('west', 500015.0, 4100035.0), ('mid', 500035.0, 4100035.0), ('east', 500055.0, 4100035.0), ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status = 'ok') SELECT b.station_id, b.area_m2, arg_max(l.class_code, l.area_m2) AS dominant_class, max(l.fraction_of_valid) AS dominant_share FROM basins AS b JOIN hydrology.main.landcover((SELECT station_id, geometry_wkb FROM basins)) AS l ON l.station_id = b.station_id GROUP BY b.station_id, b.area_m2 ORDER BY b.station_id"
+  },
+  {
+   "title": null,
+   "description": "Confirm the entire synthetic upstream area has classified land cover",
+   "sql": "SELECT sum(area_m2), min(coverage_fraction) FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status='ok'))"
+  },
+  {
+   "title": null,
+   "description": "Land cover of the intervening drainage between a mid-valley gauge and the valley outlet: per class, outlet catchment area minus the nested upstream gauge's catchment area (1,500 m2 of class 10 and 1,800 m2 of class 20)",
+   "sql": "WITH gauges AS (SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0), ('mid', 500035.0, 4100035.0)) AS g(station_id, x, y)), cover AS (SELECT station_id, class_code, area_m2 FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM gauges)) WHERE status = 'ok'))) SELECT class_code, sum(area_m2) FILTER (WHERE station_id = 'outlet') AS outlet_area_m2, sum(area_m2) FILTER (WHERE station_id = 'mid') AS upstream_gauge_area_m2, outlet_area_m2 - upstream_gauge_area_m2 AS intervening_area_m2 FROM cover GROUP BY class_code ORDER BY class_code"
+  }
+ ],
+ "agent_tasks": [
+  "Delineate the upstream catchment of the synthetic valley's outlet gauge 'outlet' at (x=500035, y=4100005) in EPSG:32618 on the bundled synthetic DEM. Return the columns and ordering shown in the catchments catalog example.",
+  "Confirm the entire upstream area of the synthetic valley's outlet gauge 'outlet' at (x=500035, y=4100005) in EPSG:32618 has classified land cover, using the bundled synthetic DEM and land cover. Return the columns and ordering shown in the landcover catalog example.",
+  "Gauges west (x=500015, y=4100035), mid (x=500035, y=4100035) and east (x=500055, y=4100035), in EPSG:32618, sit on the bundled synthetic DEM. Using the bundled synthetic land cover, what percentage of each gauge's upstream catchment area is land-cover class 20? Return station_id and pct_class_20 (a DOUBLE rounded to 1 decimal place, 0.0 when the catchment has none), one row per gauge ordered by station_id."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Spatial functions for hydrology analysis.",
+   "tags": {
+    "domain": "geospatial",
+    "vgi.categories": [
+     {
+      "name": "gis",
+      "title": "GIS Analysis",
+      "description": "Spatial analysis over query results and geospatial assets."
+     }
+    ],
+    "vgi.doc_llm": "Delineate DEM-derived upstream catchments for monitoring-station rows, then summarize categorical land cover and spatially join facilities with the returned WKB polygons. Flow uses PyFlwDir's depression-filled D8 network. Catchments reaching the DEM boundary or nodata are flagged as potentially incomplete. Projected metre DEMs and explicit input coordinate systems are required. This is drainage analysis, not a flood model.",
+    "vgi.doc_md": "## GIS analysis\n\nDelineate DEM-derived upstream catchments for monitoring-station rows, then summarize categorical land cover and spatially join facilities with the returned WKB polygons. Flow uses PyFlwDir's depression-filled D8 network. Catchments reaching the DEM boundary or nodata are flagged as potentially incomplete. Projected metre DEMs and explicit input coordinate systems are required. This is drainage analysis, not a flood model.\n\n### SQL workflow\n\nPass query results to the main schema functions, retaining IDs for joins. Use bundled synthetic data to try the executable examples without network access. CRS, coverage, inference limits and resource bounds are explicit function parameters.",
+    "vgi.example_queries": [
+     {
+      "description": "Delineate the known synthetic valley",
+      "sql": "SELECT station_id, cell_count, area_m2 FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) ORDER BY station_id"
+     },
+     {
+      "description": "Dominant upstream land-cover class for four gauges on the synthetic valley: the two single-cell side gauges are pure class 10 (west) and class 20 (east), while the nested mid-valley gauge and the outlet are both mostly class 20",
+      "sql": "WITH basins AS (SELECT station_id, area_m2, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('west', 500015.0, 4100035.0), ('mid', 500035.0, 4100035.0), ('east', 500055.0, 4100035.0), ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status = 'ok') SELECT b.station_id, b.area_m2, arg_max(l.class_code, l.area_m2) AS dominant_class, max(l.fraction_of_valid) AS dominant_share FROM basins AS b JOIN hydrology.main.landcover((SELECT station_id, geometry_wkb FROM basins)) AS l ON l.station_id = b.station_id GROUP BY b.station_id, b.area_m2 ORDER BY b.station_id"
+     },
+     {
+      "description": "Confirm the entire synthetic upstream area has classified land cover",
+      "sql": "SELECT sum(area_m2), min(coverage_fraction) FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status='ok'))"
+     },
+     {
+      "description": "Land cover of the intervening drainage between a mid-valley gauge and the valley outlet: per class, outlet catchment area minus the nested upstream gauge's catchment area (1,500 m2 of class 10 and 1,800 m2 of class 20)",
+      "sql": "WITH gauges AS (SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0), ('mid', 500035.0, 4100035.0)) AS g(station_id, x, y)), cover AS (SELECT station_id, class_code, area_m2 FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM gauges)) WHERE status = 'ok'))) SELECT class_code, sum(area_m2) FILTER (WHERE station_id = 'outlet') AS outlet_area_m2, sum(area_m2) FILTER (WHERE station_id = 'mid') AS upstream_gauge_area_m2, outlet_area_m2 - upstream_gauge_area_m2 AS intervening_area_m2 FROM cover GROUP BY class_code ORDER BY class_code"
+     }
+    ],
+    "vgi.keywords": [
+     "GIS",
+     "spatial",
+     "raster",
+     "analysis"
+    ],
+    "vgi.title": "GIS Analysis"
+   },
+   "tables": [],
+   "functions": [
+    {
+     "name": "catchments",
+     "kind": "table_in_out",
+     "comment": "Delineate upstream D8 catchments for monitoring stations",
+     "tags": {
+      "vgi.category": "gis",
+      "vgi.doc_llm": "Delineate DEM-derived upstream catchments for monitoring-station rows, then summarize categorical land cover and spatially join facilities with the returned WKB polygons. Flow uses PyFlwDir's depression-filled D8 network. Catchments reaching the DEM boundary or nodata are flagged as potentially incomplete. Projected metre DEMs and explicit input coordinate systems are required. This is drainage analysis, not a flood model. The model fills depressions to spill points and routes one D8 downstream link per cell. Boundary-limited catchments must not be treated as globally complete. Null/invalid station coordinates fail; outside and nodata stations return explicit status rows.",
+      "vgi.doc_md": "## Upstream catchments\n\nDelineate DEM-derived upstream catchments for monitoring-station rows, then summarize categorical land cover and spatially join facilities with the returned WKB polygons. Flow uses PyFlwDir's depression-filled D8 network. Catchments reaching the DEM boundary or nodata are flagged as potentially incomplete. Projected metre DEMs and explicit input coordinate systems are required. This is drainage analysis, not a flood model. The model fills depressions to spill points and routes one D8 downstream link per cell. Boundary-limited catchments must not be treated as globally complete. Null/invalid station coordinates fail; outside and nodata stations return explicit status rows.",
+      "vgi.example_queries": [
+       {
+        "description": "Delineate the known synthetic valley",
+        "sql": "SELECT station_id, cell_count, area_m2 FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) ORDER BY station_id"
+       },
+       {
+        "description": "Dominant upstream land-cover class for four gauges on the synthetic valley: the two single-cell side gauges are pure class 10 (west) and class 20 (east), while the nested mid-valley gauge and the outlet are both mostly class 20",
+        "sql": "WITH basins AS (SELECT station_id, area_m2, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('west', 500015.0, 4100035.0), ('mid', 500035.0, 4100035.0), ('east', 500055.0, 4100035.0), ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status = 'ok') SELECT b.station_id, b.area_m2, arg_max(l.class_code, l.area_m2) AS dominant_class, max(l.fraction_of_valid) AS dominant_share FROM basins AS b JOIN hydrology.main.landcover((SELECT station_id, geometry_wkb FROM basins)) AS l ON l.station_id = b.station_id GROUP BY b.station_id, b.area_m2 ORDER BY b.station_id"
+       }
+      ],
+      "vgi.executable_examples": [
+       {
+        "description": "Upstream catchments on bundled synthetic data",
+        "sql": "SELECT station_id, cell_count, area_m2 FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) ORDER BY station_id",
+        "expected_result": [
+         [
+          "outlet",
+          49,
+          4900.0
+         ]
+        ]
+       },
+       {
+        "description": "Dominant upstream land-cover class for four gauges on the synthetic valley: the two single-cell side gauges are pure class 10 (west) and class 20 (east), while the nested mid-valley gauge and the outlet are both mostly class 20",
+        "sql": "WITH basins AS (SELECT station_id, area_m2, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('west', 500015.0, 4100035.0), ('mid', 500035.0, 4100035.0), ('east', 500055.0, 4100035.0), ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status = 'ok') SELECT b.station_id, b.area_m2, arg_max(l.class_code, l.area_m2) AS dominant_class, max(l.fraction_of_valid) AS dominant_share FROM basins AS b JOIN hydrology.main.landcover((SELECT station_id, geometry_wkb FROM basins)) AS l ON l.station_id = b.station_id GROUP BY b.station_id, b.area_m2 ORDER BY b.station_id",
+        "expected_result": [
+         [
+          "east",
+          200.0,
+          20,
+          1.0
+         ],
+         [
+          "mid",
+          1600.0,
+          20,
+          0.625
+         ],
+         [
+          "outlet",
+          4900.0,
+          20,
+          0.5714285714285714
+         ],
+         [
+          "west",
+          200.0,
+          10,
+          1.0
+         ]
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "GIS",
+       "geospatial",
+       "hydrology",
+       "analysis",
+       "Arrow",
+       "SQL"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "station_id",
+        "type": "VARCHAR",
+        "description": "Input monitoring-station identity."
+       },
+       {
+        "name": "cell_count",
+        "type": "BIGINT",
+        "description": "Number of upstream DEM cells, including the outlet cell."
+       },
+       {
+        "name": "area_m2",
+        "type": "DOUBLE",
+        "description": "Cell count multiplied by projected DEM cell area, square metres."
+       },
+       {
+        "name": "outlet_x",
+        "type": "DOUBLE",
+        "description": "Selected outlet cell centre X in dem_crs."
+       },
+       {
+        "name": "outlet_y",
+        "type": "DOUBLE",
+        "description": "Selected outlet cell centre Y in dem_crs."
+       },
+       {
+        "name": "snap_distance_m",
+        "type": "DOUBLE",
+        "description": "Euclidean distance from the supplied station to the selected cell centre, metres."
+       },
+       {
+        "name": "boundary_limited",
+        "type": "BOOLEAN",
+        "description": "True if the catchment reaches the DEM boundary or missing-data boundary; extent may be incomplete."
+       },
+       {
+        "name": "geometry_wkb",
+        "type": "BLOB",
+        "description": "Upstream Polygon/MultiPolygon WKB in dem_crs; use ST_GeomFromWKB for spatial joins."
+       },
+       {
+        "name": "dem_crs",
+        "type": "VARCHAR",
+        "description": "Projected metre CRS for catchment geometry and outlet coordinates."
+       },
+       {
+        "name": "status",
+        "type": "VARCHAR",
+        "description": "ok, outside_dem, nodata, or no_stream_within_radius."
+       }
+      ],
+      "vgi.title": "Upstream catchments"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "DOUBLE",
+      "BIGINT",
+      "VARCHAR",
+      "DOUBLE",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Rows containing station_id, x and y. Every station is delineated independently, including nested stations.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "dem",
+       "type": "VARCHAR",
+       "description": "North-up projected-metre DEM GeoTIFF path or URL; vertical elevations must use metres.",
+       "default": "\"demo://basin.tif\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "input_crs",
+       "type": "VARCHAR",
+       "description": "Explicit CRS for station coordinates, always XY order.",
+       "default": "\"EPSG:32618\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_cells",
+       "type": "BIGINT",
+       "description": "Maximum DEM cells for in-memory D8 routing.",
+       "default": "2000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[4, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "min_stream_area_m2",
+       "type": "DOUBLE",
+       "description": "Minimum upstream drainage area for candidate snap cells, square metres.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "snap_radius_m",
+       "type": "DOUBLE",
+       "description": "Optional Euclidean snapping radius to cells meeting min_stream_area_m2; zero uses the containing cell.",
+       "default": "0.0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT station_id, cell_count, area_m2 FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) ORDER BY station_id",
+      "WITH basins AS (SELECT station_id, area_m2, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('west', 500015.0, 4100035.0), ('mid', 500035.0, 4100035.0), ('east', 500055.0, 4100035.0), ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status = 'ok') SELECT b.station_id, b.area_m2, arg_max(l.class_code, l.area_m2) AS dominant_class, max(l.fraction_of_valid) AS dominant_share FROM basins AS b JOIN hydrology.main.landcover((SELECT station_id, geometry_wkb FROM basins)) AS l ON l.station_id = b.station_id GROUP BY b.station_id, b.area_m2 ORDER BY b.station_id",
+      "SELECT station_id, cell_count, area_m2 FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) ORDER BY station_id;",
+      "WITH basins AS (SELECT station_id, area_m2, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('west', 500015.0, 4100035.0), ('mid', 500035.0, 4100035.0), ('east', 500055.0, 4100035.0), ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status = 'ok') SELECT b.station_id, b.area_m2, arg_max(l.class_code, l.area_m2) AS dominant_class, max(l.fraction_of_valid) AS dominant_share FROM basins AS b JOIN hydrology.main.landcover((SELECT station_id, geometry_wkb FROM basins)) AS l ON l.station_id = b.station_id GROUP BY b.station_id, b.area_m2 ORDER BY b.station_id;"
+     ],
+     "result_columns": [
+      {
+       "name": "station_id",
+       "type": "VARCHAR",
+       "description": "Input monitoring-station identity."
+      },
+      {
+       "name": "cell_count",
+       "type": "BIGINT",
+       "description": "Number of upstream DEM cells, including the outlet cell."
+      },
+      {
+       "name": "area_m2",
+       "type": "DOUBLE",
+       "description": "Cell count multiplied by projected DEM cell area, square metres."
+      },
+      {
+       "name": "outlet_x",
+       "type": "DOUBLE",
+       "description": "Selected outlet cell centre X in dem_crs."
+      },
+      {
+       "name": "outlet_y",
+       "type": "DOUBLE",
+       "description": "Selected outlet cell centre Y in dem_crs."
+      },
+      {
+       "name": "snap_distance_m",
+       "type": "DOUBLE",
+       "description": "Euclidean distance from the supplied station to the selected cell centre, metres."
+      },
+      {
+       "name": "boundary_limited",
+       "type": "BOOLEAN",
+       "description": "True if the catchment reaches the DEM boundary or missing-data boundary; extent may be incomplete."
+      },
+      {
+       "name": "geometry_wkb",
+       "type": "BLOB",
+       "description": "Upstream Polygon/MultiPolygon WKB in dem_crs; use ST_GeomFromWKB for spatial joins."
+      },
+      {
+       "name": "dem_crs",
+       "type": "VARCHAR",
+       "description": "Projected metre CRS for catchment geometry and outlet coordinates."
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "description": "ok, outside_dem, nodata, or no_stream_within_radius."
+      }
+     ]
+    },
+    {
+     "name": "landcover",
+     "kind": "table_in_out",
+     "comment": "Summarize categorical land cover inside upstream catchment polygons",
+     "tags": {
+      "vgi.category": "gis",
+      "vgi.doc_llm": "Count categorical raster pixel centres within catchment polygons. Returns class codes, area in square metres, class share of valid pixels, and observed coverage including out-of-raster gaps. Never averages or interpolates class codes. Supply geometry_crs matching the catchment geometry. Join catchment WKB to facility points separately with ST_Covers(ST_GeomFromWKB(geometry_wkb), facility_geom).",
+      "vgi.doc_md": "## Catchment land cover\n\nCount categorical raster pixel centres within catchment polygons. Returns class codes, area in square metres, class share of valid pixels, and observed coverage including out-of-raster gaps. Never averages or interpolates class codes. Supply geometry_crs matching the catchment geometry. Join catchment WKB to facility points separately with ST_Covers(ST_GeomFromWKB(geometry_wkb), facility_geom).",
+      "vgi.example_queries": [
+       {
+        "description": "Confirm the entire synthetic upstream area has classified land cover",
+        "sql": "SELECT sum(area_m2), min(coverage_fraction) FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status='ok'))"
+       },
+       {
+        "description": "Land cover of the intervening drainage between a mid-valley gauge and the valley outlet: per class, outlet catchment area minus the nested upstream gauge's catchment area (1,500 m2 of class 10 and 1,800 m2 of class 20)",
+        "sql": "WITH gauges AS (SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0), ('mid', 500035.0, 4100035.0)) AS g(station_id, x, y)), cover AS (SELECT station_id, class_code, area_m2 FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM gauges)) WHERE status = 'ok'))) SELECT class_code, sum(area_m2) FILTER (WHERE station_id = 'outlet') AS outlet_area_m2, sum(area_m2) FILTER (WHERE station_id = 'mid') AS upstream_gauge_area_m2, outlet_area_m2 - upstream_gauge_area_m2 AS intervening_area_m2 FROM cover GROUP BY class_code ORDER BY class_code"
+       }
+      ],
+      "vgi.executable_examples": [
+       {
+        "description": "Catchment land cover on bundled synthetic data",
+        "sql": "SELECT sum(area_m2), min(coverage_fraction) FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status='ok'))",
+        "expected_result": [
+         [
+          4900.0,
+          1.0
+         ]
+        ]
+       },
+       {
+        "description": "Land cover of the intervening drainage between a mid-valley gauge and the valley outlet: per class, outlet catchment area minus the nested upstream gauge's catchment area (1,500 m2 of class 10 and 1,800 m2 of class 20)",
+        "sql": "WITH gauges AS (SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0), ('mid', 500035.0, 4100035.0)) AS g(station_id, x, y)), cover AS (SELECT station_id, class_code, area_m2 FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM gauges)) WHERE status = 'ok'))) SELECT class_code, sum(area_m2) FILTER (WHERE station_id = 'outlet') AS outlet_area_m2, sum(area_m2) FILTER (WHERE station_id = 'mid') AS upstream_gauge_area_m2, outlet_area_m2 - upstream_gauge_area_m2 AS intervening_area_m2 FROM cover GROUP BY class_code ORDER BY class_code",
+        "expected_result": [
+         [
+          10,
+          2100.0,
+          600.0,
+          1500.0
+         ],
+         [
+          20,
+          2800.0,
+          1000.0,
+          1800.0
+         ]
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "GIS",
+       "geospatial",
+       "hydrology",
+       "analysis",
+       "Arrow",
+       "SQL"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "station_id",
+        "type": "VARCHAR",
+        "description": "Caller-owned station identity."
+       },
+       {
+        "name": "class_code",
+        "type": "BIGINT",
+        "description": "Integer land-cover class; NULL if the polygon has no valid raster data."
+       },
+       {
+        "name": "pixel_count",
+        "type": "BIGINT",
+        "description": "Valid cell centres inside the catchment for this class."
+       },
+       {
+        "name": "area_m2",
+        "type": "DOUBLE",
+        "description": "Class pixel count times source raster cell area, square metres; pixel-centre approximation."
+       },
+       {
+        "name": "fraction_of_valid",
+        "type": "DOUBLE",
+        "description": "This class's share of valid observed catchment pixels."
+       },
+       {
+        "name": "coverage_fraction",
+        "type": "DOUBLE",
+        "description": "Fraction of all catchment grid centres with valid land-cover observations."
+       },
+       {
+        "name": "status",
+        "type": "VARCHAR",
+        "description": "ok or no_data; unknown land cover is not classified as a real category."
+       }
+      ],
+      "vgi.title": "Catchment land cover"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Rows containing station_id and valid polygon geometry_wkb, such as successful catchments results.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "geometry_crs",
+       "type": "VARCHAR",
+       "description": "CRS of input catchment WKB; use the catchment's dem_crs.",
+       "default": "\"EPSG:32618\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_pixels",
+       "type": "BIGINT",
+       "description": "Maximum cells in one catchment's land-cover bounding window.",
+       "default": "2000000",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "raster",
+       "type": "VARCHAR",
+       "description": "Categorical land-cover GeoTIFF with projected metre coordinates and declared nodata.",
+       "default": "\"demo://landcover.tif\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT sum(area_m2), min(coverage_fraction) FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status='ok'))",
+      "WITH gauges AS (SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0), ('mid', 500035.0, 4100035.0)) AS g(station_id, x, y)), cover AS (SELECT station_id, class_code, area_m2 FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM gauges)) WHERE status = 'ok'))) SELECT class_code, sum(area_m2) FILTER (WHERE station_id = 'outlet') AS outlet_area_m2, sum(area_m2) FILTER (WHERE station_id = 'mid') AS upstream_gauge_area_m2, outlet_area_m2 - upstream_gauge_area_m2 AS intervening_area_m2 FROM cover GROUP BY class_code ORDER BY class_code",
+      "SELECT sum(area_m2), min(coverage_fraction) FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0)) AS gauges(station_id, x, y))) WHERE status='ok'));",
+      "WITH gauges AS (SELECT * FROM (VALUES ('outlet', 500035.0, 4100005.0), ('mid', 500035.0, 4100035.0)) AS g(station_id, x, y)), cover AS (SELECT station_id, class_code, area_m2 FROM hydrology.main.landcover((SELECT station_id, geometry_wkb FROM hydrology.main.catchments((SELECT * FROM gauges)) WHERE status = 'ok'))) SELECT class_code, sum(area_m2) FILTER (WHERE station_id = 'outlet') AS outlet_area_m2, sum(area_m2) FILTER (WHERE station_id = 'mid') AS upstream_gauge_area_m2, outlet_area_m2 - upstream_gauge_area_m2 AS intervening_area_m2 FROM cover GROUP BY class_code ORDER BY class_code;"
+     ],
+     "result_columns": [
+      {
+       "name": "station_id",
+       "type": "VARCHAR",
+       "description": "Caller-owned station identity."
+      },
+      {
+       "name": "class_code",
+       "type": "BIGINT",
+       "description": "Integer land-cover class; NULL if the polygon has no valid raster data."
+      },
+      {
+       "name": "pixel_count",
+       "type": "BIGINT",
+       "description": "Valid cell centres inside the catchment for this class."
+      },
+      {
+       "name": "area_m2",
+       "type": "DOUBLE",
+       "description": "Class pixel count times source raster cell area, square metres; pixel-centre approximation."
+      },
+      {
+       "name": "fraction_of_valid",
+       "type": "DOUBLE",
+       "description": "This class's share of valid observed catchment pixels."
+      },
+      {
+       "name": "coverage_fraction",
+       "type": "DOUBLE",
+       "description": "Fraction of all catchment grid centres with valid land-cover observations."
+      },
+      {
+       "name": "status",
+       "type": "VARCHAR",
+       "description": "ok or no_data; unknown land cover is not classified as a real category."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 0,
+  "views": 0,
+  "scalar_functions": 0,
+  "table_functions": 2,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 4,
+  "executable_examples": 4,
+  "agent_tasks": 3,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 100,
+  "level": "L1"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 4,
+  "passed": 4,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-hydrology@v0.3.1 vgi-hydrology-worker",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-07T02:31:15+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

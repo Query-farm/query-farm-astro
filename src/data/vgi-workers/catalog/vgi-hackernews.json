@@ -1,0 +1,2794 @@
+{
+ "slug": "hackernews",
+ "repo": "vgi-hackernews",
+ "repo_url": "https://github.com/Query-farm/vgi-hackernews",
+ "catalog": "hackernews",
+ "language": "Python",
+ "title": "Hacker News API",
+ "tagline": "Hacker News as DuckDB tables — front page, stories, comment threads and users. A read-only VGI worker by Query.Farm",
+ "subtitle": "Front-page rankings, stories, comment threads and user profiles from the public Hacker News API.",
+ "summary": "Hacker News front page, stories, comment threads and user profiles, read live from the official API",
+ "doc_md": "[Hacker News](https://news.ycombinator.com) is a link-sharing and discussion site run by Y Combinator. Members submit stories — links, Ask HN questions, Show HN launches, job ads — and discuss them in threaded comments; votes decide what reaches the front page.\n\n### How the data is shaped\n\nEverything posted is an *item* with a numeric id: stories, comments, polls, poll options and jobs share one id sequence and one set of columns. Items point at each other by id — a comment names its `parent`, a story lists its replies in `kids` — so reading a discussion means following ids, which the thread function does for you.\n\n### Freshness and cost\n\nThis is the live site through its official API, not an archive: every query reads the current state, and nothing is cached unless you ask. The API has no search and no batch endpoint, so each item costs one request; requests run 32 at a time and rows stream in pages, so a `LIMIT` stops early. A whole ranking reads in a second or two, a large thread in a few seconds.\n\n### Access\n\nThe API is public and unauthenticated, and this worker only reads. Content belongs to its authors.",
+ "keywords": [
+  "hacker news",
+  "hn",
+  "ycombinator",
+  "tech news",
+  "front page",
+  "comments",
+  "discussion",
+  "karma"
+ ],
+ "categories": [
+  "Story Rankings",
+  "Items & Threads",
+  "Users",
+  "Live Changes"
+ ],
+ "topics": [
+  "apache-arrow",
+  "arrow",
+  "duckdb",
+  "hacker-news",
+  "hackernews",
+  "query-farm",
+  "sql",
+  "vgi",
+  "ycombinator"
+ ],
+ "license": "MIT",
+ "source_url": "https://github.com/Query-farm/vgi-hackernews",
+ "release": {
+  "tag": "v0.4.0",
+  "published_at": "2026-11-25T18:31:02Z",
+  "assets": [],
+  "versions": [
+   "v0.4.0",
+   "v0.3.2",
+   "v0.3.1",
+   "v0.3.0",
+   "v0.2.0",
+   "v0.1.2",
+   "v0.1.1",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-hackernews",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-hackernews@v0.4.0 vgi-hackernews",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-hackernews@v0.4.0 vgi-hackernews",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-hackernews@v0.4.0 vgi-hackernews",
+  "script": "vgi-hackernews"
+ },
+ "readme_sql": "ATTACH 'hackernews' (TYPE vgi,\n  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-hackernews vgi-hackernews');\n\n-- The front page, right now\nSELECT rank, title, score, descendants AS comments\nFROM (SELECT * FROM hackernews.top_stories LIMIT 30) ORDER BY rank;\n\n-- The whole discussion under today's #1 story, in the order the site shows it\nSELECT depth, author, hackernews.html_to_text(text) AS comment\nFROM hackernews.comments((SELECT id FROM hackernews.top_stories WHERE rank = 1))\nWHERE NOT deleted ORDER BY path;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": "an_old_item_is_stable",
+   "description": "Item 8863 is Dropbox's 2007 launch post; its title and author never change.",
+   "sql": "SELECT title, author, type FROM hackernews.main.item(8863);"
+  },
+  {
+   "title": "an_unassigned_id_is_no_row",
+   "description": "An id with no item behind it returns nothing rather than an error.",
+   "sql": "SELECT count(*) FROM hackernews.main.item(999999999999);"
+  },
+  {
+   "title": "unix_time_becomes_a_timestamp",
+   "description": "created_at is a real instant: pg's account dates from 1160418092 in Unix time.",
+   "sql": "SELECT username, CAST(epoch(created_at) AS BIGINT) FROM hackernews.main.user('pg');"
+  },
+  {
+   "title": "a_poll_lists_its_options",
+   "description": "A poll carries the ids of its options in parts.",
+   "sql": "SELECT type, len(parts) FROM hackernews.main.item(126809);"
+  },
+  {
+   "title": "a_thread_is_rooted_and_nested",
+   "description": "Every comment in a thread names its root, and the walk starts at depth 1.",
+   "sql": "SELECT bool_and(root_id = 8863), min(depth), bool_and(len(path) = depth) FROM hackernews.main.comments(8863);"
+  },
+  {
+   "title": "a_depth_cap_stops_the_walk",
+   "description": "max_depth => 1 returns exactly the story's direct replies.",
+   "sql": "SELECT (SELECT count(*) FROM hackernews.main.comments(8863, max_depth => 1)) = (SELECT len(kids) FROM hackernews.main.item(8863));"
+  },
+  {
+   "title": "a_limit_stops_a_ranking_early",
+   "description": "A ranking streams in pages, so a LIMIT yields its rows without reading the rest.",
+   "sql": "SELECT count(*) FROM (SELECT id FROM hackernews.main.top_stories LIMIT 30);"
+  },
+  {
+   "title": "ranks_are_dense_from_one",
+   "description": "A list's ranks run 1..n with no gaps or repeats.",
+   "sql": "SELECT min(rank) = 1 AND max(rank) = count(*) AND count(DISTINCT rank) = count(*) FROM hackernews.main.job_stories;"
+  },
+  {
+   "title": "html_is_decoded",
+   "description": "html_to_text decodes entities and drops markup.",
+   "sql": "SELECT hackernews.main.html_to_text('Don&#x27;t <i>panic</i> &amp; carry on');"
+  },
+  {
+   "title": "the_site_has_tens_of_millions_of_items",
+   "description": "max_item is the newest id, and ids are assigned in sequence.",
+   "sql": "SELECT id > 40000000 FROM hackernews.main.max_item;"
+  },
+  {
+   "title": null,
+   "description": "The front page right now, with each story's discussion size",
+   "sql": "SELECT rank, title, score, descendants AS comments FROM hackernews.main.top_stories ORDER BY rank LIMIT 30"
+  },
+  {
+   "title": null,
+   "description": "Which sites dominate the front page",
+   "sql": "SELECT regexp_extract(url, '^https?://(?:www\\.)?([^/]+)', 1) AS site, count(*) AS stories FROM hackernews.main.top_stories WHERE url IS NOT NULL GROUP BY site ORDER BY stories DESC, site LIMIT 15"
+  },
+  {
+   "title": null,
+   "description": "Read the whole discussion of the current top story, as displayed",
+   "sql": "SELECT depth, author, hackernews.main.html_to_text(text) AS comment FROM hackernews.main.comments((SELECT id FROM hackernews.main.top_stories WHERE rank = 1)) WHERE NOT deleted ORDER BY path"
+  },
+  {
+   "title": null,
+   "description": "The karma of each front-page poster",
+   "sql": "SELECT s.rank, s.author, u.karma FROM (SELECT rank, author FROM hackernews.main.top_stories WHERE rank <= 30) s, LATERAL hackernews.main.user(s.author, cache_ttl => 300) u ORDER BY s.rank"
+  },
+  {
+   "title": null,
+   "description": "Front-page stories the change feed lists as active right now (new votes, replies or edits), with their current score and comment count",
+   "sql": "SELECT t.rank, t.title, u.score, u.descendants AS comments FROM hackernews.main.top_stories t JOIN hackernews.main.updated_items u USING (id) ORDER BY t.rank"
+  },
+  {
+   "title": null,
+   "description": "The busiest commenters among the newest 300 items site-wide, with their karma and account age",
+   "sql": "SELECT r.author, count(*) AS comments, u.karma, u.created_at AS joined FROM (SELECT author FROM hackernews.main.recent_items(300) WHERE type = 'comment' AND author IS NOT NULL) r, LATERAL hackernews.main.user(r.author, cache_ttl => 300) u GROUP BY r.author, u.karma, u.created_at ORDER BY comments DESC, r.author LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "Who and what a user's latest comments were replying to",
+   "sql": "SELECT c.created_at, p.type AS replying_to, p.author AS to_whom, coalesce(p.title, hackernews.main.html_to_text(p.text)) AS what FROM (SELECT * FROM hackernews.main.submissions('dang') LIMIT 20) c, LATERAL hackernews.main.item(c.parent) p WHERE c.type = 'comment' ORDER BY c.created_at DESC"
+  },
+  {
+   "title": null,
+   "description": "Recently active users, by karma",
+   "sql": "SELECT username, karma, created_at, len(submitted) AS posts FROM hackernews.main.updated_users ORDER BY karma DESC"
+  },
+  {
+   "title": null,
+   "description": "The newest item on the site, fetched in full",
+   "sql": "SELECT i.type, i.author, i.created_at FROM hackernews.main.max_item m, LATERAL hackernews.main.item(m.id) i"
+  },
+  {
+   "title": null,
+   "description": "Current job ads, newest first",
+   "sql": "SELECT title, url, created_at FROM hackernews.main.job_stories ORDER BY created_at DESC"
+  },
+  {
+   "title": null,
+   "description": "The Show HN launches getting the strongest response",
+   "sql": "SELECT title, url, score, descendants AS comments FROM hackernews.main.show_stories ORDER BY score DESC LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "Which stories are gaining activity right now",
+   "sql": "SELECT title, score, descendants AS comments FROM hackernews.main.updated_items WHERE type = 'story' ORDER BY score DESC"
+  },
+  {
+   "title": null,
+   "description": "The first page of Hacker News, stories only",
+   "sql": "SELECT rank, title, score, descendants AS comments FROM hackernews.main.top_stories WHERE type = 'story' ORDER BY rank LIMIT 30"
+  },
+  {
+   "title": null,
+   "description": "The Ask HN questions drawing the most answers",
+   "sql": "SELECT title, descendants AS answers, hackernews.main.html_to_text(text) AS question FROM hackernews.main.ask_stories ORDER BY answers DESC LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "The ten highest-scoring stories of the last few days",
+   "sql": "SELECT title, score, descendants AS comments FROM hackernews.main.best_stories ORDER BY score DESC LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "The newest submissions that are already drawing votes",
+   "sql": "SELECT title, author, score, created_at FROM hackernews.main.new_stories WHERE score > 1 ORDER BY created_at DESC LIMIT 20"
+  },
+  {
+   "title": null,
+   "description": "Paul Graham's account",
+   "sql": "SELECT username, created_at, karma, len(submitted) AS posts FROM hackernews.main.user('pg')"
+  },
+  {
+   "title": null,
+   "description": "Karma of the people who posted today's front page",
+   "sql": "SELECT s.rank, s.author, u.karma, u.created_at AS joined FROM (SELECT rank, author FROM hackernews.main.top_stories WHERE rank <= 30) s, LATERAL hackernews.main.user(s.author, cache_ttl => 300) u ORDER BY s.rank"
+  },
+  {
+   "title": null,
+   "description": "Recently changed items, grouped by kind",
+   "sql": "SELECT type, count(*) AS changed FROM hackernews.main.updated_items() GROUP BY type ORDER BY changed DESC"
+  },
+  {
+   "title": null,
+   "description": "Paul Graham's highest-scoring stories among his latest 200 posts",
+   "sql": "SELECT title, score, created_at FROM (SELECT * FROM hackernews.main.submissions('pg') LIMIT 200) WHERE type = 'story' ORDER BY score DESC LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "What a user has been commenting on lately",
+   "sql": "SELECT created_at, parent, hackernews.main.html_to_text(text) AS comment FROM (SELECT * FROM hackernews.main.submissions('dang') LIMIT 20) WHERE type = 'comment' ORDER BY created_at DESC"
+  },
+  {
+   "title": null,
+   "description": "The Dropbox launch post, from 2007",
+   "sql": "SELECT title, author, created_at, url FROM hackernews.main.item(8863)"
+  },
+  {
+   "title": null,
+   "description": "The top-level comments on the current number one story, in display order",
+   "sql": "SELECT k.position, c.author, hackernews.main.html_to_text(c.text) AS comment FROM (SELECT unnest(kids) AS kid, generate_subscripts(kids, 1) AS position FROM hackernews.main.top_stories WHERE rank = 1) k, LATERAL hackernews.main.item(k.kid) c ORDER BY k.position"
+  },
+  {
+   "title": null,
+   "description": "How a poll's votes split across its options",
+   "sql": "SELECT o.text AS option, o.score AS votes FROM (SELECT unnest(parts) AS part FROM hackernews.main.item(126809)) p, LATERAL hackernews.main.item(p.part) o ORDER BY votes DESC"
+  },
+  {
+   "title": null,
+   "description": "Active users, by karma",
+   "sql": "SELECT username, karma, len(submitted) AS posts FROM hackernews.main.updated_users() ORDER BY karma DESC"
+  },
+  {
+   "title": null,
+   "description": "The first page of Hacker News as it stands right now",
+   "sql": "SELECT rank, title, score, descendants AS comments FROM hackernews.main.stories('top') ORDER BY rank LIMIT 30"
+  },
+  {
+   "title": null,
+   "description": "Stories on both the front page and the best list",
+   "sql": "SELECT t.rank AS top_rank, b.rank AS best_rank, t.title FROM hackernews.main.stories('top') t JOIN hackernews.main.stories('best') b USING (id) ORDER BY t.rank"
+  },
+  {
+   "title": null,
+   "description": "What has been posted in the last few hundred items, by type",
+   "sql": "SELECT type, count(*) AS items, min(created_at) AS since FROM hackernews.main.recent_items(500) GROUP BY type ORDER BY items DESC"
+  },
+  {
+   "title": null,
+   "description": "The newest stories submitted anywhere on the site",
+   "sql": "SELECT id, title, author, created_at FROM hackernews.main.recent_items(1000) WHERE type = 'story' ORDER BY id DESC"
+  },
+  {
+   "title": null,
+   "description": "How many items have ever been posted",
+   "sql": "SELECT id AS items_posted FROM hackernews.main.max_item()"
+  },
+  {
+   "title": null,
+   "description": "The Dropbox launch thread, read top to bottom",
+   "sql": "SELECT depth, author, hackernews.main.html_to_text(text) AS comment FROM hackernews.main.comments(8863) WHERE NOT deleted AND NOT dead ORDER BY path"
+  },
+  {
+   "title": null,
+   "description": "Who talked most in the discussion of the current top story",
+   "sql": "SELECT author, count(*) AS comments FROM hackernews.main.comments((SELECT id FROM hackernews.main.top_stories WHERE rank = 1)) WHERE author IS NOT NULL GROUP BY author ORDER BY comments DESC, author LIMIT 10"
+  },
+  {
+   "title": null,
+   "description": "How many direct replies each of the top five stories has drawn",
+   "sql": "SELECT s.rank, s.title, count(c.id) AS replies FROM (SELECT rank, id, title FROM hackernews.main.top_stories WHERE rank <= 5) s, LATERAL hackernews.main.comments(s.id, max_depth => 1) c GROUP BY s.rank, s.title ORDER BY s.rank"
+  },
+  {
+   "title": null,
+   "description": "Decode a snippet of comment HTML",
+   "sql": "SELECT hackernews.main.html_to_text('Don&#x27;t <i>panic</i> &amp; carry on') AS plain"
+  },
+  {
+   "title": null,
+   "description": "Search comment text on a thread without tripping over HTML entities",
+   "sql": "SELECT id, author FROM hackernews.main.comments(8863) WHERE hackernews.main.html_to_text(text) ILIKE '%don''t%' ORDER BY path"
+  }
+ ],
+ "agent_tasks": [
+  "What are the titles of the five stories at the top of the Hacker News front page right now, in order?",
+  "Which three stories were submitted to Hacker News most recently? Give their titles and authors.",
+  "How many stories are on the Hacker News front page and on its 'best' list at the same time?",
+  "Which story on Hacker News' 'best' list has the highest score at the moment?",
+  "Of the Ask HN questions currently listed, which one has drawn the most comments?",
+  "What is the highest-scoring Show HN post currently listed on Hacker News?",
+  "Which job ads are listed on Hacker News right now? Give their titles.",
+  "Hacker News item 8863 is Dropbox's launch post. What was its title, and who posted it?",
+  "Hacker News item 126809 is a poll. How many votes did each of its options get, most first?",
+  "Who wrote the most comments in the discussion under Hacker News item 8863?",
+  "In the discussion under Hacker News item 8863, how many comments contain the word \"don't\"?",
+  "How many different people who commented in the discussion under Hacker News item 8863 (Dropbox's launch post) already had their account before that post was submitted? Answer with a single count.",
+  "Among the people who replied directly to Hacker News item 8863 (top-level comments only), whose account is the oldest? Give just the username.",
+  "In what year did the Hacker News user pg create their account?",
+  "Of the 100 most recent posts by the Hacker News user pg, how many are stories rather than comments?",
+  "Among the last 300 items posted anywhere on Hacker News, are there more comments than stories?",
+  "Which kinds of item (story, comment, and so on) appear in Hacker News' feed of recently changed items right now?",
+  "Among the Hacker News user profiles that changed most recently, does anyone have more than 1,000 karma?",
+  "Roughly how many items have ever been posted to Hacker News, in whole millions rounded down?"
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Live, read-only Hacker News data from the public Firebase API — no credentials required",
+   "tags": {
+    "domain": "tech-news",
+    "provider": "hacker-news",
+    "vgi.categories": [
+     {
+      "name": "rankings",
+      "title": "Story Rankings",
+      "description": "The ranked lists behind the site's pages: front page, newest, best, Ask HN, Show HN, jobs.",
+      "keywords": [
+       "front page",
+       "top stories",
+       "ranking",
+       "ask hn",
+       "show hn",
+       "jobs"
+      ]
+     },
+     {
+      "name": "items",
+      "title": "Items & Threads",
+      "description": "Single stories and comments by id, whole discussion trees, and the newest posts site-wide.",
+      "keywords": [
+       "item",
+       "story",
+       "comment",
+       "thread",
+       "discussion",
+       "poll"
+      ]
+     },
+     {
+      "name": "users",
+      "title": "Users",
+      "description": "Public profiles, karma and the history of what each person has posted.",
+      "keywords": [
+       "user",
+       "profile",
+       "karma",
+       "author",
+       "submissions"
+      ]
+     },
+     {
+      "name": "changes",
+      "title": "Live Changes",
+      "description": "What the site's change feed reports as having moved in the last few moments.",
+      "keywords": [
+       "updates",
+       "changes",
+       "activity",
+       "live"
+      ]
+     }
+    ],
+    "vgi.doc_llm": "The whole read-only Hacker News API in one schema. The ranking tables need no arguments and are the way in: each row is a story with its id, author and score. From there an item id opens the discussion under it or any single item, and an author opens that person's profile and history. Item, user and thread lookups accept a subquery or a correlated LATERAL column; a user's full history and the newest items stream in pages and take a literal argument.",
+    "vgi.doc_md": "One schema holding everything the Hacker News API offers.\n\n### Finding your way in\n\nStart from a ranking: they are ordinary tables, one per page of the site, each row a story in rank order. A story's `id` leads into its discussion, and its `author` to the poster's profile.\n\n### Two shapes of function\n\nLookups by key — one item, one user, one comment thread — are *blended*: pass a literal or a scalar subquery, or join them to a column with `LATERAL`, and every key in the batch is fetched concurrently. That is how to follow a list of ids such as a story's `kids` or a poll's `parts`, and how to read the thread under a story another query found.\n\nWalks with no useful bound — a user's whole posting history, the newest items on the site — are *streaming scans*: they emit a page at a time so a `LIMIT` stops them. DuckDB does not allow a subquery or a column as an ordinary table function's argument, so these take a literal.\n\n### HTML and time\n\nComment bodies and profile text are HTML with every special character escaped, so an apostrophe is stored as `&#x27;`. Decode with `html_to_text()` before searching them. Times arrive from the API as Unix seconds and are returned as UTC instants.",
+    "vgi.example_queries": [
+     {
+      "description": "The front page right now, with each story's discussion size",
+      "sql": "SELECT rank, title, score, descendants AS comments FROM hackernews.main.top_stories ORDER BY rank LIMIT 30"
+     },
+     {
+      "description": "Which sites dominate the front page",
+      "sql": "SELECT regexp_extract(url, '^https?://(?:www\\.)?([^/]+)', 1) AS site, count(*) AS stories FROM hackernews.main.top_stories WHERE url IS NOT NULL GROUP BY site ORDER BY stories DESC, site LIMIT 15"
+     },
+     {
+      "description": "Read the whole discussion of the current top story, as displayed",
+      "sql": "SELECT depth, author, hackernews.main.html_to_text(text) AS comment FROM hackernews.main.comments((SELECT id FROM hackernews.main.top_stories WHERE rank = 1)) WHERE NOT deleted ORDER BY path"
+     },
+     {
+      "description": "The karma of each front-page poster",
+      "sql": "SELECT s.rank, s.author, u.karma FROM (SELECT rank, author FROM hackernews.main.top_stories WHERE rank <= 30) s, LATERAL hackernews.main.user(s.author, cache_ttl => 300) u ORDER BY s.rank"
+     },
+     {
+      "description": "Front-page stories the change feed lists as active right now (new votes, replies or edits), with their current score and comment count",
+      "sql": "SELECT t.rank, t.title, u.score, u.descendants AS comments FROM hackernews.main.top_stories t JOIN hackernews.main.updated_items u USING (id) ORDER BY t.rank"
+     },
+     {
+      "description": "The busiest commenters among the newest 300 items site-wide, with their karma and account age",
+      "sql": "SELECT r.author, count(*) AS comments, u.karma, u.created_at AS joined FROM (SELECT author FROM hackernews.main.recent_items(300) WHERE type = 'comment' AND author IS NOT NULL) r, LATERAL hackernews.main.user(r.author, cache_ttl => 300) u GROUP BY r.author, u.karma, u.created_at ORDER BY comments DESC, r.author LIMIT 10"
+     },
+     {
+      "description": "Who and what a user's latest comments were replying to",
+      "sql": "SELECT c.created_at, p.type AS replying_to, p.author AS to_whom, coalesce(p.title, hackernews.main.html_to_text(p.text)) AS what FROM (SELECT * FROM hackernews.main.submissions('dang') LIMIT 20) c, LATERAL hackernews.main.item(c.parent) p WHERE c.type = 'comment' ORDER BY c.created_at DESC"
+     }
+    ],
+    "vgi.keywords": [
+     "hacker news",
+     "stories",
+     "comments",
+     "users",
+     "rankings",
+     "threads"
+    ],
+    "vgi.title": "Hacker News Live Data"
+   },
+   "tables": [
+    {
+     "name": "updated_users",
+     "kind": "table",
+     "comment": "User profiles Hacker News reports as just changed, usually because their karma moved",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "changes",
+      "vgi.doc_llm": "The user profiles Hacker News' change feed lists at this moment, each in its current state. A profile changes whenever its karma does, so this is a sample of whose posts are being voted on right now. A few dozen rows; for a specific person use `user()`.",
+      "vgi.doc_md": "The profile half of the API's change feed, hydrated.\n\n### A sample, not a directory\n\nThe API cannot list users; this feed and item authors are the only ways to discover usernames. It lists a few dozen recently changed profiles, turning over within minutes.\n\n### Payload\n\nEach row carries the user's whole `submitted` list, which for a long-standing account is thousands of ids.",
+      "vgi.example_queries": [
+       {
+        "description": "Recently active users, by karma",
+        "sql": "SELECT username, karma, created_at, len(submitted) AS posts FROM hackernews.main.updated_users ORDER BY karma DESC"
+       }
+      ],
+      "vgi.keywords": [
+       "updates",
+       "users",
+       "profiles",
+       "karma",
+       "active"
+      ],
+      "vgi.title": "Recently Changed Users"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "comment": "1-based position in the change feed as served; the feed is a rolling window of recent profile changes, not a ranking.",
+       "nullable": false
+      },
+      {
+       "name": "username",
+       "type": "VARCHAR",
+       "comment": "Unique, case-sensitive username (the API's user `id`); what author holds on an item.",
+       "nullable": false
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the account was created, as a UTC instant.",
+       "nullable": true
+      },
+      {
+       "name": "karma",
+       "type": "BIGINT",
+       "comment": "Karma points (roughly the upvotes the user's stories and comments have received, less their downvotes).",
+       "nullable": true
+      },
+      {
+       "name": "about",
+       "type": "VARCHAR",
+       "comment": "Self-description from the profile, as HTML. NULL when blank.",
+       "nullable": true
+      },
+      {
+       "name": "submitted",
+       "type": "BIGINT[]",
+       "comment": "Ids of every story, comment, poll and job the user has posted, newest first. Can run to tens of thousands of ids; submissions() hydrates them a page at a time.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "UNIQUE (rank)",
+      "PRIMARY KEY (username)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT username, karma, len(submitted) AS posts FROM hackernews.main.updated_users() ORDER BY karma DESC"
+     ]
+    },
+    {
+     "name": "max_item",
+     "kind": "table",
+     "comment": "The id of the newest item on Hacker News, as a single row",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "items",
+      "vgi.doc_llm": "One row holding the newest item id on Hacker News. Because every story and comment takes the next id in sequence, it doubles as a running count of everything ever posted, and the difference between two readings is how much was posted in between.",
+      "vgi.doc_md": "A single row, a single column.\n\n### Uses\n\nIds are assigned in one sequence across all item types, so this is both the newest item and the size of the site. `recent_items()` walks back from it, which is usually the easier way to read what it points at.",
+      "vgi.example_queries": [
+       {
+        "description": "The newest item on the site, fetched in full",
+        "sql": "SELECT i.type, i.author, i.created_at FROM hackernews.main.max_item m, LATERAL hackernews.main.item(m.id) i"
+       }
+      ],
+      "vgi.keywords": [
+       "max item",
+       "newest",
+       "item count",
+       "latest id"
+      ],
+      "vgi.title": "Newest Item Id"
+     },
+     "columns": [
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "comment": "Largest item id assigned so far, so the id of the newest item on the site. Ids are handed out in sequence, which also makes it a running count of everything posted.",
+       "nullable": false
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT id AS items_posted FROM hackernews.main.max_item()"
+     ]
+    },
+    {
+     "name": "job_stories",
+     "kind": "table",
+     "comment": "Job ads from Y Combinator companies currently on the Hacker News jobs page",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "rankings",
+      "vgi.doc_llm": "The job ads currently on the site's jobs page, posted by Y Combinator companies. Each is a job item: the role is in `title`, the details in `url` or `text`. Jobs cannot be voted on or discussed, so `score` carries no signal and `descendants` is NULL. Monthly 'Who is hiring?' threads are ordinary stories, not these.",
+      "vgi.doc_md": "Up to 200 job ads, as the jobs page ranks them; usually a few dozen.\n\n### Not the hiring threads\n\nThe monthly 'Ask HN: Who is hiring?' threads, where any company can post, are stories with the ads in their comments. This list is only the ads YC companies place directly.\n\n### Cost\n\nRows stream in rank order, 100 per batch and one request per story, so a `LIMIT` reads only what it returns; an `ORDER BY` reads the whole list first.",
+      "vgi.example_queries": [
+       {
+        "description": "Current job ads, newest first",
+        "sql": "SELECT title, url, created_at FROM hackernews.main.job_stories ORDER BY created_at DESC"
+       }
+      ],
+      "vgi.keywords": [
+       "hacker news",
+       "stories",
+       "ranking",
+       "jobs",
+       "hiring",
+       "careers",
+       "ycombinator"
+      ],
+      "vgi.title": "Jobs"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "comment": "1-based position in the list when it was read; 1 is the top slot. Positions move from one read to the next, so the rank is a snapshot, not an identity.",
+       "nullable": false
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "comment": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to.",
+       "nullable": false
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "comment": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories.",
+       "nullable": true
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "comment": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds).",
+       "nullable": true
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "comment": "Headline of a story, poll or job, as plain text. NULL for comments and poll options.",
+       "nullable": true
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "comment": "Address a link story points to. NULL for text posts such as Ask HN, and for comments.",
+       "nullable": true
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "comment": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body.",
+       "nullable": true
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "comment": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish.",
+       "nullable": true
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "comment": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "comment": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment.",
+       "nullable": true
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "comment": "For a poll option, the item id of the poll (its parent). NULL otherwise.",
+       "nullable": true
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "comment": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none.",
+       "nullable": true
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "comment": "For a poll, the ids of its options in display order. NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "comment": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL.",
+       "nullable": true
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "comment": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "UNIQUE (rank)",
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "show_stories",
+     "kind": "table",
+     "comment": "Show HN posts currently listed: things members have built, as the Show HN page ranks them",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "rankings",
+      "vgi.doc_llm": "The Show HN posts the site's 'show' page lists right now — projects, products and demos members have built and want feedback on. The launch link is in `url` and any write-up in `text`; the feedback is the discussion under each `id`.",
+      "vgi.doc_md": "Up to 200 Show HN posts, in the ranking of the site's 'show' page.\n\n### What counts\n\nShow HN is for something the poster made that others can try, so this is a live sample of what people are launching. Titles start with 'Show HN:'.\n\n### Cost\n\nRows stream in rank order, 100 per batch and one request per story, so a `LIMIT` reads only what it returns; an `ORDER BY` reads the whole list first.",
+      "vgi.example_queries": [
+       {
+        "description": "The Show HN launches getting the strongest response",
+        "sql": "SELECT title, url, score, descendants AS comments FROM hackernews.main.show_stories ORDER BY score DESC LIMIT 10"
+       }
+      ],
+      "vgi.keywords": [
+       "hacker news",
+       "stories",
+       "ranking",
+       "show hn",
+       "launches",
+       "projects"
+      ],
+      "vgi.title": "Show HN"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "comment": "1-based position in the list when it was read; 1 is the top slot. Positions move from one read to the next, so the rank is a snapshot, not an identity.",
+       "nullable": false
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "comment": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to.",
+       "nullable": false
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "comment": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories.",
+       "nullable": true
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "comment": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds).",
+       "nullable": true
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "comment": "Headline of a story, poll or job, as plain text. NULL for comments and poll options.",
+       "nullable": true
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "comment": "Address a link story points to. NULL for text posts such as Ask HN, and for comments.",
+       "nullable": true
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "comment": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body.",
+       "nullable": true
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "comment": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish.",
+       "nullable": true
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "comment": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "comment": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment.",
+       "nullable": true
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "comment": "For a poll option, the item id of the poll (its parent). NULL otherwise.",
+       "nullable": true
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "comment": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none.",
+       "nullable": true
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "comment": "For a poll, the ids of its options in display order. NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "comment": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL.",
+       "nullable": true
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "comment": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "UNIQUE (rank)",
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "updated_items",
+     "kind": "table",
+     "comment": "Items Hacker News reports as just changed — new replies, votes, edits — in their current state",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "changes",
+      "vgi.doc_llm": "The stories and comments Hacker News' change feed lists at this moment, each in its current state. Reach for it to see what is active right now — threads gaining replies, stories gaining votes — as opposed to what is ranked. The feed is a short rolling window of a few dozen items, so it answers 'right now', not 'today'.",
+      "vgi.doc_md": "The item half of the API's change feed, hydrated.\n\n### What a change is\n\nThe feed says only that an item changed, not how: a reply adds to `kids`, a vote moves `score`, an edit rewrites `text`. To see motion, read twice and compare on `id`.\n\n### Size\n\nA few dozen rows, so one page of requests.",
+      "vgi.example_queries": [
+       {
+        "description": "Which stories are gaining activity right now",
+        "sql": "SELECT title, score, descendants AS comments FROM hackernews.main.updated_items WHERE type = 'story' ORDER BY score DESC"
+       },
+       {
+        "description": "Front-page stories the change feed lists as active right now (new votes, replies or edits), with their current score and comment count",
+        "sql": "SELECT t.rank, t.title, u.score, u.descendants AS comments FROM hackernews.main.top_stories t JOIN hackernews.main.updated_items u USING (id) ORDER BY t.rank"
+       }
+      ],
+      "vgi.keywords": [
+       "updates",
+       "changes",
+       "activity",
+       "live",
+       "items"
+      ],
+      "vgi.title": "Recently Changed Items"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "comment": "1-based position in the change feed as served; the feed is a rolling window of recent changes, not a ranking by importance.",
+       "nullable": false
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "comment": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to.",
+       "nullable": false
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "comment": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories.",
+       "nullable": true
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "comment": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds).",
+       "nullable": true
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "comment": "Headline of a story, poll or job, as plain text. NULL for comments and poll options.",
+       "nullable": true
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "comment": "Address a link story points to. NULL for text posts such as Ask HN, and for comments.",
+       "nullable": true
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "comment": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body.",
+       "nullable": true
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "comment": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish.",
+       "nullable": true
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "comment": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "comment": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment.",
+       "nullable": true
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "comment": "For a poll option, the item id of the poll (its parent). NULL otherwise.",
+       "nullable": true
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "comment": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none.",
+       "nullable": true
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "comment": "For a poll, the ids of its options in display order. NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "comment": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL.",
+       "nullable": true
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "comment": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "UNIQUE (rank)",
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT type, count(*) AS changed FROM hackernews.main.updated_items() GROUP BY type ORDER BY changed DESC"
+     ]
+    },
+    {
+     "name": "top_stories",
+     "kind": "table",
+     "comment": "The Hacker News front page ranking: up to 500 stories and job ads, in the order the site shows them",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "rankings",
+      "vgi.doc_llm": "What is on the Hacker News front page right now, in ranked order — the place to start for 'what is the tech world talking about today'. Rank 1 is the top slot and ranks 1-30 are the site's first page. Job ads are ranked here too; filter `type = 'story'` to drop them. Each `id` opens the story's discussion via `comments()`.",
+      "vgi.doc_md": "The ranking behind the site's home page, up to 500 deep.\n\n### What decides the order\n\nHacker News ranks by votes, decayed by age, and adjusted by moderators and flags — so a lower-scored new story can sit above a higher-scored old one. `rank` is the site's order; `score` is only one input to it.\n\n### Cost\n\nRows stream in rank order, 100 per batch and one request per story, so a `LIMIT` reads only what it returns; an `ORDER BY` reads the whole list first.",
+      "vgi.example_queries": [
+       {
+        "description": "The first page of Hacker News, stories only",
+        "sql": "SELECT rank, title, score, descendants AS comments FROM hackernews.main.top_stories WHERE type = 'story' ORDER BY rank LIMIT 30"
+       }
+      ],
+      "vgi.keywords": [
+       "hacker news",
+       "stories",
+       "ranking",
+       "front page",
+       "top",
+       "homepage"
+      ],
+      "vgi.title": "Front Page"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "comment": "1-based position in the list when it was read; 1 is the top slot. Positions move from one read to the next, so the rank is a snapshot, not an identity.",
+       "nullable": false
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "comment": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to.",
+       "nullable": false
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "comment": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories.",
+       "nullable": true
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "comment": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds).",
+       "nullable": true
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "comment": "Headline of a story, poll or job, as plain text. NULL for comments and poll options.",
+       "nullable": true
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "comment": "Address a link story points to. NULL for text posts such as Ask HN, and for comments.",
+       "nullable": true
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "comment": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body.",
+       "nullable": true
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "comment": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish.",
+       "nullable": true
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "comment": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "comment": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment.",
+       "nullable": true
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "comment": "For a poll option, the item id of the poll (its parent). NULL otherwise.",
+       "nullable": true
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "comment": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none.",
+       "nullable": true
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "comment": "For a poll, the ids of its options in display order. NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "comment": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL.",
+       "nullable": true
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "comment": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "UNIQUE (rank)",
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "ask_stories",
+     "kind": "table",
+     "comment": "Ask HN questions currently listed, as the Ask HN page ranks them",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "rankings",
+      "vgi.doc_llm": "The Ask HN questions the site's 'ask' page lists right now: members asking the community for advice, opinions or experiences. These are text posts — the question is in `text` (HTML) and `url` is NULL — and the answers are the discussion, which `comments()` returns.",
+      "vgi.doc_md": "Up to 200 Ask HN posts, in the ranking of the site's 'ask' page; usually far fewer.\n\n### Reading a question\n\nAn Ask HN post has no link: its body is in `text`, as HTML. Decode it with `html_to_text()`. Its answers are the thread under its `id`.\n\n### Cost\n\nRows stream in rank order, 100 per batch and one request per story, so a `LIMIT` reads only what it returns; an `ORDER BY` reads the whole list first.",
+      "vgi.example_queries": [
+       {
+        "description": "The Ask HN questions drawing the most answers",
+        "sql": "SELECT title, descendants AS answers, hackernews.main.html_to_text(text) AS question FROM hackernews.main.ask_stories ORDER BY answers DESC LIMIT 10"
+       }
+      ],
+      "vgi.keywords": [
+       "hacker news",
+       "stories",
+       "ranking",
+       "ask hn",
+       "questions",
+       "advice"
+      ],
+      "vgi.title": "Ask HN"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "comment": "1-based position in the list when it was read; 1 is the top slot. Positions move from one read to the next, so the rank is a snapshot, not an identity.",
+       "nullable": false
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "comment": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to.",
+       "nullable": false
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "comment": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories.",
+       "nullable": true
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "comment": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds).",
+       "nullable": true
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "comment": "Headline of a story, poll or job, as plain text. NULL for comments and poll options.",
+       "nullable": true
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "comment": "Address a link story points to. NULL for text posts such as Ask HN, and for comments.",
+       "nullable": true
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "comment": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body.",
+       "nullable": true
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "comment": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish.",
+       "nullable": true
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "comment": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "comment": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment.",
+       "nullable": true
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "comment": "For a poll option, the item id of the poll (its parent). NULL otherwise.",
+       "nullable": true
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "comment": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none.",
+       "nullable": true
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "comment": "For a poll, the ids of its options in display order. NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "comment": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL.",
+       "nullable": true
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "comment": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "UNIQUE (rank)",
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "best_stories",
+     "kind": "table",
+     "comment": "Hacker News' 'best' list: the highest-voted recent stories",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "rankings",
+      "vgi.doc_llm": "The highest-voted stories of the last few days, as the site's 'best' page ranks them. Reach for it for 'what did people like most this week', where the front page answers 'what is hot this hour'. Scores here run far higher than on the front page.",
+      "vgi.doc_md": "Hacker News' 'best' ranking — highest-voted recent links — typically 200 stories deep.\n\n### Versus the front page\n\nThe front page decays by age hour to hour; this list holds on to the strongest stories for days. Join the two on `id` to see which of today's front-page stories are also among the week's best.\n\n### Cost\n\nRows stream in rank order, 100 per batch and one request per story, so a `LIMIT` reads only what it returns; an `ORDER BY` reads the whole list first.",
+      "vgi.example_queries": [
+       {
+        "description": "The ten highest-scoring stories of the last few days",
+        "sql": "SELECT title, score, descendants AS comments FROM hackernews.main.best_stories ORDER BY score DESC LIMIT 10"
+       }
+      ],
+      "vgi.keywords": [
+       "hacker news",
+       "stories",
+       "ranking",
+       "best",
+       "highest voted",
+       "popular"
+      ],
+      "vgi.title": "Highest-Voted Recent Stories"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "comment": "1-based position in the list when it was read; 1 is the top slot. Positions move from one read to the next, so the rank is a snapshot, not an identity.",
+       "nullable": false
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "comment": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to.",
+       "nullable": false
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "comment": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories.",
+       "nullable": true
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "comment": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds).",
+       "nullable": true
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "comment": "Headline of a story, poll or job, as plain text. NULL for comments and poll options.",
+       "nullable": true
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "comment": "Address a link story points to. NULL for text posts such as Ask HN, and for comments.",
+       "nullable": true
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "comment": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body.",
+       "nullable": true
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "comment": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish.",
+       "nullable": true
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "comment": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "comment": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment.",
+       "nullable": true
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "comment": "For a poll option, the item id of the poll (its parent). NULL otherwise.",
+       "nullable": true
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "comment": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none.",
+       "nullable": true
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "comment": "For a poll, the ids of its options in display order. NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "comment": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL.",
+       "nullable": true
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "comment": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "UNIQUE (rank)",
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    },
+    {
+     "name": "new_stories",
+     "kind": "table",
+     "comment": "The 500 most recently submitted Hacker News stories, newest first",
+     "tags": {
+      "domain": "tech-news",
+      "provider": "hacker-news",
+      "vgi.category": "rankings",
+      "vgi.doc_llm": "The latest submissions to Hacker News, newest first, before voting has sorted them — what the site's 'new' page shows. Use it to catch a story the moment it is posted, or to see what is being submitted rather than what is popular. Most rows have a score of one or two; that is the point of the list.",
+      "vgi.doc_md": "Up to 500 of the most recent submissions, in the order the 'new' page lists them.\n\n### Turnover\n\nNew stories arrive every minute or so and the list holds roughly the last ten hours of them, so two reads a few minutes apart overlap only partly. Poll it, keyed on `id`, to follow everything submitted.\n\n### Cost\n\nRows stream in rank order, 100 per batch and one request per story, so a `LIMIT` reads only what it returns; an `ORDER BY` reads the whole list first.",
+      "vgi.example_queries": [
+       {
+        "description": "The newest submissions that are already drawing votes",
+        "sql": "SELECT title, author, score, created_at FROM hackernews.main.new_stories WHERE score > 1 ORDER BY created_at DESC LIMIT 20"
+       }
+      ],
+      "vgi.keywords": [
+       "hacker news",
+       "stories",
+       "ranking",
+       "new",
+       "newest",
+       "latest",
+       "submissions"
+      ],
+      "vgi.title": "Newest Submissions"
+     },
+     "columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "comment": "1-based position in the list when it was read; 1 is the top slot. Positions move from one read to the next, so the rank is a snapshot, not an identity.",
+       "nullable": false
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "comment": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to.",
+       "nullable": false
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "comment": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories.",
+       "nullable": true
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "comment": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items.",
+       "nullable": true
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "comment": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds).",
+       "nullable": true
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "comment": "Headline of a story, poll or job, as plain text. NULL for comments and poll options.",
+       "nullable": true
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "comment": "Address a link story points to. NULL for text posts such as Ask HN, and for comments.",
+       "nullable": true
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "comment": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body.",
+       "nullable": true
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "comment": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish.",
+       "nullable": true
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "comment": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "comment": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment.",
+       "nullable": true
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "comment": "For a poll option, the item id of the poll (its parent). NULL otherwise.",
+       "nullable": true
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "comment": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none.",
+       "nullable": true
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "comment": "For a poll, the ids of its options in display order. NULL for other item types.",
+       "nullable": true
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "comment": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL.",
+       "nullable": true
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "comment": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL.",
+       "nullable": true
+      }
+     ],
+     "constraints": [
+      "UNIQUE (rank)",
+      "PRIMARY KEY (id)"
+     ],
+     "estimated_size": 0
+    }
+   ],
+   "functions": [
+    {
+     "name": "user",
+     "kind": "table",
+     "comment": "Look up a Hacker News user's public profile and karma by username",
+     "tags": {
+      "vgi.category": "users",
+      "vgi.doc_llm": "A Hacker News user's public profile — account age, karma, the about text and the ids of everything they have posted — by username. Usernames are case-sensitive. Feed it the `author` column of any item-returning object under a correlated LATERAL to put a profile beside each post. Only users with public activity exist in the API; an unknown name returns no row.",
+      "vgi.doc_md": "One row per username.\n\n### Case matters\n\n`pg` and `PG` are different names. Matching is exact, as the site does it, so a name in the wrong case finds nothing rather than the account you meant.\n\n### Posts\n\n`submitted` is every id the user has posted, newest first, and can hold tens of thousands of them. To read the posts themselves a page at a time, use `submissions()`.\n\n### Caching\n\nEvery call refetches unless `cache_ttl => N` is passed, which caches each profile for N seconds and memoizes repeated names within a `LATERAL`.",
+      "vgi.example_queries": [
+       {
+        "description": "Paul Graham's account",
+        "sql": "SELECT username, created_at, karma, len(submitted) AS posts FROM hackernews.main.user('pg')"
+       },
+       {
+        "description": "Karma of the people who posted today's front page",
+        "sql": "SELECT s.rank, s.author, u.karma, u.created_at AS joined FROM (SELECT rank, author FROM hackernews.main.top_stories WHERE rank <= 30) s, LATERAL hackernews.main.user(s.author, cache_ttl => 300) u ORDER BY s.rank"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "username",
+        "type": "VARCHAR",
+        "description": "Unique, case-sensitive username (the API's user `id`); what author holds on an item."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the account was created, as a UTC instant."
+       },
+       {
+        "name": "karma",
+        "type": "BIGINT",
+        "description": "Karma points (roughly the upvotes the user's stories and comments have received, less their downvotes)."
+       },
+       {
+        "name": "about",
+        "type": "VARCHAR",
+        "description": "Self-description from the profile, as HTML. NULL when blank."
+       },
+       {
+        "name": "submitted",
+        "type": "BIGINT[]",
+        "description": "Ids of every story, comment, poll and job the user has posted, newest first. Can run to tens of thousands of ids; submissions() hydrates them a page at a time."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "username",
+       "type": "VARCHAR",
+       "description": "Username to fetch; case-sensitive",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cache_ttl",
+       "type": "BIGINT",
+       "description": "Seconds to cache each result (0 turns caching off)",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT username, created_at, karma, len(submitted) AS posts FROM hackernews.main.user('pg')",
+      "SELECT s.rank, s.author, u.karma, u.created_at AS joined FROM (SELECT rank, author FROM hackernews.main.top_stories WHERE rank <= 30) s, LATERAL hackernews.main.user(s.author, cache_ttl => 300) u ORDER BY s.rank"
+     ],
+     "result_columns": [
+      {
+       "name": "username",
+       "type": "VARCHAR",
+       "description": "Unique, case-sensitive username (the API's user `id`); what author holds on an item."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the account was created, as a UTC instant."
+      },
+      {
+       "name": "karma",
+       "type": "BIGINT",
+       "description": "Karma points (roughly the upvotes the user's stories and comments have received, less their downvotes)."
+      },
+      {
+       "name": "about",
+       "type": "VARCHAR",
+       "description": "Self-description from the profile, as HTML. NULL when blank."
+      },
+      {
+       "name": "submitted",
+       "type": "BIGINT[]",
+       "description": "Ids of every story, comment, poll and job the user has posted, newest first. Can run to tens of thousands of ids; submissions() hydrates them a page at a time."
+      }
+     ]
+    },
+    {
+     "name": "submissions",
+     "kind": "table",
+     "comment": "Everything one Hacker News user has posted — stories, comments, polls — newest first",
+     "tags": {
+      "vgi.category": "users",
+      "vgi.doc_llm": "A user's posting history, newest first: their stories, comments, polls and job ads as full item rows. Reach for this to see what someone writes about, how their stories scored, or when they are active. The username is case-sensitive. Long histories stream a page at a time, so add a `LIMIT` for the recent activity of a prolific account.",
+      "vgi.doc_md": "The items behind a user's `submitted` list, hydrated in the order the profile lists them, which is newest first.\n\n### Size\n\nAn active account has thousands of posts and an early one tens of thousands, every one a request. Rows arrive 100 per batch, so a `LIMIT` stops the walk: a user's last 50 comments cost about 50 requests whatever their history holds. Filter on `type` to separate stories from comments — the filter runs after the fetch, so it narrows the result, not the cost.\n\n### Unknown users\n\nAn unknown username, or one in the wrong case, returns no rows.",
+      "vgi.example_queries": [
+       {
+        "description": "Paul Graham's highest-scoring stories among his latest 200 posts",
+        "sql": "SELECT title, score, created_at FROM (SELECT * FROM hackernews.main.submissions('pg') LIMIT 200) WHERE type = 'story' ORDER BY score DESC LIMIT 10"
+       },
+       {
+        "description": "What a user has been commenting on lately",
+        "sql": "SELECT created_at, parent, hackernews.main.html_to_text(text) AS comment FROM (SELECT * FROM hackernews.main.submissions('dang') LIMIT 20) WHERE type = 'comment' ORDER BY created_at DESC"
+       },
+       {
+        "description": "Who and what a user's latest comments were replying to",
+        "sql": "SELECT c.created_at, p.type AS replying_to, p.author AS to_whom, coalesce(p.title, hackernews.main.html_to_text(p.text)) AS what FROM (SELECT * FROM hackernews.main.submissions('dang') LIMIT 20) c, LATERAL hackernews.main.item(c.parent) p WHERE c.type = 'comment' ORDER BY c.created_at DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "BIGINT",
+        "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+       },
+       {
+        "name": "type",
+        "type": "VARCHAR",
+        "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+       },
+       {
+        "name": "author",
+        "type": "VARCHAR",
+        "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+       },
+       {
+        "name": "title",
+        "type": "VARCHAR",
+        "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+       },
+       {
+        "name": "url",
+        "type": "VARCHAR",
+        "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+       },
+       {
+        "name": "score",
+        "type": "BIGINT",
+        "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+       },
+       {
+        "name": "descendants",
+        "type": "BIGINT",
+        "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+       },
+       {
+        "name": "parent",
+        "type": "BIGINT",
+        "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+       },
+       {
+        "name": "poll",
+        "type": "BIGINT",
+        "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+       },
+       {
+        "name": "kids",
+        "type": "BIGINT[]",
+        "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+       },
+       {
+        "name": "parts",
+        "type": "BIGINT[]",
+        "description": "For a poll, the ids of its options in display order. NULL for other item types."
+       },
+       {
+        "name": "deleted",
+        "type": "BOOLEAN",
+        "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+       },
+       {
+        "name": "dead",
+        "type": "BOOLEAN",
+        "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "username",
+       "type": "VARCHAR",
+       "description": "Username whose posts to read; case-sensitive",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT title, score, created_at FROM (SELECT * FROM hackernews.main.submissions('pg') LIMIT 200) WHERE type = 'story' ORDER BY score DESC LIMIT 10",
+      "SELECT created_at, parent, hackernews.main.html_to_text(text) AS comment FROM (SELECT * FROM hackernews.main.submissions('dang') LIMIT 20) WHERE type = 'comment' ORDER BY created_at DESC",
+      "SELECT c.created_at, p.type AS replying_to, p.author AS to_whom, coalesce(p.title, hackernews.main.html_to_text(p.text)) AS what FROM (SELECT * FROM hackernews.main.submissions('dang') LIMIT 20) c, LATERAL hackernews.main.item(c.parent) p WHERE c.type = 'comment' ORDER BY c.created_at DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "description": "For a poll, the ids of its options in display order. NULL for other item types."
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+      }
+     ]
+    },
+    {
+     "name": "item",
+     "kind": "table",
+     "comment": "Look up any Hacker News story, comment, job or poll by its numeric id",
+     "tags": {
+      "vgi.category": "items",
+      "vgi.doc_llm": "Any Hacker News item — story, comment, job, poll or poll option — by its numeric id. This is the building block for following the site's links: a story's `kids` are the ids of its top-level comments, a comment's `parent` points back up, and a poll's `parts` are its options, and each of them is one `item()` call. It composes under a correlated LATERAL, so a whole list of ids is looked up in one query. An id with no item behind it returns no row rather than an error.",
+      "vgi.doc_md": "One row per id, in the same shape every other item-returning object uses.\n\n### Following links\n\nThe API stores relationships as bare ids, so moving through the site is a chain of lookups. Unnest a list of ids and join this function to it with `LATERAL`, and the ids in each input batch are fetched concurrently rather than one by one. For a whole comment tree at every depth, `comments()` does the walking for you.\n\n### Missing and deleted items\n\nAn id that was never assigned yields no row. A deleted item still yields its row, with `deleted` set and `author` and `text` gone, because its replies may still be there.\n\n### Caching\n\nHacker News marks every response uncacheable, so each call refetches. Pass `cache_ttl => N` to cache each item for N seconds, which also turns on per-value memoization for a `LATERAL` that looks the same id up repeatedly.",
+      "vgi.example_queries": [
+       {
+        "description": "The Dropbox launch post, from 2007",
+        "sql": "SELECT title, author, created_at, url FROM hackernews.main.item(8863)"
+       },
+       {
+        "description": "The top-level comments on the current number one story, in display order",
+        "sql": "SELECT k.position, c.author, hackernews.main.html_to_text(c.text) AS comment FROM (SELECT unnest(kids) AS kid, generate_subscripts(kids, 1) AS position FROM hackernews.main.top_stories WHERE rank = 1) k, LATERAL hackernews.main.item(k.kid) c ORDER BY k.position"
+       },
+       {
+        "description": "How a poll's votes split across its options",
+        "sql": "SELECT o.text AS option, o.score AS votes FROM (SELECT unnest(parts) AS part FROM hackernews.main.item(126809)) p, LATERAL hackernews.main.item(p.part) o ORDER BY votes DESC"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "BIGINT",
+        "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+       },
+       {
+        "name": "type",
+        "type": "VARCHAR",
+        "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+       },
+       {
+        "name": "author",
+        "type": "VARCHAR",
+        "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+       },
+       {
+        "name": "title",
+        "type": "VARCHAR",
+        "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+       },
+       {
+        "name": "url",
+        "type": "VARCHAR",
+        "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+       },
+       {
+        "name": "score",
+        "type": "BIGINT",
+        "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+       },
+       {
+        "name": "descendants",
+        "type": "BIGINT",
+        "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+       },
+       {
+        "name": "parent",
+        "type": "BIGINT",
+        "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+       },
+       {
+        "name": "poll",
+        "type": "BIGINT",
+        "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+       },
+       {
+        "name": "kids",
+        "type": "BIGINT[]",
+        "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+       },
+       {
+        "name": "parts",
+        "type": "BIGINT[]",
+        "description": "For a poll, the ids of its options in display order. NULL for other item types."
+       },
+       {
+        "name": "deleted",
+        "type": "BOOLEAN",
+        "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+       },
+       {
+        "name": "dead",
+        "type": "BOOLEAN",
+        "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "BIGINT",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "description": "Id of the item to fetch",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "cache_ttl",
+       "type": "BIGINT",
+       "description": "Seconds to cache each result (0 turns caching off)",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT title, author, created_at, url FROM hackernews.main.item(8863)",
+      "SELECT k.position, c.author, hackernews.main.html_to_text(c.text) AS comment FROM (SELECT unnest(kids) AS kid, generate_subscripts(kids, 1) AS position FROM hackernews.main.top_stories WHERE rank = 1) k, LATERAL hackernews.main.item(k.kid) c ORDER BY k.position",
+      "SELECT o.text AS option, o.score AS votes FROM (SELECT unnest(parts) AS part FROM hackernews.main.item(126809)) p, LATERAL hackernews.main.item(p.part) o ORDER BY votes DESC"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "description": "For a poll, the ids of its options in display order. NULL for other item types."
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+      }
+     ]
+    },
+    {
+     "name": "stories",
+     "kind": "table",
+     "comment": "The stories on one Hacker News list, chosen by name, in the order the site ranks them",
+     "tags": {
+      "vgi.category": "rankings",
+      "vgi.doc_llm": "Hacker News' ranked story lists, hydrated into full rows with their position. Each list is also a table (`top_stories`, `new_stories`, ...) that reads as plain SQL; reach for this function when the list is chosen by a parameter or you want to compare lists in one query. `top` is the front page, `new` the latest submissions, `best` the highest-voted recent links, and `ask`, `show` and `job` the Ask HN, Show HN and jobs pages.",
+      "vgi.doc_md": "One row per story, in the order Hacker News ranks the list, with the whole item attached.\n\n### Rank is a snapshot\n\nThe list of ids is read once, when the scan starts, and frozen for the rest of it, so each `rank` appears exactly once. The stories themselves are fetched just after, so a `score` can be a few seconds newer than the ranking it sits in.\n\n### What each request costs\n\nThe API has no batch endpoint: reading the list is one request, and every row is one more. Rows are fetched 32 at a time and emitted 100 per batch, in rank order, so a query that stops early — a bare `LIMIT` — stops fetching too. An `ORDER BY` has to see every row first, so it reads the whole list.\n\n### Composing\n\nThis is a streaming scan, which means it cannot be the inner side of a correlated `LATERAL`. Drive joins from it: its `id` and `author` columns feed `comments()`, `item()` and `user()`.",
+      "vgi.example_queries": [
+       {
+        "description": "The first page of Hacker News as it stands right now",
+        "sql": "SELECT rank, title, score, descendants AS comments FROM hackernews.main.stories('top') ORDER BY rank LIMIT 30"
+       },
+       {
+        "description": "Stories on both the front page and the best list",
+        "sql": "SELECT t.rank AS top_rank, b.rank AS best_rank, t.title FROM hackernews.main.stories('top') t JOIN hackernews.main.stories('best') b USING (id) ORDER BY t.rank"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "rank",
+        "type": "INTEGER",
+        "description": "1-based position in the list when it was read; 1 is the top slot. Positions move from one read to the next, so the rank is a snapshot, not an identity."
+       },
+       {
+        "name": "id",
+        "type": "BIGINT",
+        "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+       },
+       {
+        "name": "type",
+        "type": "VARCHAR",
+        "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+       },
+       {
+        "name": "author",
+        "type": "VARCHAR",
+        "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+       },
+       {
+        "name": "title",
+        "type": "VARCHAR",
+        "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+       },
+       {
+        "name": "url",
+        "type": "VARCHAR",
+        "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+       },
+       {
+        "name": "score",
+        "type": "BIGINT",
+        "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+       },
+       {
+        "name": "descendants",
+        "type": "BIGINT",
+        "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+       },
+       {
+        "name": "parent",
+        "type": "BIGINT",
+        "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+       },
+       {
+        "name": "poll",
+        "type": "BIGINT",
+        "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+       },
+       {
+        "name": "kids",
+        "type": "BIGINT[]",
+        "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+       },
+       {
+        "name": "parts",
+        "type": "BIGINT[]",
+        "description": "For a poll, the ids of its options in display order. NULL for other item types."
+       },
+       {
+        "name": "deleted",
+        "type": "BOOLEAN",
+        "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+       },
+       {
+        "name": "dead",
+        "type": "BOOLEAN",
+        "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "feed",
+       "type": "VARCHAR",
+       "description": "Which list to read: top (the front page), new, best, ask (Ask HN), show (Show HN) or job",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": [
+        "top",
+        "new",
+        "best",
+        "ask",
+        "show",
+        "job"
+       ],
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT rank, title, score, descendants AS comments FROM hackernews.main.stories('top') ORDER BY rank LIMIT 30",
+      "SELECT t.rank AS top_rank, b.rank AS best_rank, t.title FROM hackernews.main.stories('top') t JOIN hackernews.main.stories('best') b USING (id) ORDER BY t.rank"
+     ],
+     "result_columns": [
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "description": "1-based position in the list when it was read; 1 is the top slot. Positions move from one read to the next, so the rank is a snapshot, not an identity."
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "description": "For a poll, the ids of its options in display order. NULL for other item types."
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+      }
+     ]
+    },
+    {
+     "name": "recent_items",
+     "kind": "table",
+     "comment": "The latest items posted anywhere on Hacker News, comments and stories alike",
+     "tags": {
+      "vgi.category": "items",
+      "vgi.doc_llm": "Everything posted to Hacker News most recently, across the whole site: the newest comments and stories, newest first. The argument is how many item ids to walk back through from the newest one. Reach for it for site-wide 'right now' questions — what is being discussed, who is commenting, how fast posts arrive — which the ranked lists cannot answer because they hold only stories.",
+      "vgi.doc_md": "Walks backwards from the newest item id, one id at a time, and returns every item it finds.\n\n### Comments dominate\n\nIds are shared by every kind of item and most of what is posted is comments, so a window of recent ids is mostly comments with a few stories among them. Filter on `type`.\n\n### Sizing the window\n\nThe site takes in tens of thousands of items a day, so a few hundred ids reach back minutes, not hours. Every id is a request, fetched 32 at a time and emitted 100 per batch, newest first; a `LIMIT` stops the walk. The window is fixed when the call starts, so posts that arrive during a long walk are not included.",
+      "vgi.example_queries": [
+       {
+        "description": "What has been posted in the last few hundred items, by type",
+        "sql": "SELECT type, count(*) AS items, min(created_at) AS since FROM hackernews.main.recent_items(500) GROUP BY type ORDER BY items DESC"
+       },
+       {
+        "description": "The newest stories submitted anywhere on the site",
+        "sql": "SELECT id, title, author, created_at FROM hackernews.main.recent_items(1000) WHERE type = 'story' ORDER BY id DESC"
+       },
+       {
+        "description": "The busiest commenters among the newest 300 items site-wide, with their karma and account age",
+        "sql": "SELECT r.author, count(*) AS comments, u.karma, u.created_at AS joined FROM (SELECT author FROM hackernews.main.recent_items(300) WHERE type = 'comment' AND author IS NOT NULL) r, LATERAL hackernews.main.user(r.author, cache_ttl => 300) u GROUP BY r.author, u.karma, u.created_at ORDER BY comments DESC, r.author LIMIT 10"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "id",
+        "type": "BIGINT",
+        "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+       },
+       {
+        "name": "type",
+        "type": "VARCHAR",
+        "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+       },
+       {
+        "name": "author",
+        "type": "VARCHAR",
+        "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+       },
+       {
+        "name": "title",
+        "type": "VARCHAR",
+        "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+       },
+       {
+        "name": "url",
+        "type": "VARCHAR",
+        "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+       },
+       {
+        "name": "score",
+        "type": "BIGINT",
+        "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+       },
+       {
+        "name": "descendants",
+        "type": "BIGINT",
+        "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+       },
+       {
+        "name": "parent",
+        "type": "BIGINT",
+        "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+       },
+       {
+        "name": "poll",
+        "type": "BIGINT",
+        "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+       },
+       {
+        "name": "kids",
+        "type": "BIGINT[]",
+        "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+       },
+       {
+        "name": "parts",
+        "type": "BIGINT[]",
+        "description": "For a poll, the ids of its options in display order. NULL for other item types."
+       },
+       {
+        "name": "deleted",
+        "type": "BOOLEAN",
+        "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+       },
+       {
+        "name": "dead",
+        "type": "BOOLEAN",
+        "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "count",
+       "type": "BIGINT",
+       "description": "How many of the newest item ids to walk back through",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, 50000]",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT type, count(*) AS items, min(created_at) AS since FROM hackernews.main.recent_items(500) GROUP BY type ORDER BY items DESC",
+      "SELECT id, title, author, created_at FROM hackernews.main.recent_items(1000) WHERE type = 'story' ORDER BY id DESC",
+      "SELECT r.author, count(*) AS comments, u.karma, u.created_at AS joined FROM (SELECT author FROM hackernews.main.recent_items(300) WHERE type = 'comment' AND author IS NOT NULL) r, LATERAL hackernews.main.user(r.author, cache_ttl => 300) u GROUP BY r.author, u.karma, u.created_at ORDER BY comments DESC, r.author LIMIT 10"
+     ],
+     "result_columns": [
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "description": "For a poll, the ids of its options in display order. NULL for other item types."
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+      }
+     ]
+    },
+    {
+     "name": "comments",
+     "kind": "table",
+     "comment": "The whole discussion under a Hacker News story or comment, one row per reply",
+     "tags": {
+      "vgi.category": "items",
+      "vgi.doc_llm": "The complete comment tree under a story (or under any comment), flattened to one row per reply with its depth and its position in the thread. This is the answer to 'what are people saying about X': the API itself only returns each item's direct reply ids, and this walks all of them. Order by `path` to read the thread as the site shows it. The id can come from a subquery or, under LATERAL, from another table's column, so finding the story and reading its thread is one query.",
+      "vgi.doc_md": "Walks the reply tree under an item and returns every descendant — the item itself is not included.\n\n### Reading the thread in order\n\n`path` is the comment's position among its siblings at each level, so sorting by it reproduces the site's nesting exactly: `[1]`, then `[1, 1]` (the first reply to the first comment), then `[1, 1, 1]`, then `[1, 2]`, then `[2]`. `depth` is the length of the path.\n\n### Deleted and dead comments\n\nThey are kept, flagged by `deleted` and `dead`, because replies hang beneath them. Filter them out when counting what was said; keep them when rebuilding the tree. A story's `descendants` counts only live comments, so it matches the row count here once both flags are filtered out.\n\n### Cost\n\nOne request per comment, fetched a level at a time with 32 in flight; a thread of a thousand comments takes a few seconds. The whole tree is walked before any row is returned, so a `LIMIT` does not make it cheaper — `max_depth` does: `max_depth => 1` fetches only the direct replies.\n\n### Many threads at once\n\nUnder `LATERAL`, every story in an input batch is walked together, so the threads of ten stories cost little more wall-clock time than the largest of them. Keep the driving side small — the front page's top ten, not all 500 — since every comment under every story is a request.",
+      "vgi.example_queries": [
+       {
+        "description": "The Dropbox launch thread, read top to bottom",
+        "sql": "SELECT depth, author, hackernews.main.html_to_text(text) AS comment FROM hackernews.main.comments(8863) WHERE NOT deleted AND NOT dead ORDER BY path"
+       },
+       {
+        "description": "Who talked most in the discussion of the current top story",
+        "sql": "SELECT author, count(*) AS comments FROM hackernews.main.comments((SELECT id FROM hackernews.main.top_stories WHERE rank = 1)) WHERE author IS NOT NULL GROUP BY author ORDER BY comments DESC, author LIMIT 10"
+       },
+       {
+        "description": "How many direct replies each of the top five stories has drawn",
+        "sql": "SELECT s.rank, s.title, count(c.id) AS replies FROM (SELECT rank, id, title FROM hackernews.main.top_stories WHERE rank <= 5) s, LATERAL hackernews.main.comments(s.id, max_depth => 1) c GROUP BY s.rank, s.title ORDER BY s.rank"
+       }
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "root_id",
+        "type": "BIGINT",
+        "description": "Id of the item whose thread this comment belongs to: the id comments() was called with."
+       },
+       {
+        "name": "depth",
+        "type": "INTEGER",
+        "description": "Levels below the root item: 1 is a direct reply, 2 a reply to a reply, and so on."
+       },
+       {
+        "name": "path",
+        "type": "INTEGER[]",
+        "description": "The comment's 1-based position among its siblings at each level from the root down, so sorting by path lists the thread exactly as Hacker News displays it."
+       },
+       {
+        "name": "id",
+        "type": "BIGINT",
+        "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+       },
+       {
+        "name": "type",
+        "type": "VARCHAR",
+        "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+       },
+       {
+        "name": "author",
+        "type": "VARCHAR",
+        "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+       },
+       {
+        "name": "created_at",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+       },
+       {
+        "name": "title",
+        "type": "VARCHAR",
+        "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+       },
+       {
+        "name": "url",
+        "type": "VARCHAR",
+        "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+       },
+       {
+        "name": "text",
+        "type": "VARCHAR",
+        "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+       },
+       {
+        "name": "score",
+        "type": "BIGINT",
+        "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+       },
+       {
+        "name": "descendants",
+        "type": "BIGINT",
+        "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+       },
+       {
+        "name": "parent",
+        "type": "BIGINT",
+        "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+       },
+       {
+        "name": "poll",
+        "type": "BIGINT",
+        "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+       },
+       {
+        "name": "kids",
+        "type": "BIGINT[]",
+        "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+       },
+       {
+        "name": "parts",
+        "type": "BIGINT[]",
+        "description": "For a poll, the ids of its options in display order. NULL for other item types."
+       },
+       {
+        "name": "deleted",
+        "type": "BOOLEAN",
+        "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+       },
+       {
+        "name": "dead",
+        "type": "BOOLEAN",
+        "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+       }
+      ]
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "BIGINT",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "description": "Id of the item whose replies to walk",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "max_depth",
+       "type": "BIGINT",
+       "description": "Deepest level of replies to include; 1 means direct replies only, 0 means no limit",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT depth, author, hackernews.main.html_to_text(text) AS comment FROM hackernews.main.comments(8863) WHERE NOT deleted AND NOT dead ORDER BY path",
+      "SELECT author, count(*) AS comments FROM hackernews.main.comments((SELECT id FROM hackernews.main.top_stories WHERE rank = 1)) WHERE author IS NOT NULL GROUP BY author ORDER BY comments DESC, author LIMIT 10",
+      "SELECT s.rank, s.title, count(c.id) AS replies FROM (SELECT rank, id, title FROM hackernews.main.top_stories WHERE rank <= 5) s, LATERAL hackernews.main.comments(s.id, max_depth => 1) c GROUP BY s.rank, s.title ORDER BY s.rank"
+     ],
+     "result_columns": [
+      {
+       "name": "root_id",
+       "type": "BIGINT",
+       "description": "Id of the item whose thread this comment belongs to: the id comments() was called with."
+      },
+      {
+       "name": "depth",
+       "type": "INTEGER",
+       "description": "Levels below the root item: 1 is a direct reply, 2 a reply to a reply, and so on."
+      },
+      {
+       "name": "path",
+       "type": "INTEGER[]",
+       "description": "The comment's 1-based position among its siblings at each level from the root down, so sorting by path lists the thread exactly as Hacker News displays it."
+      },
+      {
+       "name": "id",
+       "type": "BIGINT",
+       "description": "Unique item id, assigned in increasing order across every kind of item; the key item() and comments() take, and the value kids, parent, poll and parts refer to."
+      },
+      {
+       "name": "type",
+       "type": "VARCHAR",
+       "description": "What the item is: 'story', 'comment', 'job', 'poll' or 'pollopt' (one option of a poll). Ask HN and Show HN posts are stories."
+      },
+      {
+       "name": "author",
+       "type": "VARCHAR",
+       "description": "Username of whoever posted it (the API's `by` field); the key user() takes. NULL on deleted items."
+      },
+      {
+       "name": "created_at",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "When the item was posted, as a UTC instant (the API's `time`, in Unix seconds)."
+      },
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "description": "Headline of a story, poll or job, as plain text. NULL for comments and poll options."
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "description": "Address a link story points to. NULL for text posts such as Ask HN, and for comments."
+      },
+      {
+       "name": "text",
+       "type": "VARCHAR",
+       "description": "Body of a comment, text post, job or poll option, as HTML: entity-escaped, with <p> paragraph breaks and <a> links. html_to_text() turns it into plain text. NULL when the item has no body."
+      },
+      {
+       "name": "score",
+       "type": "BIGINT",
+       "description": "Points (net upvotes) on a story, poll or job, or the number of votes cast for a poll option. NULL for comments, whose scores Hacker News does not publish."
+      },
+      {
+       "name": "descendants",
+       "type": "BIGINT",
+       "description": "Number of live comments in the whole thread under a story or poll, at every depth (deleted and dead comments are not counted). NULL for other item types."
+      },
+      {
+       "name": "parent",
+       "type": "BIGINT",
+       "description": "Id of the item a comment replies to (another comment, or the story at the top of the thread). NULL for anything that is not a comment."
+      },
+      {
+       "name": "poll",
+       "type": "BIGINT",
+       "description": "For a poll option, the item id of the poll (its parent). NULL otherwise."
+      },
+      {
+       "name": "kids",
+       "type": "BIGINT[]",
+       "description": "Ids of the direct replies, in the ranked order Hacker News displays them. Empty when there are none."
+      },
+      {
+       "name": "parts",
+       "type": "BIGINT[]",
+       "description": "For a poll, the ids of its options in display order. NULL for other item types."
+      },
+      {
+       "name": "deleted",
+       "type": "BOOLEAN",
+       "description": "Whether the item was deleted. A deleted item keeps its id, type and place in its thread but loses its author and body. Never NULL."
+      },
+      {
+       "name": "dead",
+       "type": "BOOLEAN",
+       "description": "Whether the item is dead: killed by moderators or flags, and hidden from readers who have not opted in to seeing it. Never NULL."
+      }
+     ]
+    },
+    {
+     "name": "html_to_text",
+     "kind": "scalar",
+     "comment": "Turn Hacker News' HTML (comment bodies, text posts, profiles) into plain text",
+     "tags": {
+      "vgi.category": "items",
+      "vgi.doc_llm": "Converts the HTML Hacker News stores in `text` and `about` into plain text you can search, count words in, or show a reader. Use it before any `LIKE`, `regexp_matches` or full-text work on comment bodies — in the raw column an apostrophe is `&#x27;` and a slash is `&#x2F;`, so a plain-text pattern silently misses.",
+      "vgi.doc_md": "Decodes entities, turns `<p>` into blank lines, replaces each link with its full address, and drops the remaining tags.\n\n### Why the raw column needs this\n\nEvery special character in a comment is entity-escaped, so the word *don't* is stored as `don&#x27;t` and a URL's slashes as `&#x2F;`. Searching the raw column for either finds nothing, without an error to say why.\n\n### Links\n\nThe site shortens long URLs in the visible link text but keeps the whole address in the link itself, so the full address is what this returns.",
+      "vgi.example_queries": [
+       {
+        "description": "Decode a snippet of comment HTML",
+        "sql": "SELECT hackernews.main.html_to_text('Don&#x27;t <i>panic</i> &amp; carry on') AS plain"
+       },
+       {
+        "description": "Search comment text on a thread without tripping over HTML entities",
+        "sql": "SELECT id, author FROM hackernews.main.comments(8863) WHERE hackernews.main.html_to_text(text) ILIKE '%don''t%' ORDER BY path"
+       }
+      ]
+     },
+     "return_type": "VARCHAR",
+     "return_type_source": "declared",
+     "declared_return_type": "VARCHAR",
+     "parameter_types": [
+      "VARCHAR"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "HTML from an item's text or a user's about",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT hackernews.main.html_to_text('Don&#x27;t <i>panic</i> &amp; carry on') AS plain",
+      "SELECT id, author FROM hackernews.main.comments(8863) WHERE hackernews.main.html_to_text(text) ILIKE '%don''t%' ORDER BY path"
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 9,
+  "views": 0,
+  "scalar_functions": 1,
+  "table_functions": 6,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 45,
+  "executable_examples": 10,
+  "agent_tasks": 19,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 81,
+  "level": "L0"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 10,
+  "passed": 10,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-hackernews@v0.4.0 vgi-hackernews",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-01T06:13:33+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

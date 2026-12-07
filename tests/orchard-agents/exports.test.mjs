@@ -5,8 +5,9 @@ import { resolve } from 'node:path';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { catalogFileSchema } from '../../src/data/vgi-workers/schema.ts';
 import { objectLinks } from '../../src/lib/orchard/agent-links.ts';
-import { objectAssetPath } from '../../src/lib/orchard/object-resources.ts';
+import { objectAssetPath, shardManifestPath } from '../../src/lib/orchard/object-resources.ts';
 import { objectResourceMarkdown } from '../../src/lib/orchard/object-markdown.ts';
+import { readCatalog } from '../../scripts/vgi-workers/catalog-store.mjs';
 
 const ROOT = '/products/orchard';
 const file = path => resolve('dist', `.${new URL(path, 'https://query.farm').pathname}`);
@@ -16,7 +17,9 @@ const read = path => {
   const match = objectMatch(path);
   if (!match) return readFileSync(file(path), 'utf8');
   const [, slug, id, format] = match;
-  const bundlePath = objectAssetPath(slug, id);
+  const manifest = file(shardManifestPath(slug));
+  const shards = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).shards : undefined;
+  const bundlePath = objectAssetPath(slug, id, shards);
   if (!bundles.has(bundlePath)) bundles.set(bundlePath, JSON.parse(readFileSync(file(bundlePath), 'utf8')));
   const doc = bundles.get(bundlePath).documents[id];
   assert.ok(doc, `Missing packed resource ${path}`);
@@ -25,7 +28,7 @@ const read = path => {
 const json = path => JSON.parse(read(path));
 const directory = json(`${ROOT}/api/v1/connectors.json`);
 const validate = new Ajv2020({ strict: true, allErrors: true }).compile(json(`${ROOT}/api/v1/resource.schema.json`));
-const rawSource = JSON.parse(readFileSync('src/data/vgi-workers/catalog.generated.json', 'utf8'));
+const rawSource = readCatalog();
 const source = catalogFileSchema.parse(rawSource);
 const hosting = JSON.parse(readFileSync('src/data/vgi-workers/orchard-hostable.json', 'utf8')).workers;
 const copy = JSON.parse(readFileSync('src/data/vgi-workers/copy-formats.generated.json', 'utf8')).workers;
@@ -201,5 +204,8 @@ test('root discovery and Markdown links resolve without JavaScript', () => {
 test('agent references fit within the Pages file and asset budgets', () => {
   const files = readdirSync('dist', { recursive: true, withFileTypes: true }).filter(entry => entry.isFile());
   assert.ok(files.length <= 19_000, `${files.length} files exceeds the deployment budget`);
-  for (const [path] of bundles) bounded(readFileSync(file(path), 'utf8'), 5 * 1024 * 1024, path);
+  // Every object shard, not only the ones this suite happened to read.
+  const shardFiles = readdirSync('dist/orchard-agent-data', { recursive: true }).filter(p => String(p).endsWith('.json'));
+  assert.ok(shardFiles.length > 0, 'no object shards were built');
+  for (const p of shardFiles) bounded(readFileSync(`dist/orchard-agent-data/${p}`, 'utf8'), 5 * 1024 * 1024, `/orchard-agent-data/${p}`);
 });

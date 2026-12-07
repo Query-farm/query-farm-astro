@@ -9,7 +9,7 @@ through haybarn 2.0's community `vgi` extension.
 | Piece | Path |
 |---|---|
 | Harvest (GitHub, then attach each release on the EC2 box, then merge) | `scripts/vgi-workers/harvest.py` |
-| Harvested data (101 workers, 4.8 MB) | `src/data/vgi-workers/catalog.generated.json` |
+| Harvested data (one JSON per worker) | `src/data/vgi-workers/catalog/<repo>.json` (+ `_meta.json`) |
 | Zod schema, including the `offering` field (open/paid, self-run/managed) | `src/data/vgi-workers/schema.ts` |
 | Curated taxonomy: 12 categories and search aliases | `src/data/vgi-workers/taxonomy.mjs` |
 | Facets, install recipes, ATTACH SQL, search documents | `src/data/vgi-workers/index.ts` |

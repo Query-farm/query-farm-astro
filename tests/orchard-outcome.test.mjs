@@ -4,8 +4,9 @@ import { readFileSync } from 'node:fs';
 
 import { isLiveConnector, outcomeHeadline, LIVE_OVERRIDES } from '../src/lib/orchard/outcome.ts';
 import { categoriesFor } from '../src/data/vgi-workers/taxonomy.mjs';
+import { readCatalog } from '../scripts/vgi-workers/catalog-store.mjs';
 
-const { workers } = JSON.parse(readFileSync(new URL('../src/data/vgi-workers/catalog.generated.json', import.meta.url), 'utf8'));
+const { workers } = readCatalog();
 const input = slug => {
   const w = workers.find(x => x.slug === slug);
   assert.ok(w, `${slug} is in the catalog`);

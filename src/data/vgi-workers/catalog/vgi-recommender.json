@@ -1,0 +1,981 @@
+{
+ "slug": "recommender",
+ "repo": "vgi-recommender",
+ "repo_url": "https://github.com/Query-farm/vgi-recommender",
+ "catalog": "recommender",
+ "language": "Python",
+ "title": "Item Recommender",
+ "tagline": "Collaborative-filtering recommendations (ALS) for DuckDB (Python, implicit)",
+ "subtitle": "Recommend items and find similar items from user interaction data.",
+ "summary": "Collaborative-filtering recommendation worker (implicit-feedback ALS) for DuckDB via VGI.",
+ "doc_md": "# Recommender: Collaborative-Filtering Recommendations in SQL\n\nGenerate personalized product and content recommendations directly in DuckDB SQL with implicit-feedback **Alternating Least Squares (ALS)** collaborative filtering -- no separate ML pipeline, notebook, or model server required.\n\nThis VGI worker turns a single relation of `(user, item, value)` interactions -- clicks, purchases, plays, ratings, or any engagement signal -- into top-N recommendations, item-to-item similarity, and per-user suggestions. It is built for data engineers, analysts, and application developers who want a fast, reproducible recommender system they can call from a query instead of standing up a dedicated service. Because it runs as a DuckDB attachment, you can join recommendations straight back to your catalog tables, filter them, and ship them to downstream tables or dashboards in a single statement.\n\nUnder the hood the worker fits an implicit-feedback ALS matrix-factorization model with the [`implicit`](https://github.com/benfred/implicit) library by Ben Frederickson -- a fast, Cython/BLAS-accelerated implementation of the classic ALS algorithm for implicit datasets. Each call buffers the whole interaction relation, learns latent user and item factors, and scores candidates by the dot product (recommendations) or the cosine of the item factors (similarity). Results are deterministic (pinned `random_state`, single-threaded BLAS), and `value` is treated as the interaction confidence, defaulting to `1.0` when the value column is omitted. See the [implicit documentation](https://benfred.github.io/implicit/) and the [collaborative filtering overview](https://en.wikipedia.org/wiki/Collaborative_filtering) for background on the method.\n\n## Function surface\n\nThe worker covers the three everyday collaborative-filtering workloads: personalized top-N recommendations for the whole user base at once, on-demand recommendations for a single target user, and item-to-item nearest-neighbour lookups (the classic *\"people who liked X also liked Y\"* / related-items surface).\n\nEvery recommendation function takes the interaction relation as a positional `(user, item, value)` subquery (`Arg(0)`) and accepts the column roles and hyperparameters as named arguments (`user := ...`, `item := ...`, `value := ...`, `n := ...`, `factors := ...`). The relation's columns are the data; the named arguments just declare which column plays the user, item, and confidence role, so the same query works over any interaction table by pointing the roles at its columns.\n",
+ "keywords": [
+  "recommender",
+  "recommendations",
+  "collaborative filtering",
+  "ALS",
+  "implicit feedback",
+  "recommend_all",
+  "similar_items",
+  "recommend_for",
+  "similar items",
+  "personalization",
+  "matrix factorization",
+  "top-N"
+ ],
+ "categories": [
+  "User Recommendations",
+  "Item Similarity",
+  "Sample Data"
+ ],
+ "topics": [
+  "als",
+  "apache-arrow",
+  "collaborative-filtering",
+  "duckdb",
+  "duckdb-extension",
+  "implicit",
+  "machine-learning",
+  "python",
+  "query-farm",
+  "recommender",
+  "recommender-system",
+  "sql",
+  "vgi"
+ ],
+ "license": "MIT",
+ "source_url": "https://github.com/Query-farm/vgi-recommender",
+ "release": {
+  "tag": "v0.5.0",
+  "published_at": "2026-11-25T18:31:55Z",
+  "assets": [
+   {
+    "name": "vgi_recommender-0.5.0-py3-none-any.whl",
+    "platform": "wheel",
+    "url": "https://github.com/Query-farm/vgi-recommender/releases/download/v0.5.0/vgi_recommender-0.5.0-py3-none-any.whl"
+   },
+   {
+    "name": "vgi_recommender-0.5.0.tar.gz",
+    "platform": "sdist",
+    "url": "https://github.com/Query-farm/vgi-recommender/releases/download/v0.5.0/vgi_recommender-0.5.0.tar.gz"
+   }
+  ],
+  "versions": [
+   "v0.5.0",
+   "v0.4.1",
+   "v0.4.0",
+   "v0.3.0",
+   "v0.2.0",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-recommender",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-recommender@v0.5.0 vgi-recommender",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-recommender@v0.5.0 vgi-recommender",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-recommender@v0.5.0 vgi-recommender",
+  "script": "vgi-recommender"
+ },
+ "readme_sql": "INSTALL vgi FROM community; LOAD vgi;\nATTACH 'recommender' (TYPE vgi, LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-recommender@v0.5.0 vgi-recommender');\n\n-- Top-10 recommended items per user (already-seen items excluded)\nSELECT * FROM recommender.recommend_all((SELECT u, i, v FROM events),\n                                        user := 'u', item := 'i', value := 'v', n := 10)\nORDER BY user, rank;\n\n-- Top-5 most similar items per item (cosine of ALS item factors)\nSELECT * FROM recommender.similar_items((SELECT u, i, v FROM events),\n                                        user := 'u', item := 'i', value := 'v', n := 5)\nORDER BY item, rank;\n\n-- Top-5 recommendations for ONE user\nSELECT * FROM recommender.recommend_for((SELECT u, i, v FROM events),\n                                        user := 'u', item := 'i', value := 'v',\n                                        target_user := 'alice', n := 5)\nORDER BY rank;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "Top-3 recommended items per user (recommend_all), ranked best-first.",
+   "sql": "SELECT user, item, rank FROM recommender.main.recommend_all((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 3) ORDER BY user, rank"
+  },
+  {
+   "title": null,
+   "description": "Top-2 nearest-neighbour items per item (similar_items) by ALS cosine.",
+   "sql": "SELECT item, similar_item, rank FROM recommender.main.similar_items((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 2) ORDER BY item, rank"
+  },
+  {
+   "title": null,
+   "description": "Top-2 recommendations for one target user (recommend_for), ranked best-first.",
+   "sql": "SELECT item, rank FROM recommender.main.recommend_for((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', target_user := 'u3', n := 2) ORDER BY rank"
+  },
+  {
+   "title": null,
+   "description": "Explain each viewer's top recommendation (recommend_all) with the title they already watched that is most similar to it (similar_items), e.g. cal gets Matrix because of Dune.",
+   "sql": "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT user AS viewer, item AS title FROM recommender.main.recommend_all((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 1)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.viewer, r.title AS recommended, arg_max(s.similar_item, s.similarity) AS because_you_watched, round(max(s.similarity), 3) AS similarity FROM recs r JOIN plays p ON p.viewer = r.viewer JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.viewer, r.title ORDER BY r.viewer"
+  },
+  {
+   "title": null,
+   "description": "Score viewer eve's top-3 ALS recommendations (recommend_for) by their summed item-item similarity to the titles eve watched (similar_items) -- a second, item-based signal to compare or blend with the ALS ranking.",
+   "sql": "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT item AS title, score, rank FROM recommender.main.recommend_for((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', target_user := 'eve', n := 3)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.rank, r.title, round(r.score, 3) AS als_score, round(sum(s.similarity), 3) AS item_similarity_support FROM recs r JOIN plays p ON p.viewer = 'eve' JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.rank, r.title, r.score ORDER BY r.rank"
+  },
+  {
+   "title": null,
+   "description": "Top recommendation per user from the built-in sample dataset (recommend_all over sample_interactions), joined back to the dataset to count how many users already interacted with the recommended item: u3 and u4 both get C, which 2 users already have.",
+   "sql": "WITH recs AS (SELECT \"user\", item FROM recommender.main.recommend_all((SELECT * FROM recommender.main.sample_interactions), n := 1)) SELECT r.\"user\", r.item, count(DISTINCT s.\"user\") AS users_already_interacted FROM recs r JOIN recommender.main.sample_interactions s ON s.item = r.item GROUP BY r.\"user\", r.item ORDER BY r.\"user\""
+  },
+  {
+   "title": null,
+   "description": "Count how many interactions each user has in the sample dataset.",
+   "sql": "SELECT \"user\", count(*) AS interactions FROM recommender.main.sample_interactions GROUP BY 1 ORDER BY 1"
+  },
+  {
+   "title": null,
+   "description": "Feed the sample dataset straight into recommend_all (default role args).",
+   "sql": "SELECT \"user\", item, rank FROM recommender.main.recommend_all((SELECT * FROM recommender.main.sample_interactions), n := 3) ORDER BY 1, rank"
+  },
+  {
+   "title": null,
+   "description": "Recommend the novel item C to users u3 and u4 from the sample dataset.",
+   "sql": "SELECT \"user\", item FROM recommender.main.recommend_all((SELECT * FROM recommender.main.sample_interactions), n := 1) WHERE \"user\" IN ('u3', 'u4') ORDER BY 1;"
+  },
+  {
+   "title": null,
+   "description": "Recommend novel item C to users u3 and u4 (planted CF signal).",
+   "sql": "SELECT user, item FROM recommender.main.recommend_all((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 1) WHERE user IN ('u3', 'u4') ORDER BY user"
+  }
+ ],
+ "agent_tasks": [
+  "There is no pre-existing table. Consider these interactions: user u1 interacted with items A, B and C; u2 with A, B and C; u3 with A and B; u4 with A and B. Recommend the single best new item for user u3 -- one they have not already interacted with. Return just the item id.",
+  "There is no pre-existing table. Given interactions where u1 and u2 each interacted with items A, B and C, and u3 and u4 each interacted with only A and B, find the item most similar to item A (excluding A itself). Return the similar item's id.",
+  "There is no pre-existing table. Given interactions where u1 and u2 each interacted with items A, B and C, and u3 and u4 each interacted with only A and B, list the single top recommended new item for every user that has one, returning the user id alongside the recommended item id.",
+  "This worker ships a small built-in sample interaction dataset as a browsable relation. Using that dataset, report how many interactions each user has. Return the user id alongside the interaction count.",
+  "There is no pre-existing table. A shop's purchase history (customer, product), one row per purchase: c1 bought kettle, teapot and tea; c2 bought kettle, teapot and tea; c3 bought kettle and tea; c4 bought grinder, coffee and mug; c5 bought grinder and coffee; c6 bought coffee and mug; c7 bought tea and mug. Find customer c7's single top recommended new product, and explain it with the product c7 already bought whose item-item similarity to that recommendation is highest. Return two columns: the recommended product and the explaining product."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Recommendation table functions: recommend_all, similar_items, recommend_for.",
+   "tags": {
+    "domain": "machine-learning",
+    "topic": "collaborative-filtering",
+    "vgi.categories": [
+     {
+      "name": "user-recommendations",
+      "description": "Personalized top-N item recommendations for users -- for the whole user base at once or for a single target user."
+     },
+     {
+      "name": "item-similarity",
+      "description": "Item-to-item neighbours by cosine of the ALS item factors -- 'related items' / 'people who liked X also liked Y' surfaces."
+     },
+     {
+      "name": "sample-data",
+      "description": "A small built-in (user, item, value) interaction dataset, browsable as a view, that shows the expected input shape and can be fed straight into the recommendation functions."
+     }
+    ],
+    "vgi.doc_llm": "Collaborative-filtering recommendation table functions: recommend_all (top-N items per user), similar_items (item-item neighbours), and recommend_for (top-N items for one user), all fitting implicit-feedback ALS over a (user, item, value) interaction relation.",
+    "vgi.doc_md": "# Recommendation Functions\n\nCollaborative-filtering recommendation table functions powered by implicit-feedback **Alternating Least Squares (ALS)**. Each function takes a single relation of `(user, item, value)` interactions as a subquery and fits a matrix-factorization model over the whole user x item matrix before emitting results.\n\n## Key concepts\n\n- **Interaction relation** -- one row per user/item interaction; `value` is the interaction confidence and defaults to `1.0` when omitted.\n- **Latent factors** -- ALS learns dense user and item vectors; scores are dot products (recommendations) or cosines (item similarity).\n- **Determinism** -- a pinned `random_state` and single-threaded BLAS make every call reproducible.\n\n## When to use\n\nReach for these functions to generate personalized recommendations, build 'people who liked X also liked Y' related-item surfaces, or score a single user on demand -- all directly in SQL, without a separate ML service or feature pipeline.",
+    "vgi.example_queries": [
+     {
+      "description": "Top-3 recommended items per user (recommend_all), ranked best-first.",
+      "sql": "SELECT user, item, rank FROM recommender.main.recommend_all((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 3) ORDER BY user, rank"
+     },
+     {
+      "description": "Top-2 nearest-neighbour items per item (similar_items) by ALS cosine.",
+      "sql": "SELECT item, similar_item, rank FROM recommender.main.similar_items((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 2) ORDER BY item, rank"
+     },
+     {
+      "description": "Top-2 recommendations for one target user (recommend_for), ranked best-first.",
+      "sql": "SELECT item, rank FROM recommender.main.recommend_for((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', target_user := 'u3', n := 2) ORDER BY rank"
+     },
+     {
+      "description": "Explain each viewer's top recommendation (recommend_all) with the title they already watched that is most similar to it (similar_items), e.g. cal gets Matrix because of Dune.",
+      "sql": "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT user AS viewer, item AS title FROM recommender.main.recommend_all((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 1)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.viewer, r.title AS recommended, arg_max(s.similar_item, s.similarity) AS because_you_watched, round(max(s.similarity), 3) AS similarity FROM recs r JOIN plays p ON p.viewer = r.viewer JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.viewer, r.title ORDER BY r.viewer"
+     },
+     {
+      "description": "Score viewer eve's top-3 ALS recommendations (recommend_for) by their summed item-item similarity to the titles eve watched (similar_items) -- a second, item-based signal to compare or blend with the ALS ranking.",
+      "sql": "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT item AS title, score, rank FROM recommender.main.recommend_for((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', target_user := 'eve', n := 3)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.rank, r.title, round(r.score, 3) AS als_score, round(sum(s.similarity), 3) AS item_similarity_support FROM recs r JOIN plays p ON p.viewer = 'eve' JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.rank, r.title, r.score ORDER BY r.rank"
+     },
+     {
+      "description": "Top recommendation per user from the built-in sample dataset (recommend_all over sample_interactions), joined back to the dataset to count how many users already interacted with the recommended item: u3 and u4 both get C, which 2 users already have.",
+      "sql": "WITH recs AS (SELECT \"user\", item FROM recommender.main.recommend_all((SELECT * FROM recommender.main.sample_interactions), n := 1)) SELECT r.\"user\", r.item, count(DISTINCT s.\"user\") AS users_already_interacted FROM recs r JOIN recommender.main.sample_interactions s ON s.item = r.item GROUP BY r.\"user\", r.item ORDER BY r.\"user\""
+     }
+    ],
+    "vgi.keywords": [
+     "recommender",
+     "recommendations",
+     "collaborative filtering",
+     "ALS",
+     "implicit feedback",
+     "recommend_all",
+     "similar_items",
+     "recommend_for",
+     "similar items",
+     "personalization",
+     "matrix factorization",
+     "top-N"
+    ],
+    "vgi.title": "Recommendation Functions"
+   },
+   "tables": [
+    {
+     "name": "sample_interactions",
+     "kind": "view",
+     "comment": "Built-in sample (user, item, value) interaction dataset to browse and feed to the functions.",
+     "tags": {
+      "domain": "machine-learning",
+      "topic": "collaborative-filtering",
+      "vgi.category": "sample-data",
+      "vgi.doc_llm": "# sample_interactions\n\nA small, static, built-in interaction dataset -- 10 `(user, item, value)` rows -- exposed as a browsable view so you can see the exact input shape the recommendation functions expect without supplying your own data. `SELECT` from it freely (it fits no model and touches no network), then feed it straight into `recommend_all`, `similar_items`, or `recommend_for` as their interaction relation. Its columns are named `user`, `item`, and `value`, which are exactly the functions' default role arguments, so `recommend_all((SELECT * FROM recommender.main.sample_interactions))` works with no role arguments at all.\n\n## Contents\nA deliberately rigged signal: users `u1`/`u2` interacted with items `A`, `B`, and `C`; `u3`/`u4` with only `A` and `B`. Collaborative filtering therefore recommends the unseen item `C` to `u3` and `u4`, and treats `A` and `B` as each other's nearest neighbours -- handy for a first, self-contained end-to-end call.",
+      "vgi.doc_md": "## sample_interactions\n\nA built-in, static `(user, item, value)` interaction dataset (10 rows) exposed as a browsable view. Use it to learn the input shape the recommendation functions expect and as a ready-made relation to try them on -- no data of your own required.\n\n### Columns\n\n- `user` -- interacting user id (`VARCHAR`).\n- `item` -- interacted item id (`VARCHAR`).\n- `value` -- interaction strength / confidence (`DOUBLE`, all `1.0` here).\n\n### Notes\n\nThe column names match the functions' default role arguments, so the whole view can be passed as the interaction relation with no `user :=` / `item :=` / `value :=` arguments. The rows carry a planted signal: `C` is the novel recommendation for `u3`/`u4`, and `A`/`B` are mutual nearest neighbours.",
+      "vgi.example_queries": [
+       {
+        "description": "Count how many interactions each user has in the sample dataset.",
+        "sql": "SELECT \"user\", count(*) AS interactions FROM recommender.main.sample_interactions GROUP BY 1 ORDER BY 1"
+       },
+       {
+        "description": "Feed the sample dataset straight into recommend_all (default role args).",
+        "sql": "SELECT \"user\", item, rank FROM recommender.main.recommend_all((SELECT * FROM recommender.main.sample_interactions), n := 3) ORDER BY 1, rank"
+       },
+       {
+        "description": "Top recommendation per user from the built-in sample dataset (recommend_all over sample_interactions), joined back to the dataset to count how many users already interacted with the recommended item: u3 and u4 both get C, which 2 users already have.",
+        "sql": "WITH recs AS (SELECT \"user\", item FROM recommender.main.recommend_all((SELECT * FROM recommender.main.sample_interactions), n := 1)) SELECT r.\"user\", r.item, count(DISTINCT s.\"user\") AS users_already_interacted FROM recs r JOIN recommender.main.sample_interactions s ON s.item = r.item GROUP BY r.\"user\", r.item ORDER BY r.\"user\""
+       }
+      ],
+      "vgi.executable_examples": [
+       {
+        "description": "Count interactions per user in the built-in sample dataset.",
+        "sql": "SELECT \"user\", count(*) AS interactions FROM recommender.main.sample_interactions GROUP BY 1 ORDER BY 1",
+        "expected_result": [
+         {
+          "user": "u1",
+          "interactions": 3
+         },
+         {
+          "user": "u2",
+          "interactions": 3
+         },
+         {
+          "user": "u3",
+          "interactions": 2
+         },
+         {
+          "user": "u4",
+          "interactions": 2
+         }
+        ]
+       },
+       {
+        "description": "Recommend the novel item C to users u3 and u4 from the sample dataset.",
+        "sql": "SELECT \"user\", item FROM recommender.main.recommend_all((SELECT * FROM recommender.main.sample_interactions), n := 1) WHERE \"user\" IN ('u3', 'u4') ORDER BY 1",
+        "expected_result": [
+         {
+          "user": "u3",
+          "item": "C"
+         },
+         {
+          "user": "u4",
+          "item": "C"
+         }
+        ]
+       },
+       {
+        "description": "Top recommendation per user from the built-in sample dataset (recommend_all over sample_interactions), joined back to the dataset to count how many users already interacted with the recommended item: u3 and u4 both get C, which 2 users already have.",
+        "sql": "WITH recs AS (SELECT \"user\", item FROM recommender.main.recommend_all((SELECT * FROM recommender.main.sample_interactions), n := 1)) SELECT r.\"user\", r.item, count(DISTINCT s.\"user\") AS users_already_interacted FROM recs r JOIN recommender.main.sample_interactions s ON s.item = r.item GROUP BY r.\"user\", r.item ORDER BY r.\"user\"",
+        "expected_result": [
+         {
+          "user": "u3",
+          "item": "C",
+          "users_already_interacted": 2
+         },
+         {
+          "user": "u4",
+          "item": "C",
+          "users_already_interacted": 2
+         }
+        ]
+       }
+      ],
+      "vgi.keywords": [
+       "sample data",
+       "example dataset",
+       "interactions",
+       "user item value",
+       "getting started",
+       "browsable",
+       "demo",
+       "collaborative filtering"
+      ],
+      "vgi.title": "Sample Interaction Dataset"
+     },
+     "columns": [
+      {
+       "name": "user",
+       "type": "VARCHAR",
+       "comment": "Interacting user id (original, as supplied).",
+       "nullable": true
+      },
+      {
+       "name": "item",
+       "type": "VARCHAR",
+       "comment": "Interacted item id (original, as supplied).",
+       "nullable": true
+      },
+      {
+       "name": "value",
+       "type": "DECIMAL(2,1)",
+       "comment": "Interaction strength / confidence (all 1.0 in this sample).",
+       "nullable": true
+      }
+     ],
+     "constraints": []
+    }
+   ],
+   "functions": [
+    {
+     "name": "recommend_for",
+     "kind": "table_in_out",
+     "comment": "Top-N recommended items for a single specified user, excluding items that user has already interacted with, as (item, score, rank). Returns no rows when the requested user is absent from the interaction relation.",
+     "tags": {
+      "vgi.category": "user-recommendations",
+      "vgi.doc_llm": "# recommend_for\n\nSingle-user collaborative-filtering recommender. Fits implicit-feedback ALS over the supplied `(user, item, value)` interaction relation and returns the **top-N recommended items for one target user** (`target_user`, a named scalar argument), excluding items that user has already interacted with.\n\n## When to use\nUse this for an on-demand 'recommended for you' list for a specific user. For the whole user base in one pass use `recommend_all`; for item-to-item neighbours use `similar_items`.\n\n## Inputs\n- `Arg(0)`: a `(SELECT user, item, value)` subquery -- the interaction relation.\n- `user`, `item`, `value`: names of the columns playing each role.\n- `target_user`: the id of the single user to recommend for (named scalar).\n- `n`: number of recommendations (default 10).\n- `factors`: ALS latent-factor count (default 50, clamped on tiny matrices).\n\n## Output\nRows of `(item, score, rank)`; `score` is the ALS dot-product score and `rank` is 1-based (1 = best).\n\n## Behavior & edge cases\nAn unknown `target_user` yields zero rows (not an error). Already-seen items are excluded. `value` is interaction confidence and defaults to 1.0 when absent. Deterministic (pinned random_state, single-threaded BLAS).",
+      "vgi.doc_md": "## recommend_for\n\nTop-N collaborative-filtering recommendations for a **single target user**, computed with implicit-feedback ALS over the supplied interaction relation.\n\n### Usage\n\nPass the interaction relation as the positional `(user, item, value)` subquery, name the role columns, and set `target_user` to the id of the one user to score (plus `n`, the number of recommendations). Each output row is `(item, score, rank)`, ordered by `rank`. A ready-to-run demonstration lives in this function's example queries.\n\n### Notes\n\n- `target_user` is a named scalar argument naming the one user to score.\n- An unknown `target_user` returns an empty result rather than raising.\n- Already-seen items are never recommended; `value` (confidence) defaults to 1.0 if the column is missing.",
+      "vgi.example_queries": [
+       {
+        "description": "Top-2 recommendations for a single target user (u3).",
+        "sql": "SELECT item, rank FROM recommender.main.recommend_for((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', target_user := 'u3', n := 2) ORDER BY rank"
+       },
+       {
+        "description": "Score viewer eve's top-3 ALS recommendations (recommend_for) by their summed item-item similarity to the titles eve watched (similar_items) -- a second, item-based signal to compare or blend with the ALS ranking.",
+        "sql": "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT item AS title, score, rank FROM recommender.main.recommend_for((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', target_user := 'eve', n := 3)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.rank, r.title, round(r.score, 3) AS als_score, round(sum(s.similarity), 3) AS item_similarity_support FROM recs r JOIN plays p ON p.viewer = 'eve' JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.rank, r.title, r.score ORDER BY r.rank"
+       }
+      ],
+      "vgi.keywords": [
+       "recommend for user",
+       "single user recommendations",
+       "personalized",
+       "recommend_for",
+       "top-N",
+       "collaborative filtering",
+       "ALS",
+       "implicit feedback",
+       "user recommendations"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "item",
+        "type": "VARCHAR",
+        "description": "Recommended item id (not previously interacted with)."
+       },
+       {
+        "name": "score",
+        "type": "DOUBLE",
+        "description": "ALS recommendation score (higher = stronger)."
+       },
+       {
+        "name": "rank",
+        "type": "INTEGER",
+        "description": "Rank within the recommendations (1 = best)."
+       }
+      ],
+      "vgi.title": "Recommend Items for One User"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Relation of (user, item, value) interactions.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "factors",
+       "type": "BIGINT",
+       "description": "ALS latent-factor count.",
+       "default": "50",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "item",
+       "type": "VARCHAR",
+       "description": "Item-id column.",
+       "default": "\"item\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n",
+       "type": "BIGINT",
+       "description": "Number of recommendations.",
+       "default": "10",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "target_user",
+       "type": "VARCHAR",
+       "description": "Id of the single user to recommend for.",
+       "default": null,
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "user",
+       "type": "VARCHAR",
+       "description": "User-id column.",
+       "default": "\"user\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Interaction-strength column (defaults to 1.0 if absent).",
+       "default": "\"value\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT item, rank FROM recommender.main.recommend_for((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', target_user := 'u3', n := 2) ORDER BY rank",
+      "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT item AS title, score, rank FROM recommender.main.recommend_for((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', target_user := 'eve', n := 3)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.rank, r.title, round(r.score, 3) AS als_score, round(sum(s.similarity), 3) AS item_similarity_support FROM recs r JOIN plays p ON p.viewer = 'eve' JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.rank, r.title, r.score ORDER BY r.rank"
+     ],
+     "result_columns": [
+      {
+       "name": "item",
+       "type": "VARCHAR",
+       "description": "Recommended item id (not previously interacted with)."
+      },
+      {
+       "name": "score",
+       "type": "DOUBLE",
+       "description": "ALS recommendation score (higher = stronger)."
+      },
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "description": "Rank within the recommendations (1 = best)."
+      }
+     ]
+    },
+    {
+     "name": "recommend_all",
+     "kind": "table_in_out",
+     "comment": "Collaborative-filtering: fit implicit-feedback ALS, emit top-N recommended items per user (excluding already-seen items) as (user, item, score, rank). value is the interaction strength (confidence); defaults to 1.0 if absent.",
+     "tags": {
+      "vgi.category": "user-recommendations",
+      "vgi.doc_llm": "# recommend_all\n\nBatch collaborative-filtering recommender. Consumes a whole relation of `(user, item, value)` interactions, fits an implicit-feedback Alternating Least Squares (ALS) model over the entire user x item matrix, and returns the **top-N recommended items for every user** that appears in the input.\n\n## When to use\nUse this when you want personalized recommendations for the full user base in one pass -- e.g. precomputing a 'recommended for you' shelf for every user. For a single user prefer `recommend_for`; for item-to-item neighbours prefer `similar_items`.\n\n## Inputs\n- `Arg(0)`: a `(SELECT user, item, value)` subquery -- the interaction relation.\n- `user`, `item`, `value`: names of the columns playing each role.\n- `n`: recommendations per user (default 10).\n- `factors`: ALS latent-factor count (default 50, clamped on tiny matrices).\n\n## Output\nRows of `(user, item, score, rank)`; `score` is the ALS dot-product score and `rank` is 1-based within each user (1 = best).\n\n## Behavior & edge cases\nItems the user has already interacted with are excluded. `value` is the interaction confidence and defaults to 1.0 when the value column is absent. Results are deterministic (pinned random_state, single-threaded BLAS).",
+      "vgi.doc_md": "## recommend_all\n\nTop-N collaborative-filtering recommendations for **all** users, computed with implicit-feedback ALS over the supplied interaction relation.\n\n### Usage\n\nPass the interaction relation as the positional `(user, item, value)` subquery and name the role columns plus `n` (recommendations per user). Each output row is `(user, item, score, rank)`; order by `user` then `rank` for a stable, per-user ranked list. A ready-to-run demonstration lives in this function's example queries.\n\n### Notes\n\n- One ALS model is fit over the entire matrix, so the whole relation is buffered before any rows are emitted.\n- Already-seen items are never recommended back to a user.\n- `value` (confidence) defaults to 1.0 if the column is missing; `factors` is auto-clamped on small matrices.",
+      "vgi.example_queries": [
+       {
+        "description": "Top-3 recommendations per user over an inline interaction relation.",
+        "sql": "SELECT user, item, rank FROM recommender.main.recommend_all((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 3) ORDER BY user, rank"
+       },
+       {
+        "description": "Recommend novel item C to users u3 and u4 (planted CF signal).",
+        "sql": "SELECT user, item FROM recommender.main.recommend_all((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 1) WHERE user IN ('u3', 'u4') ORDER BY user"
+       },
+       {
+        "description": "Explain each viewer's top recommendation (recommend_all) with the title they already watched that is most similar to it (similar_items), e.g. cal gets Matrix because of Dune.",
+        "sql": "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT user AS viewer, item AS title FROM recommender.main.recommend_all((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 1)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.viewer, r.title AS recommended, arg_max(s.similar_item, s.similarity) AS because_you_watched, round(max(s.similarity), 3) AS similarity FROM recs r JOIN plays p ON p.viewer = r.viewer JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.viewer, r.title ORDER BY r.viewer"
+       }
+      ],
+      "vgi.keywords": [
+       "recommend",
+       "recommendation",
+       "recommender",
+       "collaborative filtering",
+       "ALS",
+       "implicit feedback",
+       "top-N",
+       "personalization",
+       "batch recommendations",
+       "matrix factorization"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "user",
+        "type": "VARCHAR",
+        "description": "User id (original, as supplied)."
+       },
+       {
+        "name": "item",
+        "type": "VARCHAR",
+        "description": "Recommended item id (not previously interacted with)."
+       },
+       {
+        "name": "score",
+        "type": "DOUBLE",
+        "description": "ALS recommendation score (higher = stronger)."
+       },
+       {
+        "name": "rank",
+        "type": "INTEGER",
+        "description": "Rank within this user's recommendations (1 = best)."
+       }
+      ],
+      "vgi.title": "Recommend Items for All Users"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Relation of (user, item, value) interactions.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "factors",
+       "type": "BIGINT",
+       "description": "ALS latent-factor count.",
+       "default": "50",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "item",
+       "type": "VARCHAR",
+       "description": "Item-id column.",
+       "default": "\"item\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n",
+       "type": "BIGINT",
+       "description": "Recommendations per user.",
+       "default": "10",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "user",
+       "type": "VARCHAR",
+       "description": "User-id column.",
+       "default": "\"user\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Interaction-strength column (defaults to 1.0 if absent).",
+       "default": "\"value\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT user, item, rank FROM recommender.main.recommend_all((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 3) ORDER BY user, rank",
+      "SELECT user, item FROM recommender.main.recommend_all((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 1) WHERE user IN ('u3', 'u4') ORDER BY user",
+      "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT user AS viewer, item AS title FROM recommender.main.recommend_all((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 1)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.viewer, r.title AS recommended, arg_max(s.similar_item, s.similarity) AS because_you_watched, round(max(s.similarity), 3) AS similarity FROM recs r JOIN plays p ON p.viewer = r.viewer JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.viewer, r.title ORDER BY r.viewer"
+     ],
+     "result_columns": [
+      {
+       "name": "user",
+       "type": "VARCHAR",
+       "description": "User id (original, as supplied)."
+      },
+      {
+       "name": "item",
+       "type": "VARCHAR",
+       "description": "Recommended item id (not previously interacted with)."
+      },
+      {
+       "name": "score",
+       "type": "DOUBLE",
+       "description": "ALS recommendation score (higher = stronger)."
+      },
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "description": "Rank within this user's recommendations (1 = best)."
+      }
+     ]
+    },
+    {
+     "name": "similar_items",
+     "kind": "table_in_out",
+     "comment": "Item-item collaborative filtering: top-N most similar items per item by cosine of the ALS item factors, as (item, similar_item, similarity, rank).",
+     "tags": {
+      "vgi.category": "item-similarity",
+      "vgi.doc_llm": "# similar_items\n\nItem-to-item collaborative-filtering neighbour finder. Fits implicit-feedback ALS over the supplied `(user, item, value)` interaction relation, then for **every item** returns its top-N most similar items ranked by the cosine similarity of their ALS latent factors.\n\n## When to use\nUse this to power 'customers who liked X also liked Y', 'related products', or 'more like this' surfaces -- recommendations that depend on an item, not a user. For per-user recommendations use `recommend_all` or `recommend_for`.\n\n## Inputs\n- `Arg(0)`: a `(SELECT user, item, value)` subquery -- the interaction relation.\n- `user`, `item`, `value`: names of the columns playing each role.\n- `n`: similar items per item (default 10).\n- `factors`: ALS latent-factor count (default 50, clamped on tiny matrices).\n\n## Output\nRows of `(item, similar_item, similarity, rank)`; `similarity` is cosine of the ALS item factors (1.0 = identical) and `rank` is 1-based per item.\n\n## Behavior & edge cases\nAn item is never listed as its own neighbour (the self-match at similarity 1.0 is dropped). `value` is interaction confidence and defaults to 1.0 when absent. Items co-interacted by the same users score as nearest neighbours. Deterministic (pinned random_state, single-threaded BLAS).",
+      "vgi.doc_md": "## similar_items\n\nTop-N most **similar items** for every item, by cosine similarity of implicit-feedback ALS item factors over the supplied interaction relation.\n\n### Usage\n\nPass the interaction relation as the positional `(user, item, value)` subquery and name the role columns plus `n` (neighbours per item). Each output row is `(item, similar_item, similarity, rank)`; order by `item` then `rank` for a stable neighbour list. A ready-to-run demonstration lives in this function's example queries.\n\n### Notes\n\n- The query item itself is excluded from its own neighbour list.\n- One ALS model is fit over the whole matrix, so the relation is fully buffered before any rows are emitted.\n- `value` (confidence) defaults to 1.0 if the column is missing; `factors` is auto-clamped on small matrices.",
+      "vgi.example_queries": [
+       {
+        "description": "Top-2 most similar items for every item in an inline relation.",
+        "sql": "SELECT item, similar_item, rank FROM recommender.main.similar_items((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 2) ORDER BY item, rank"
+       },
+       {
+        "description": "Explain each viewer's top recommendation (recommend_all) with the title they already watched that is most similar to it (similar_items), e.g. cal gets Matrix because of Dune.",
+        "sql": "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT user AS viewer, item AS title FROM recommender.main.recommend_all((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 1)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.viewer, r.title AS recommended, arg_max(s.similar_item, s.similarity) AS because_you_watched, round(max(s.similarity), 3) AS similarity FROM recs r JOIN plays p ON p.viewer = r.viewer JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.viewer, r.title ORDER BY r.viewer"
+       },
+       {
+        "description": "Score viewer eve's top-3 ALS recommendations (recommend_for) by their summed item-item similarity to the titles eve watched (similar_items) -- a second, item-based signal to compare or blend with the ALS ranking.",
+        "sql": "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT item AS title, score, rank FROM recommender.main.recommend_for((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', target_user := 'eve', n := 3)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.rank, r.title, round(r.score, 3) AS als_score, round(sum(s.similarity), 3) AS item_similarity_support FROM recs r JOIN plays p ON p.viewer = 'eve' JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.rank, r.title, r.score ORDER BY r.rank"
+       }
+      ],
+      "vgi.keywords": [
+       "similar items",
+       "item similarity",
+       "related items",
+       "item-item",
+       "more like this",
+       "nearest neighbours",
+       "cosine similarity",
+       "collaborative filtering",
+       "ALS",
+       "recommendations"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "item",
+        "type": "VARCHAR",
+        "description": "Item id (original, as supplied)."
+       },
+       {
+        "name": "similar_item",
+        "type": "VARCHAR",
+        "description": "A similar item id."
+       },
+       {
+        "name": "similarity",
+        "type": "DOUBLE",
+        "description": "Cosine similarity of ALS item factors (1 = identical)."
+       },
+       {
+        "name": "rank",
+        "type": "INTEGER",
+        "description": "Rank within this item's neighbours (1 = most similar)."
+       }
+      ],
+      "vgi.title": "Find Similar Items by Co-Interaction"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "TABLE",
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "VARCHAR",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "data",
+       "type": "TABLE",
+       "description": "Relation of (user, item, value) interactions.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": true,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "factors",
+       "type": "BIGINT",
+       "description": "ALS latent-factor count.",
+       "default": "50",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "item",
+       "type": "VARCHAR",
+       "description": "Item-id column.",
+       "default": "\"item\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "n",
+       "type": "BIGINT",
+       "description": "Similar items per item.",
+       "default": "10",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "user",
+       "type": "VARCHAR",
+       "description": "User-id column.",
+       "default": "\"user\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "value",
+       "type": "VARCHAR",
+       "description": "Interaction-strength column (defaults to 1.0 if absent).",
+       "default": "\"value\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT item, similar_item, rank FROM recommender.main.similar_items((SELECT * FROM (VALUES ('u1','A',1.0),('u1','B',1.0),('u1','C',1.0),('u2','A',1.0),('u2','B',1.0),('u2','C',1.0),('u3','A',1.0),('u3','B',1.0),('u4','A',1.0),('u4','B',1.0)) AS events(u, i, v)), user := 'u', item := 'i', value := 'v', n := 2) ORDER BY item, rank",
+      "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT user AS viewer, item AS title FROM recommender.main.recommend_all((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 1)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.viewer, r.title AS recommended, arg_max(s.similar_item, s.similarity) AS because_you_watched, round(max(s.similarity), 3) AS similarity FROM recs r JOIN plays p ON p.viewer = r.viewer JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.viewer, r.title ORDER BY r.viewer",
+      "WITH plays AS (SELECT * FROM (VALUES ('ana','Alien',3.0),('ana','Dune',2.0),('ana','Matrix',4.0),('ben','Alien',1.0),('ben','Dune',5.0),('ben','Matrix',2.0),('ben','Blade Runner',3.0),('cal','Dune',2.0),('cal','Blade Runner',4.0),('dee','Notebook',5.0),('dee','Titanic',2.0),('dee','Amelie',3.0),('eve','Notebook',2.0),('eve','Titanic',4.0),('fay','Titanic',3.0),('fay','Amelie',2.0),('fay','Alien',1.0)) AS t(viewer, title, n_plays)), recs AS (SELECT item AS title, score, rank FROM recommender.main.recommend_for((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', target_user := 'eve', n := 3)), sims AS (SELECT item, similar_item, similarity FROM recommender.main.similar_items((SELECT viewer, title, n_plays FROM plays), user := 'viewer', item := 'title', value := 'n_plays', n := 10)) SELECT r.rank, r.title, round(r.score, 3) AS als_score, round(sum(s.similarity), 3) AS item_similarity_support FROM recs r JOIN plays p ON p.viewer = 'eve' JOIN sims s ON s.item = r.title AND s.similar_item = p.title GROUP BY r.rank, r.title, r.score ORDER BY r.rank"
+     ],
+     "result_columns": [
+      {
+       "name": "item",
+       "type": "VARCHAR",
+       "description": "Item id (original, as supplied)."
+      },
+      {
+       "name": "similar_item",
+       "type": "VARCHAR",
+       "description": "A similar item id."
+      },
+      {
+       "name": "similarity",
+       "type": "DOUBLE",
+       "description": "Cosine similarity of ALS item factors (1 = identical)."
+      },
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "description": "Rank within this item's neighbours (1 = most similar)."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 0,
+  "views": 1,
+  "scalar_functions": 0,
+  "table_functions": 3,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 10,
+  "executable_examples": 3,
+  "agent_tasks": 5,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 86,
+  "level": "L0"
+ },
+ "secret_types": [],
+ "secret_type_details": [],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 3,
+  "passed": 3,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-recommender@v0.5.0 vgi-recommender",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-01T06:17:43+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}

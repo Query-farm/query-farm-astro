@@ -6,9 +6,12 @@ import { workers, categories, getWorker, workersInCategory, showcaseFor, example
 import { hostedWorker } from '../../../lib/orchard/hostable';
 // The raw harvest: its per-worker `counts` carry aggregates and example_queries, which the
 // shared schema (schema.ts) doesn't keep. Read here only for the headline figures.
-// Through import.meta.glob (as index.ts does) so TypeScript never infers types for the 49 MB file.
-const catalogFiles = import.meta.glob('../../../data/vgi-workers/catalog.generated.json', { eager: true, import: 'default' });
-const catalogRaw = (Object.values(catalogFiles)[0] ?? { workers: [] }) as { workers: { repo: string; counts?: RawCounts | null }[] };
+// Through import.meta.glob (as index.ts does) so TypeScript never infers types for the
+// per-worker files (catalog/<repo>.json; vgi-aws alone is ~70 MB).
+const catalogFiles = import.meta.glob('../../../data/vgi-workers/catalog/*.json', { eager: true, import: 'default' });
+const catalogRaw = {
+  workers: Object.entries(catalogFiles).filter(([p]) => !p.endsWith('/_meta.json')).map(([, w]) => w),
+} as { workers: { repo: string; counts?: RawCounts | null }[] };
 
 export const DIR = '/products/orchard/connectors/';
 export const workerHref = (slug: string) => `${DIR}${slug}/`;

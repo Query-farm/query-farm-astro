@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createObjectHandler } from '../../src/lib/orchard/object-resources.ts';
+import { createObjectHandler, objectAssetPath } from '../../src/lib/orchard/object-resources.ts';
 import { objectResourceId } from '../../src/lib/orchard/agent-links.ts';
 import { objectsInExample } from '../../src/lib/orchard/agent-objects.ts';
 
@@ -13,11 +13,13 @@ const data = slug => ({ schemaVersion: 1, connector: slug, documents: { [id]: { 
 const path = (slug = 'color', format = 'json') => format === 'json'
   ? `/products/orchard/api/v1/connectors/${slug}/objects/${id}.json`
   : `/products/orchard/connectors/${slug}/objects/${id}.md`;
-function fixture(fetcher) {
+function fixture(fetcher, manifest) {
   const handler = createObjectHandler();
   let loads = 0;
   const request = (pathname, method = 'GET') => handler({ request: new Request(`https://query.farm${pathname}`, { method }),
     env: { ASSETS: { fetch: async url => {
+      // Connectors at the default shard count publish no shards.json.
+      if (url.pathname.endsWith('/shards.json')) return manifest ? manifest(url) : new Response('', { status: 404 });
       loads++;
       return fetcher ? fetcher(url, loads) : Response.json(data('color'));
     } } } });
@@ -68,4 +70,21 @@ test('example links distinguish tables, functions and schemas without linking te
     `SELECT 'demo.api.items()' FROM demo.main.items; -- demo.api.items()\nSELECT * FROM "demo"."main"."items"(); /* demo.api.items() */`).map(o => o.id), ['table', 'function']);
   assert.deepEqual(objectsInExample('demo', objects, 'SELECT * FROM another.main.items()'), []);
   assert.deepEqual(objectsInExample('demo', objects, 'SELECT * FROM demo.api.items(), demo.api.items()').map(o => o.id), ['other-schema']);
+});
+
+test('a large connector publishes its shard count and the handler loads the right shard', async () => {
+  const seen = [];
+  const api = fixture(url => { seen.push(url.pathname); return Response.json(data('aws')); },
+    () => Response.json({ schemaVersion: 1, connector: 'aws', shards: 23 }));
+  const res = await api.request(path('aws'));
+  assert.equal(res.status, 200);
+  assert.deepEqual(seen, [objectAssetPath('aws', id, 23)]);
+});
+test('a transient shards.json failure is a retryable 503, not a wrong-shard 404', async () => {
+  let fail = true;
+  const api = fixture(() => Response.json(data('aws')),
+    () => (fail ? new Response('', { status: 503 }) : Response.json({ schemaVersion: 1, connector: 'aws', shards: 23 })));
+  assert.equal((await api.request(path('aws'))).status, 503);
+  fail = false;
+  assert.equal((await api.request(path('aws'))).status, 200);
 });

@@ -1,0 +1,799 @@
+{
+ "slug": "search",
+ "repo": "vgi-search",
+ "repo_url": "https://github.com/Query-farm/vgi-search",
+ "catalog": "search",
+ "language": "Python",
+ "title": "Unified Web Search",
+ "tagline": "Unified web search (Brave/Tavily/Exa/DDG/SearXNG) for DuckDB (Python)",
+ "subtitle": "Query Brave, Tavily, Exa, SearXNG, DuckDuckGo, SerpAPI and Serper web search from SQL through one interface.",
+ "summary": "Unified web search over pluggable providers for SQL / RAG.",
+ "doc_md": "# Unified Web Search in SQL\n\nQuery the live web directly from DuckDB SQL through one pluggable provider surface that unifies **Brave Search**, **Tavily**, **Exa**, **SearXNG**, and **DuckDuckGo** behind a single result schema -- built for RAG, retrieval, and agent grounding.\n\nThis extension turns web search into a first-class SQL data source. Instead of wiring a different HTTP client and JSON shape for every search API, you call one table function and get back the same unified rows -- `title`, `url`, `snippet`, `rank`, `source`, `published`, `score`, and an `extra` JSON column for provider-specific fields -- no matter which provider served the query. It is designed for developers building retrieval-augmented generation (RAG) pipelines, search-driven analytics, and AI agents that need fresh, citable web results inside the database, with the ability to swap or A/B providers without rewriting a single query.\n\nUnder the hood the worker is a thin, dependency-light connector: every provider is reached over plain HTTP with the [httpx](https://www.python-httpx.org/) client ([source](https://github.com/encode/httpx)) -- no heavyweight provider SDKs are bundled. Each backend is a small adapter that maps the upstream JSON into the shared result shape, with a per-call timeout plus bounded retry/backoff on rate-limit and server errors so a flaky provider never crashes the engine. Because it is an egress connector, results and quotas come from your own upstream subscription: API keys are supplied through the VGI secret provider (one secret type per keyed provider) and are **never** passed inline in SQL, while DuckDuckGo works key-free.\n\nThe function surface is intentionally small. The table function `web_search(query, provider := ..., count := ..., page := ...)` runs one search against the chosen provider and streams the ranked, unified rows with 0-based page pagination. The scalar `web_answer(query, provider)` returns a single synthesized one-line answer (via Tavily or the free DuckDuckGo Instant Answer API) or NULL when none is available. The table function `search_providers()` lists every provider and whether each currently has a key or base URL configured. Runnable, catalog-qualified queries for each function live in that object's examples.\n\n### Providers & documentation\n\n- **Brave Search** -- [API docs](https://brave.com/search/api/), [developer dashboard](https://api-dashboard.search.brave.com/app/documentation/web-search/get-started)\n- **Tavily** -- [site](https://tavily.com/), [docs](https://docs.tavily.com/)\n- **Exa** -- [site](https://exa.ai/), [docs](https://docs.exa.ai/)\n- **SearXNG** (self-hosted, base_url required) -- [source](https://github.com/searxng/searxng), [docs](https://docs.searxng.org/)\n- **DuckDuckGo** (free, key-free) -- [duckduckgo.com](https://duckduckgo.com/)\n\nOpt-in SerpApi/Serper SERP backends are also available when explicitly enabled. Built and maintained by [Query.Farm](https://query.farm).",
+ "keywords": [
+  "web search",
+  "search",
+  "retrieval",
+  "rag",
+  "serp",
+  "results",
+  "brave",
+  "tavily",
+  "exa",
+  "searxng",
+  "duckduckgo",
+  "ddg",
+  "serpapi",
+  "serper",
+  "web answer",
+  "providers"
+ ],
+ "categories": [
+  "Web Search",
+  "Provider Discovery"
+ ],
+ "topics": [
+  "brave-search",
+  "duckdb",
+  "python",
+  "query-farm",
+  "rag",
+  "tavily",
+  "vgi",
+  "web-search"
+ ],
+ "license": "MIT",
+ "source_url": "https://github.com/Query-farm/vgi-search",
+ "release": {
+  "tag": "v0.5.0",
+  "published_at": "2026-11-25T17:43:14Z",
+  "assets": [
+   {
+    "name": "vgi_search-0.5.0-py3-none-any.whl",
+    "platform": "wheel",
+    "url": "https://github.com/Query-farm/vgi-search/releases/download/v0.5.0/vgi_search-0.5.0-py3-none-any.whl"
+   },
+   {
+    "name": "vgi_search-0.5.0.tar.gz",
+    "platform": "sdist",
+    "url": "https://github.com/Query-farm/vgi-search/releases/download/v0.5.0/vgi_search-0.5.0.tar.gz"
+   }
+  ],
+  "versions": [
+   "v0.5.0",
+   "v0.4.2",
+   "v0.4.1",
+   "v0.4.0",
+   "v0.3.0",
+   "v0.2.1",
+   "v0.2.0",
+   "v0.1.0"
+  ]
+ },
+ "image": "ghcr.io/query-farm/vgi-search",
+ "run": {
+  "method": "uv",
+  "command": "uvx --from git+https://github.com/Query-farm/vgi-search@v0.5.0 vgi-search-worker",
+  "location_example": "uvx --from git+https://github.com/Query-farm/vgi-search@v0.5.0 vgi-search-worker",
+  "uvx": "uvx --from git+https://github.com/Query-farm/vgi-search@v0.5.0 vgi-search-worker",
+  "script": "vgi-search-worker"
+ },
+ "readme_sql": "INSTALL vgi FROM community; LOAD vgi;\nATTACH 'search' (TYPE vgi, LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-search@v0.5.0 vgi-search-worker');\n\n-- Top-N web search via the configured/default provider.\nSELECT title, url, snippet, rank, source, published\nFROM search.web_search('duckdb arrow protocol', provider := 'brave', count := 10);\n\n-- RAG composition: search the web, then rank by your own embedding similarity.\nWITH hits AS (SELECT * FROM search.web_search('vector databases', provider := 'tavily', count := 20))\nSELECT url, snippet FROM hits;  -- ... ORDER BY rerank_score(:q, snippet) DESC LIMIT 5;\n\n-- A free, no-key quick fact (DuckDuckGo Instant Answer — zero-click box).\nSELECT search.web_answer('python programming language', 'ddg');\n\n-- Compose both: the instant answer plus the top-5 result URLs to cite with it.\nSELECT search.web_answer('python programming language', 'ddg') AS answer,\n       list(url ORDER BY rank) AS sources\nFROM search.web_search('python programming language', provider := 'ddg', count := 5);\n\n-- Which providers are available and configured?\nSELECT * FROM search.search_providers() ORDER BY provider;",
+ "attach_options": [],
+ "example_queries": [
+  {
+   "title": null,
+   "description": "List every provider and whether each is configured, before choosing one.",
+   "sql": "SELECT provider, requires_key, configured FROM search.main.search_providers() ORDER BY provider"
+  },
+  {
+   "title": null,
+   "description": "Top web results via the free, keyless DuckDuckGo provider.",
+   "sql": "SELECT title, url, rank FROM search.main.web_search('python programming language', provider := 'ddg', count := 5) ORDER BY rank"
+  },
+  {
+   "title": null,
+   "description": "Top-10 web results via Brave (needs a key).",
+   "sql": "SELECT title, url, snippet FROM search.main.web_search('vector database', provider := 'brave', count := 10)"
+  },
+  {
+   "title": null,
+   "description": "A synthesized one-line answer via free DuckDuckGo Instant Answer.",
+   "sql": "SELECT search.main.web_answer('python programming language', 'ddg') AS answer"
+  },
+  {
+   "title": null,
+   "description": "One grounding row: DuckDuckGo's Instant Answer summary for a topic, plus the URLs of the top 5 web_search results for the same query (in rank order) to cite alongside it",
+   "sql": "SELECT search.main.web_answer('python programming language', 'ddg') AS answer, list(url ORDER BY rank) AS sources FROM search.main.web_search('python programming language', provider := 'ddg', count := 5)"
+  },
+  {
+   "title": null,
+   "description": "Expand a search into definitions: for each DuckDuckGo related-topic result, look up the Instant Answer summary of its title (NULL where DuckDuckGo has none, e.g. category pages)",
+   "sql": "SELECT rank, title, search.main.web_answer(title, 'ddg') AS definition FROM search.main.web_search('python programming language', provider := 'ddg', count := 6) WHERE extra->>'result_kind' = 'related_topic' ORDER BY rank"
+  },
+  {
+   "title": null,
+   "description": "Each provider with its key requirement and configured state, ordered by name.",
+   "sql": "SELECT provider, requires_key, configured FROM search.main.search_providers ORDER BY provider"
+  },
+  {
+   "title": null,
+   "description": "Just the providers that are ready to use.",
+   "sql": "SELECT provider FROM search.main.search_providers WHERE configured"
+  },
+  {
+   "title": null,
+   "description": "Providers that can serve web_answer.",
+   "sql": "SELECT provider FROM search.main.search_providers WHERE supports_answer"
+  },
+  {
+   "title": null,
+   "description": "Top-10 web results via Brave (needs a key)",
+   "sql": "SELECT title, url, snippet FROM search.main.web_search('duckdb arrow protocol', provider := 'brave', count := 10)"
+  },
+  {
+   "title": null,
+   "description": "Providers that are ready to use right now, with their key requirement",
+   "sql": "SELECT provider, requires_key, configured FROM search.main.search_providers() WHERE configured ORDER BY provider"
+  },
+  {
+   "title": null,
+   "description": "DuckDuckGo Instant Answer (free, no key)",
+   "sql": "SELECT search.main.web_answer('python programming language', 'ddg')"
+  },
+  {
+   "title": null,
+   "description": "Tavily-synthesized answer; needs a tavily secret and returns NULL without one",
+   "sql": "SELECT search.main.web_answer('who maintains duckdb', 'tavily')"
+  }
+ ],
+ "agent_tasks": [
+  "Show me the full directory of search providers this worker supports: every provider, with all of its columns, ordered by provider name.",
+  "Which of the search providers require an API key? List just their names, sorted.",
+  "Which providers can return a synthesized one-line answer for web_answer? List their names, sorted.",
+  "List the names of the search providers that are configured and ready to use right now, sorted.",
+  "Using the free, keyless DuckDuckGo (ddg) provider, search for 'python programming language' and return the titles and URLs of the top 5 results ordered by rank.",
+  "Get a single synthesized one-line answer for 'python programming language' using the free DuckDuckGo (ddg) provider, without any API key.",
+  "Using the free DuckDuckGo (ddg) provider, search for 'sqlite' and take the top 6 results. For each result's title, look up DuckDuckGo's synthesized answer with web_answer. How many of those 6 titles have a non-NULL answer? Save the count as a temporary view named sqlite_defined_titles with a single column n (one row)."
+ ],
+ "settings": [],
+ "schemas": [
+  {
+   "name": "main",
+   "comment": "Unified web search over pluggable providers for SQL / RAG",
+   "tags": {
+    "category": "web-search",
+    "domain": "information-retrieval",
+    "topic": "search-providers",
+    "vgi.categories": [
+     {
+      "name": "Web Search",
+      "description": "Run live web searches and synthesized answers through the pluggable provider surface (web_search, web_answer)."
+     },
+     {
+      "name": "Provider Discovery",
+      "description": "Inspect which search providers exist and whether each is configured, before choosing a provider (search_providers)."
+     }
+    ],
+    "vgi.doc_llm": "Live web search over a pluggable provider surface, for RAG / retrieval that needs fresh web results. Ranked hits come back in one unified schema (title, url, snippet, rank, source, published, score, extra JSON) whichever backend answers, and some providers can also return a synthesized one-line answer. A provider directory reports which backends exist, what each supports, and whether its key is configured, so check it before choosing a provider.\n\nBacked by Brave, Tavily, Exa, SearXNG, DuckDuckGo, and the opt-in SerpApi/Serper scrapers. Provider keys come from the VGI secret provider, never from SQL; `ddg` works for free.",
+    "vgi.doc_md": "# search.main\n\nLive web search over a **pluggable provider surface**, for RAG / retrieval. Results share one unified, ranked schema across providers; providers that support it can also return a synthesized one-line answer, and a provider directory shows which backends are available and configured.\n\nProviders: Brave, Tavily, Exa, SearXNG, DuckDuckGo (free), plus opt-in SerpApi/Serper. Keys are supplied via the VGI secret provider, never inline in SQL.",
+    "vgi.example_queries": [
+     {
+      "description": "List every provider and whether each is configured, before choosing one.",
+      "sql": "SELECT provider, requires_key, configured FROM search.main.search_providers() ORDER BY provider"
+     },
+     {
+      "description": "Top web results via the free, keyless DuckDuckGo provider.",
+      "sql": "SELECT title, url, rank FROM search.main.web_search('python programming language', provider := 'ddg', count := 5) ORDER BY rank"
+     },
+     {
+      "description": "Top-10 web results via Brave (needs a key).",
+      "sql": "SELECT title, url, snippet FROM search.main.web_search('vector database', provider := 'brave', count := 10)"
+     },
+     {
+      "description": "A synthesized one-line answer via free DuckDuckGo Instant Answer.",
+      "sql": "SELECT search.main.web_answer('python programming language', 'ddg') AS answer"
+     },
+     {
+      "description": "One grounding row: DuckDuckGo's Instant Answer summary for a topic, plus the URLs of the top 5 web_search results for the same query (in rank order) to cite alongside it",
+      "sql": "SELECT search.main.web_answer('python programming language', 'ddg') AS answer, list(url ORDER BY rank) AS sources FROM search.main.web_search('python programming language', provider := 'ddg', count := 5)"
+     },
+     {
+      "description": "Expand a search into definitions: for each DuckDuckGo related-topic result, look up the Instant Answer summary of its title (NULL where DuckDuckGo has none, e.g. category pages)",
+      "sql": "SELECT rank, title, search.main.web_answer(title, 'ddg') AS definition FROM search.main.web_search('python programming language', provider := 'ddg', count := 6) WHERE extra->>'result_kind' = 'related_topic' ORDER BY rank"
+     }
+    ],
+    "vgi.keywords": [
+     "web search",
+     "web_search",
+     "web_answer",
+     "search_providers",
+     "retrieval",
+     "rag",
+     "serp",
+     "results",
+     "providers",
+     "brave",
+     "tavily",
+     "exa",
+     "searxng",
+     "duckduckgo",
+     "ddg"
+    ],
+    "vgi.title": "Web Search"
+   },
+   "tables": [
+    {
+     "name": "search_providers",
+     "kind": "table",
+     "comment": "Directory of available search providers and whether each is configured",
+     "tags": {
+      "category": "web-search",
+      "domain": "information-retrieval",
+      "topic": "search-providers",
+      "vgi.category": "Provider Discovery",
+      "vgi.doc_llm": "List every search provider this worker knows about and whether each is ready to use, as a table.\n\n`search_providers()` takes no arguments and returns one row per available provider with `provider` (its name), `requires_key` (whether an API key is needed), `supports_answer` (whether it can serve `web_answer`), and `configured` (whether a key -- or a `base_url` for SearXNG -- is actually present).\n\n**Use it for discovery / preflight**: call it to see which `provider := ...` values will work before issuing a `web_search`, or to confirm a secret/key is wired up. It needs no backend and reveals no secret values -- only the boolean `configured` flag. The opt-in SerpApi/Serper providers appear only when `VGI_SEARCH_ENABLE_SERP=1`.",
+      "vgi.doc_md": "# search_providers (table)\n\nA regular table view of the provider directory: one row per search provider this worker knows about, with whether each is ready to use. It scans the same data as the `search_providers()` function but reads as a plain table, so you can query `search.main.search_providers` without parentheses. Runnable, catalog-qualified queries live in this object's examples.\n\n## Columns\n\n- `provider` -- provider name (the value to pass as `provider := ...` to `web_search`); primary key.\n- `requires_key` -- whether the provider needs an API key.\n- `supports_answer` -- whether the provider can serve `web_answer`.\n- `configured` -- whether a key (or, for SearXNG, a `base_url`) is actually present.\n\n## Notes\n\n- Reflects keys resolved from the VGI secret provider (with an env-var fallback) without exposing any secret value.\n- The opt-in SerpApi/Serper providers appear only when `VGI_SEARCH_ENABLE_SERP=1`.\n- Use it before `web_search` to pick a working `provider := ...`.",
+      "vgi.example_queries": [
+       {
+        "description": "Each provider with its key requirement and configured state, ordered by name.",
+        "sql": "SELECT provider, requires_key, configured FROM search.main.search_providers ORDER BY provider"
+       },
+       {
+        "description": "Just the providers that are ready to use.",
+        "sql": "SELECT provider FROM search.main.search_providers WHERE configured"
+       },
+       {
+        "description": "Providers that can serve web_answer.",
+        "sql": "SELECT provider FROM search.main.search_providers WHERE supports_answer"
+       }
+      ],
+      "vgi.keywords": [
+       "providers",
+       "search providers",
+       "directory",
+       "discovery",
+       "capabilities",
+       "configured",
+       "api key",
+       "preflight",
+       "brave",
+       "tavily",
+       "exa",
+       "searxng",
+       "duckduckgo",
+       "serpapi",
+       "serper"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "provider",
+        "type": "VARCHAR",
+        "description": "Provider name (pass as provider := ... to web_search)."
+       },
+       {
+        "name": "requires_key",
+        "type": "BOOLEAN",
+        "description": "Whether the provider needs an API key."
+       },
+       {
+        "name": "supports_answer",
+        "type": "BOOLEAN",
+        "description": "Whether the provider can serve web_answer (a synthesized one-line answer)."
+       },
+       {
+        "name": "configured",
+        "type": "BOOLEAN",
+        "description": "Whether a key (or, for SearXNG, a base_url) is currently present."
+       }
+      ],
+      "vgi.title": "Provider Directory"
+     },
+     "columns": [
+      {
+       "name": "provider",
+       "type": "VARCHAR",
+       "comment": "Provider name (pass as provider := ...).",
+       "nullable": false
+      },
+      {
+       "name": "requires_key",
+       "type": "BOOLEAN",
+       "comment": "Whether the provider needs an API key.",
+       "nullable": false
+      },
+      {
+       "name": "supports_answer",
+       "type": "BOOLEAN",
+       "comment": "Whether the provider exposes a synthesized answer.",
+       "nullable": false
+      },
+      {
+       "name": "configured",
+       "type": "BOOLEAN",
+       "comment": "Whether a key (or base_url for searxng) is configured.",
+       "nullable": false
+      }
+     ],
+     "constraints": [
+      "PRIMARY KEY (provider)"
+     ],
+     "estimated_size": 0,
+     "examples": [
+      "SELECT provider, requires_key, configured FROM search.main.search_providers() WHERE configured ORDER BY provider",
+      "SELECT provider, requires_key, configured FROM search.main.search_providers() ORDER BY provider;",
+      "SELECT title, url, rank FROM search.main.web_search('python programming language', provider := 'ddg', count := 5) ORDER BY rank;",
+      "SELECT search.main.web_answer('python programming language', 'ddg') AS answer;"
+     ]
+    }
+   ],
+   "functions": [
+    {
+     "name": "web_search",
+     "kind": "table",
+     "comment": "Search the web via a pluggable provider; returns the unified result schema",
+     "tags": {
+      "vgi.category": "Web Search",
+      "vgi.doc_llm": "Run one web search against a pluggable provider and stream a unified, ranked result set as a table.\n\n`web_search(query, provider := ..., count := ..., page := ...)` returns rows with a fixed shape -- `title`, `url`, `snippet`, `rank`, `source`, `published`, `score`, `extra` (JSON) -- no matter which backend served them (Brave, Tavily, Exa, SearXNG, DuckDuckGo, or the opt-in SerpApi/Serper scrapers).\n\n**Use it for RAG / retrieval** when you need live web results to ground a prompt. It is a table function, so named arguments apply: `provider` selects the backend (defaults to the configured default), `count` caps results (1-50, default 10), and `page` is a 0-based page index for pagination (page N skips N*count results) -- note it is `page`, not `offset` (`offset` is a DuckDB reserved word).\n\n**Inputs:** `query` (positional), `provider`/`count`/`page` (named). **Output:** the unified result schema above; `published`/`score`/`extra` are `NULL` when a provider does not expose them. **Edge cases:** keyed providers (`brave`/`tavily`/`exa`/serp*) need a key from the VGI secret provider and return no rows when unconfigured; `ddg` works for free; a bad/disabled provider name fails cleanly at bind; provider/network errors surface as a single DuckDB error, never a worker crash.",
+      "vgi.doc_md": "# web_search\n\nThe unified **web-search table function**: one search against a pluggable provider, streamed as a single ranked result schema. Runnable, catalog-qualified queries live in this object's examples; the arguments and result columns are described below.\n\n## Arguments\n\n- `query` -- the search string (positional).\n- `provider :=` -- backend name (`brave`, `tavily`, `exa`, `searxng`, `ddg`, or opt-in `serpapi`/`serper`); defaults to the configured default provider.\n- `count :=` -- number of results, 1-50 (default 10).\n- `page :=` -- 0-based page index for pagination (default 0). It is `page`, not `offset`.\n\n## Notes\n\n- Returns the same columns for every provider; `published`/`score`/`extra` are `NULL` when the provider omits them.\n- Keyed providers read their key from the VGI secret provider (never from SQL) and return no rows until configured; `ddg` is free.\n- Provider/network failures surface as a clean DuckDB error and never crash the worker.",
+      "vgi.example_queries": [
+       {
+        "description": "Top web results via the free DuckDuckGo provider",
+        "sql": "SELECT title, url, rank FROM search.main.web_search('python programming language', provider := 'ddg', count := 5) ORDER BY rank"
+       },
+       {
+        "description": "Top-10 web results via Brave (needs a key)",
+        "sql": "SELECT title, url, snippet FROM search.main.web_search('duckdb arrow protocol', provider := 'brave', count := 10)"
+       },
+       {
+        "description": "Expand a search into definitions: for each DuckDuckGo related-topic result, look up the Instant Answer summary of its title (NULL where DuckDuckGo has none, e.g. category pages)",
+        "sql": "SELECT rank, title, search.main.web_answer(title, 'ddg') AS definition FROM search.main.web_search('python programming language', provider := 'ddg', count := 6) WHERE extra->>'result_kind' = 'related_topic' ORDER BY rank"
+       }
+      ],
+      "vgi.keywords": [
+       "web search",
+       "search",
+       "serp",
+       "results",
+       "retrieval",
+       "rag",
+       "brave",
+       "tavily",
+       "exa",
+       "searxng",
+       "duckduckgo",
+       "ddg",
+       "query",
+       "ranked results",
+       "pagination",
+       "provider"
+      ],
+      "vgi.result_columns_schema": [
+       {
+        "name": "title",
+        "type": "VARCHAR",
+        "description": "Result title."
+       },
+       {
+        "name": "url",
+        "type": "VARCHAR",
+        "description": "Result URL."
+       },
+       {
+        "name": "snippet",
+        "type": "VARCHAR",
+        "description": "Description / excerpt for the result."
+       },
+       {
+        "name": "rank",
+        "type": "INTEGER",
+        "description": "1-based position of the result within the page."
+       },
+       {
+        "name": "source",
+        "type": "VARCHAR",
+        "description": "Provider name that served the result."
+       },
+       {
+        "name": "published",
+        "type": "TIMESTAMP WITH TIME ZONE",
+        "description": "Publication time when the provider exposes one (UTC); NULL otherwise."
+       },
+       {
+        "name": "score",
+        "type": "DOUBLE",
+        "description": "Provider relevance score when available; NULL otherwise."
+       },
+       {
+        "name": "extra",
+        "type": "VARCHAR",
+        "description": "Provider-specific fields as a JSON string (read with ->> / json_extract); NULL otherwise."
+       }
+      ],
+      "vgi.title": "Unified Web Search"
+     },
+     "return_type": null,
+     "return_type_source": "declared",
+     "declared_return_type": null,
+     "parameter_types": [
+      "VARCHAR",
+      "VARCHAR",
+      "BIGINT",
+      "BIGINT"
+     ],
+     "stability": null,
+     "arguments": [
+      {
+       "name": "query",
+       "type": "VARCHAR",
+       "description": "The search query string.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "count",
+       "type": "BIGINT",
+       "description": "Number of results to return (default 10).",
+       "default": "10",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[1, 50]",
+       "pattern": null
+      },
+      {
+       "name": "page",
+       "type": "BIGINT",
+       "description": "0-based result page index (page N skips N*count; default 0).",
+       "default": "0",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": "[0, +inf)",
+       "pattern": null
+      },
+      {
+       "name": "provider",
+       "type": "VARCHAR",
+       "description": "Provider name (default 'brave' or VGI_SEARCH_DEFAULT_PROVIDER).",
+       "default": "\"\"",
+       "named": true,
+       "position": null,
+       "is_const": false,
+       "is_named": true,
+       "is_positional": false,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT title, url, rank FROM search.main.web_search('python programming language', provider := 'ddg', count := 5) ORDER BY rank",
+      "SELECT title, url, snippet FROM search.main.web_search('duckdb arrow protocol', provider := 'brave', count := 10)",
+      "SELECT rank, title, search.main.web_answer(title, 'ddg') AS definition FROM search.main.web_search('python programming language', provider := 'ddg', count := 6) WHERE extra->>'result_kind' = 'related_topic' ORDER BY rank"
+     ],
+     "result_columns": [
+      {
+       "name": "title",
+       "type": "VARCHAR",
+       "description": "Result title."
+      },
+      {
+       "name": "url",
+       "type": "VARCHAR",
+       "description": "Result URL."
+      },
+      {
+       "name": "snippet",
+       "type": "VARCHAR",
+       "description": "Description / excerpt for the result."
+      },
+      {
+       "name": "rank",
+       "type": "INTEGER",
+       "description": "1-based position of the result within the page."
+      },
+      {
+       "name": "source",
+       "type": "VARCHAR",
+       "description": "Provider name that served the result."
+      },
+      {
+       "name": "published",
+       "type": "TIMESTAMP WITH TIME ZONE",
+       "description": "Publication time when the provider exposes one (UTC); NULL otherwise."
+      },
+      {
+       "name": "score",
+       "type": "DOUBLE",
+       "description": "Provider relevance score when available; NULL otherwise."
+      },
+      {
+       "name": "extra",
+       "type": "VARCHAR",
+       "description": "Provider-specific fields as a JSON string (read with ->> / json_extract); NULL otherwise."
+      }
+     ]
+    },
+    {
+     "name": "web_answer",
+     "kind": "scalar",
+     "comment": "Synthesized one-line answer for a query (tavily/ddg); NULL when unavailable",
+     "tags": {
+      "vgi.category": "Web Search",
+      "vgi.doc_llm": "Return a single synthesized one-line answer for a natural-language question, as a scalar `VARCHAR`.\n\n`web_answer(query, provider)` asks a provider that exposes a *zero-click* / synthesized answer -- `tavily` (with an API key) or `ddg` (DuckDuckGo Instant Answer, free, no key) -- and returns the answer text, or `NULL` when the provider has no answer for the query, is unknown/disabled, or has no key. It NEVER raises: a provider failure degrades to `NULL` so it is safe to use inside a larger scan.\n\n**Use it when** you want a quick factual snippet to ground a prompt and do not need ranked result rows; for the full list of results use `web_search` instead.\n\n**Inputs:** `query` (the question, one per row) and `provider` (a positional constant: `'tavily'` or `'ddg'`). **Output:** one `VARCHAR` per input row (the answer or `NULL`). **Edge cases:** queries with no instant answer return `NULL`; the `tavily` key is read from the VGI secret provider, never from SQL; a `NULL` input query yields `NULL`.",
+      "vgi.doc_md": "# web_answer\n\nA scalar that returns a **synthesized one-line answer** for a question, or `NULL` when none is available.\n\n## Usage\n\n```sql\nSELECT search.main.web_answer('python programming language', 'ddg');\nSELECT search.main.web_answer('who maintains duckdb', 'tavily');\n```\n\nThe second argument is the provider name, a positional constant (scalars are positional-only in VGI/DuckDB). Use `'ddg'` for a free DuckDuckGo Instant Answer or `'tavily'` for a keyed, richer synthesis.\n\n## Notes\n\n- Returns `NULL` -- never an error -- when the provider has no answer, is unknown/disabled, or is missing its key, so it is safe inside a wider query.\n- The Tavily key comes from the VGI secret provider; keys are never passed in SQL.\n- For ranked result rows (title/url/snippet/...) use the `web_search` table function.",
+      "vgi.example_queries": [
+       {
+        "description": "DuckDuckGo Instant Answer (free, no key)",
+        "sql": "SELECT search.main.web_answer('python programming language', 'ddg')"
+       },
+       {
+        "description": "Tavily-synthesized answer; needs a tavily secret and returns NULL without one",
+        "sql": "SELECT search.main.web_answer('who maintains duckdb', 'tavily')"
+       },
+       {
+        "description": "One grounding row: DuckDuckGo's Instant Answer summary for a topic, plus the URLs of the top 5 web_search results for the same query (in rank order) to cite alongside it",
+        "sql": "SELECT search.main.web_answer('python programming language', 'ddg') AS answer, list(url ORDER BY rank) AS sources FROM search.main.web_search('python programming language', provider := 'ddg', count := 5)"
+       }
+      ],
+      "vgi.keywords": [
+       "web answer",
+       "instant answer",
+       "synthesized answer",
+       "zero-click",
+       "question answering",
+       "qa",
+       "ddg",
+       "duckduckgo",
+       "tavily",
+       "rag",
+       "snippet",
+       "fact lookup"
+      ],
+      "vgi.title": "Synthesized Web Answer"
+     },
+     "return_type": "VARCHAR",
+     "return_type_source": "declared",
+     "declared_return_type": "VARCHAR",
+     "parameter_types": [
+      "VARCHAR",
+      "VARCHAR"
+     ],
+     "stability": "CONSISTENT",
+     "arguments": [
+      {
+       "name": "query",
+       "type": "VARCHAR",
+       "description": "Query to answer.",
+       "default": null,
+       "named": false,
+       "position": 0,
+       "is_const": false,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      },
+      {
+       "name": "provider",
+       "type": "VARCHAR",
+       "description": "Provider name: 'tavily' or 'ddg'.",
+       "default": null,
+       "named": false,
+       "position": 1,
+       "is_const": true,
+       "is_named": false,
+       "is_positional": true,
+       "is_varargs": false,
+       "is_table_input": false,
+       "is_any_type": false,
+       "choices": null,
+       "value_range": null,
+       "pattern": null
+      }
+     ],
+     "examples": [
+      "SELECT search.main.web_answer('python programming language', 'ddg')",
+      "SELECT search.main.web_answer('who maintains duckdb', 'tavily')",
+      "SELECT search.main.web_answer('python programming language', 'ddg') AS answer, list(url ORDER BY rank) AS sources FROM search.main.web_search('python programming language', provider := 'ddg', count := 5)"
+     ]
+    }
+   ]
+  }
+ ],
+ "counts": {
+  "tables": 1,
+  "views": 0,
+  "scalar_functions": 1,
+  "table_functions": 1,
+  "macros": 0,
+  "aggregates": 0,
+  "return_types_bound": 0,
+  "return_types_unknown": 0,
+  "example_queries": 13,
+  "executable_examples": 3,
+  "agent_tasks": 7,
+  "attach_options": 0,
+  "settings": 0
+ },
+ "lint": {
+  "score": 87,
+  "level": "L0"
+ },
+ "secret_types": [
+  {
+   "name": "brave",
+   "default_provider": "config",
+   "extension": "vgi"
+  },
+  {
+   "name": "exa",
+   "default_provider": "config",
+   "extension": "vgi"
+  },
+  {
+   "name": "serpapi",
+   "default_provider": "config",
+   "extension": "vgi"
+  },
+  {
+   "name": "serper",
+   "default_provider": "config",
+   "extension": "vgi"
+  },
+  {
+   "name": "tavily",
+   "default_provider": "config",
+   "extension": "vgi"
+  }
+ ],
+ "secret_type_details": [
+  {
+   "name": "brave",
+   "description": "Optional Brave Search API key for web_search(provider := brave) / web_answer. Falls back to the BRAVE_API_KEY environment variable.",
+   "doc_url": "https://brave.com/search/api/",
+   "parameters": [
+    {
+     "name": "api_key",
+     "type": "VARCHAR",
+     "required": false,
+     "redact": true,
+     "description": "Brave Search API key, issued from your account at https://brave.com/search/api/"
+    }
+   ],
+   "required_by": [
+    "main.web_search",
+    "main.search_providers"
+   ]
+  },
+  {
+   "name": "tavily",
+   "description": "Optional Tavily Search API key for web_search(provider := tavily) / web_answer. Falls back to the TAVILY_API_KEY environment variable.",
+   "doc_url": "https://app.tavily.com/",
+   "parameters": [
+    {
+     "name": "api_key",
+     "type": "VARCHAR",
+     "required": false,
+     "redact": true,
+     "description": "Tavily Search API key, issued from your account at https://app.tavily.com/"
+    }
+   ],
+   "required_by": [
+    "main.web_answer",
+    "main.web_search",
+    "main.search_providers"
+   ]
+  },
+  {
+   "name": "exa",
+   "description": "Optional Exa Search API key for web_search(provider := exa) / web_answer. Falls back to the EXA_API_KEY environment variable.",
+   "doc_url": "https://dashboard.exa.ai/api-keys",
+   "parameters": [
+    {
+     "name": "api_key",
+     "type": "VARCHAR",
+     "required": false,
+     "redact": true,
+     "description": "Exa Search API key, issued from your account at https://dashboard.exa.ai/api-keys"
+    }
+   ],
+   "required_by": [
+    "main.web_search",
+    "main.search_providers"
+   ]
+  },
+  {
+   "name": "serpapi",
+   "description": "Optional SerpApi (opt-in; requires VGI_SEARCH_ENABLE_SERP=1) key for web_search(provider := serpapi) / web_answer. Falls back to the SERPAPI_API_KEY environment variable.",
+   "doc_url": "https://serpapi.com/manage-api-key",
+   "parameters": [
+    {
+     "name": "api_key",
+     "type": "VARCHAR",
+     "required": false,
+     "redact": true,
+     "description": "SerpApi (opt-in; requires VGI_SEARCH_ENABLE_SERP=1) key, issued from your account at https://serpapi.com/manage-api-key"
+    }
+   ],
+   "required_by": [
+    "main.web_search",
+    "main.search_providers"
+   ]
+  },
+  {
+   "name": "serper",
+   "description": "Optional Serper.dev (opt-in; requires VGI_SEARCH_ENABLE_SERP=1) key for web_search(provider := serper) / web_answer. Falls back to the SERPER_API_KEY environment variable.",
+   "doc_url": "https://serper.dev/api-key",
+   "parameters": [
+    {
+     "name": "api_key",
+     "type": "VARCHAR",
+     "required": false,
+     "redact": true,
+     "description": "Serper.dev (opt-in; requires VGI_SEARCH_ENABLE_SERP=1) key, issued from your account at https://serper.dev/api-key"
+    }
+   ],
+   "required_by": [
+    "main.web_search",
+    "main.search_providers"
+   ]
+  }
+ ],
+ "verification": {
+  "verified": true,
+  "status": "passed",
+  "total": 3,
+  "passed": 3,
+  "failed": 0,
+  "needs_credentials": 0,
+  "location": "uvx --from git+https://github.com/Query-farm/vgi-search@v0.5.0 vgi-search-worker",
+  "transport": "subprocess",
+  "environment": {
+   "vgi_extension_version": "9773130dde",
+   "haybarn_version": "2.0.1rc3",
+   "engine_version": "v2.0.1",
+   "python": "3.12.4",
+   "platform": "darwin_arm64",
+   "protocol_version": "3.4.0"
+  },
+  "checked_at": "2026-12-01T06:17:46+00:00"
+ },
+ "harvest": {
+  "status": "ok",
+  "method": "subprocess",
+  "error": null,
+  "vgi_version": "9773130dde"
+ },
+ "cloudflare": null,
+ "demo": false
+}
