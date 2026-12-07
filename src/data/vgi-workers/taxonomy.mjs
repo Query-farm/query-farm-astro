@@ -46,7 +46,7 @@ export const categories = [
   {
     id: 'geo', group: 'public', name: 'Maps & places', icon: 'ph:map-trifold', tint: 'field',
     description: 'Geocoding, addresses, map services and tiles, coordinate systems, elevation, point clouds and spatial statistics.',
-    members: 'geocode geo-utils libpostal proj arcgis mvt overture-maps terrain lidar trajectory ducks pysal',
+    members: 'geocode geo-utils libpostal proj arcgis mvt overture-maps terrain lidar trajectory ducks pysal mta metro-north njtransit',
   },
   {
     id: 'weather', group: 'public', name: 'Weather, ocean & earth', icon: 'ph:cloud-sun', tint: 'moss',
@@ -123,7 +123,7 @@ export const categories = [
   {
     id: 'formats', group: 'compute', name: 'File formats & encodings', icon: 'ph:file-code', tint: 'slate',
     description: 'Decode binary, legacy and log formats into rows: EDI, ASN.1, CBOR, fixed-width and more.',
-    members: 'asn1 bson cbor compress charset fixedformat x12 jolt xslt feed sourcemap ical ical-typescript grok',
+    members: 'asn1 bson cbor compress charset fixedformat x12 jolt xslt feed sourcemap ical ical-typescript grok gtfs',
   },
   {
     id: 'documents', group: 'compute', name: 'Documents & media', icon: 'ph:files', tint: 'plum',
