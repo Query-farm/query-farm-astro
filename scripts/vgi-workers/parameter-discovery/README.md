@@ -2,9 +2,9 @@
 
 Reviewed 2026-12-06. The released-catalog findings below are retained as the audit
 baseline. The approved follow-ups have now been implemented in the adjacent
-worker repositories and this website; validation details and the PySAL limitation
-are recorded below. These source changes do not update the harvested release
-catalogs; worker releases and a subsequent harvest remain separate steps.
+worker repositories and this website; validation and release details are recorded
+below. These releases do not update the harvested website catalogs automatically;
+a subsequent harvest remains a separate step.
 
 VGI already has enum-like parameter hints. The gaps are inconsistent use of
 those hints, missing links to value catalogs, and previously hidden website constraints. A VARCHAR without `choices` is not itself a
@@ -50,9 +50,9 @@ matter for any proposed dropdown or autocomplete. ECB documents key positions,
 wildcards and alternatives in its [data examples](https://data.ecb.europa.eu/help/api/data-examples)
 and versioned structures in its [metadata API](https://data.ecb.europa.eu/help/api/metadata).
 
-The new function is a source change, not part of the website's
-harvested `v0.2.0` release. Release the worker and reharvest it before advertising
-the function in the release catalog. The generated release catalog was not edited.
+The new function is available in ECB `v0.3.0`, but is not part of the website's
+harvested `v0.2.0` catalog. Reharvest the release before advertising the function
+in that catalog. The generated release catalog was not edited.
 
 ## Scope and reproducibility
 
@@ -185,16 +185,16 @@ Treasury and BLS also passed their stock DuckDB 2.0.0 checks using VGI
 | BLS | Python 0.55.2 | `make check`: 90 unit tests; 161/161/125 SQL assertions; metadata and stock DuckDB passed. |
 | NFL | Python 0.55.2 | `make check`: 176 unit tests (6 existing deselections); 11/11/12 SQL assertions. |
 | scikit-bio | Python 0.55.2 | CI static checks, 101 unit tests; 151 SQL assertions on each of stdio and HTTP. SQL tests inspect choices and reject invalid values. |
-| Cloudflare | Python 0.55.2 from upstream | An isolated checkout excludes unfinished analytics work. Static checks and 102 unit tests passed; 107/107/110 SQL assertions passed over stdio/launch/HTTP, with two credential-gated live files skipped. Five generator tests check upstream-enum precedence and preservation of the empty default. |
-| PySAL | Python 0.17.0 (locked) | `make check`: static checks and 76 unit tests passed, including all aliases with case/whitespace. The new view definition executed separately in DuckDB. VGI transport verification remains blocked as described below. |
+| Cloudflare | Python 0.55.2 from upstream | An isolated checkout excludes unfinished analytics work. Static checks and 102 unit tests passed; 107/107/110 SQL assertions passed over stdio/launch/HTTP, with two credential-gated live files skipped. Five generator tests check upstream-enum precedence and preservation of the empty default. The structural metadata gate passes after removing the three waivers made obsolete by these choices. |
+| PySAL | Python 0.55.2 on current `main` | Release preparation moved the discovery change onto the already-updated main branch. `make check`: static checks and 80 unit tests passed; Haybarn 2.0.1rc3: 130 SQL assertions in eight files passed. The metadata baseline gate reports no new findings. |
 
-**PySAL limitation:** its existing lock uses protocol 1.0.0, while the repository's
-available SQL engine speaks 3.3.0, so ATTACH fails before any query. Its documented
-local-SDK development launcher also fails on the pre-existing `Schema(name=...)`
-API after loading the newer checkout. A legacy DuckDB 1.5.3 VGI extension was
-unavailable (404). These are baseline compatibility failures, not passing SQL
-validation. Resolving that SDK/engine migration is outstanding; the locked SDK
-and dependency versions were left intact.
+**PySAL compatibility resolved for release:** initial validation used the existing
+`init-vgi-pysal` checkout, whose lock still used protocol 1.0.0 and could not attach
+to the current engine. The repository's main branch already contained the SDK and
+Python migration. The discovery commit was applied there for `v0.3.0`, preserving
+that branch's dependency versions, and passed the SQL suite above. The new view's
+metadata also includes a discovery task and grader. The original development
+checkout and its unrelated changes were left intact.
 
 Test-tool repairs were limited to selecting the project Python for isolated
 pydoclint (Python 3.14 syntax and conflicting docstring-parser packages) and making
@@ -203,6 +203,30 @@ skipping every HTTP test. Existing user work in Open-Meteo, Cloudflare, PySAL an
 the website was preserved and excluded from the commits. Open-Meteo's local
 catalog assertions also account for the user's existing `previous_runs_hourly_range`
 function; those adjustments remain uncommitted with that function.
+
+## Releases
+
+The parameter-discovery changes are included in these worker releases:
+
+| Worker | Release |
+| --- | --- |
+| `vgi-ecb` | [v0.3.0](https://github.com/Query-farm/vgi-ecb/releases/tag/v0.3.0) |
+| `vgi-open-meteo` | [v0.6.0](https://github.com/Query-farm/vgi-open-meteo/releases/tag/v0.6.0) |
+| `vgi-un` | [v0.3.0](https://github.com/Query-farm/vgi-un/releases/tag/v0.3.0) |
+| `vgi-tiktoken` | [v0.6.0](https://github.com/Query-farm/vgi-tiktoken/releases/tag/v0.6.0) |
+| `vgi-nws` | [v0.6.2](https://github.com/Query-farm/vgi-nws/releases/tag/v0.6.2) |
+| `vgi-eia` | [v0.2.3](https://github.com/Query-farm/vgi-eia/releases/tag/v0.2.3) |
+| `vgi-boj` | [v0.2.2](https://github.com/Query-farm/vgi-boj/releases/tag/v0.2.2) |
+| `vgi-treasury` | [v0.2.2](https://github.com/Query-farm/vgi-treasury/releases/tag/v0.2.2) |
+| `vgi-bls` | [v0.2.2](https://github.com/Query-farm/vgi-bls/releases/tag/v0.2.2) |
+| `vgi-nfl` | [v0.3.2](https://github.com/Query-farm/vgi-nfl/releases/tag/v0.3.2) |
+| `vgi-scikit-bio` | [v0.4.2](https://github.com/Query-farm/vgi-scikit-bio/releases/tag/v0.4.2) |
+| `vgi-cloudflare` | [v0.2.2](https://github.com/Query-farm/vgi-cloudflare/releases/tag/v0.2.2) |
+| `vgi-pysal` | [v0.3.0](https://github.com/Query-farm/vgi-pysal/releases/tag/v0.3.0) |
+
+New lookup catalogs use minor versions; parameter hints and documentation fixes
+use patch versions. Releases follow each repository's existing distribution
+workflow: GitHub assets where configured, and versioned container images.
 
 ## Which mechanism to use
 
@@ -282,7 +306,7 @@ Haybarn runner version is installed instead of retaining an older executable.
 The worker SDK and lockfile were not upgraded.
 
 The approved renderer, lookup and argument-documentation changes are recorded
-above. PySAL SDK/engine compatibility and the broader prevention rule remain
-outstanding. Before making a general linter rule, retain negative examples: searches, arbitrary URLs, SQL/filter text, and partial
+above. The broader prevention rule remains outstanding. Before making a general
+linter rule, retain negative examples: searches, arbitrary URLs, SQL/filter text, and partial
 catalogs must not be rejected for lacking enums. The automated queue contains
 such false positives (for example S3 endpoint URLs and Cloudflare tag/URL lists).
