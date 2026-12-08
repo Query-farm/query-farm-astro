@@ -3,7 +3,8 @@ import { resolve, extname, sep } from 'node:path';
 import { parse } from 'parse5';
 import { createSearchHandler } from '../../src/lib/orchard/search.ts';
 import { SEARCH_PATH } from '../../src/lib/orchard/search-index.ts';
-import { createObjectHandler } from '../../src/lib/orchard/object-resources.ts';
+import { createObjectHandler, parseObjectResourcePath } from '../../src/lib/orchard/object-resources.ts';
+import { prefersMarkdown } from '../../src/lib/orchard/negotiate.ts';
 
 // Use the same HTML-to-text conversion and response budgets in both conditions.
 function htmlText(html) {
@@ -22,7 +23,9 @@ function htmlText(html) {
   return visit(findMain(root) ?? root).replace(/\n[ \t]+/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-export function createResourceReader({ directory, condition = 'agent', trace = [], maxRequests = 20, maxBytes = 256 * 1024 }) {
+// accept: the Accept header the simulated client sends. Connector pages honour it as the
+// deployed Pages Function does (functions/products/orchard/connectors/[slug]/index.ts).
+export function createResourceReader({ directory, condition = 'agent', trace = [], maxRequests = 20, maxBytes = 256 * 1024, accept = null }) {
   const root = resolve(directory);
   const handler = createSearchHandler();
   const objects = createObjectHandler();
@@ -47,7 +50,12 @@ export function createResourceReader({ directory, condition = 'agent', trace = [
     url.hash = '';
     let status = 200, body, sourceBytes = 0;
     try {
-      if (condition === 'agent' && (url.pathname === SEARCH_PATH || /\/connectors\/[^/]+\/objects\/[^/]+\.(?:json|md)$/.test(url.pathname))) {
+      const negotiated = condition === 'agent' && /^\/products\/orchard\/connectors\/[a-z0-9-]+\/$/.test(url.pathname) && prefersMarkdown(accept);
+      if (negotiated) {
+        const raw = await asset(`${url.pathname}index.md`);
+        sourceBytes = raw.length;
+        body = raw.toString();
+      } else if (condition === 'agent' && (url.pathname === SEARCH_PATH || parseObjectResourcePath(url.pathname))) {
         const serve = url.pathname === SEARCH_PATH ? handler : objects;
         const response = await serve({ request: new Request(url), env: { ASSETS: { fetch: async target => {
           try { return new Response(await asset(target.pathname)); } catch { return new Response(null, { status: 404 }); }

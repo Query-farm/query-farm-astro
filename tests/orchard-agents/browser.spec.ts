@@ -24,7 +24,8 @@ test('agent request copies visible text and machine links reach full declaration
   expect((await object.json()).object.declaration.overloads[0].return_type).toBe('DOUBLE');
   const text = await request.get(new URL(found.links.markdown).pathname);
   expect(text.status()).toBe(200);
-  expect(await text.text()).toContain('Exact catalog declaration');
+  expect(await text.text()).toContain('Compact SQL reference');
+  await expect(page.locator('[data-agent-reference]').getByRole('link', { name: 'Agent reference' })).toHaveAttribute('href', /index\.md$/);
 });
 
 test('handoff stays usable on narrow screens and without JavaScript', async ({ browser, page }) => {

@@ -1,4 +1,6 @@
-import { objectResourceMarkdown } from './object-markdown';
+import { objectResourceMarkdown, objectResourcePart } from './object-markdown';
+import { PART_PATTERN } from './object-reference';
+import { parseReadableObjectPath } from './agent-links';
 
 // Each connector's object documents are split into hashed shards. Small connectors use
 // OBJECT_SHARDS; a large one (vgi-aws: ~70 MB of documents) uses enough shards to keep
@@ -14,6 +16,19 @@ export function objectShard(id: string, shards = OBJECT_SHARDS) {
 }
 export const shardManifestPath = (slug: string) => `/orchard-agent-data/${slug}/shards.json`;
 export const objectAssetPath = (slug: string, id: string, shards = OBJECT_SHARDS) => `/orchard-agent-data/${slug}/${objectShard(id, shards)}.json`;
+/**
+ * Object resource paths: JSON at api/v1/connectors/<slug>/objects/<id>.json; Markdown only at
+ * the readable connectors/<slug>/objects/<kind>/<schema>/<name>.md, with optional /<part>.md parts.
+ */
+export function parseObjectResourcePath(pathname: string): { slug: string; id: string; part?: string; format: 'json' | 'md' } | null {
+  const json = pathname.match(/^\/products\/orchard\/api\/v1\/connectors\/([a-z0-9-]+)\/objects\/([A-Za-z0-9_.-]+)\.json$/);
+  if (json) return { slug: json[1], id: json[2], format: 'json' };
+  const md = pathname.match(/^\/products\/orchard\/connectors\/([a-z0-9-]+)\/objects\/(.+)\.md$/);
+  if (!md) return null;
+  const readable = parseReadableObjectPath(md[2]);
+  return readable ? { slug: md[1], ...readable, format: 'md' } : null;
+}
+
 export interface ObjectBundle { schemaVersion: 1; connector: string; documents: Record<string, { json: string }> }
 interface Context { request: Request; env: { ASSETS: { fetch(url: URL): Promise<Response> } } }
 
@@ -32,11 +47,12 @@ export function createObjectHandler() {
     const error = (code: string, status: number) => respond(JSON.stringify({ error: { code } }), 'application/json', status);
     if (!['GET', 'HEAD'].includes(request.method)) return respond(JSON.stringify({ error: { code: 'method_not_allowed' } }), 'application/json', 405, { Allow: 'GET, HEAD' });
     const url = new URL(request.url);
-    const json = url.pathname.match(/^\/products\/orchard\/api\/v1\/connectors\/([a-z0-9-]+)\/objects\/([A-Za-z0-9_.-]+)\.json$/);
-    const markdown = url.pathname.match(/^\/products\/orchard\/connectors\/([a-z0-9-]+)\/objects\/([A-Za-z0-9_.-]+)\.md$/);
-    const match = json ?? markdown;
-    if (!match) return error('not_found', 404);
-    const [, slug, id] = match;
+    let target: ReturnType<typeof parseObjectResourcePath>;
+    try { target = parseObjectResourcePath(url.pathname); } catch { target = null; }
+    if (!target) return error('not_found', 404);
+    const { slug, id, part } = target;
+    const json = target.format === 'json';
+    if (part !== undefined && !PART_PATTERN.test(part)) return error('not_found', 404);
     if (id.length > 1000) return error('not_found', 404);
     let shards = shardCounts.get(slug);
     if (shards === undefined) {
@@ -84,8 +100,12 @@ export function createObjectHandler() {
     const doc = Object.hasOwn(data.documents, id) ? data.documents[id] : null;
     if (!doc) return error('not_found', 404);
     if (typeof doc.json !== 'string') return error('data_unavailable', 503);
-    try { return respond(json ? doc.json : objectResourceMarkdown(JSON.parse(doc.json)), json ? 'application/json' : 'text/markdown'); }
+    let body: string | null;
+    try { body = json ? doc.json : part ? objectResourcePart(JSON.parse(doc.json), part) : objectResourceMarkdown(JSON.parse(doc.json)); }
     catch { return error('data_unavailable', 503); }
+    if (body === null) return error('not_found', 404);
+    const links = json ? {} : { Link: `<${url.origin}/products/orchard/api/v1/connectors/${slug}/objects/${id}.json>; rel="alternate"; type="application/json"` };
+    return respond(body, json ? 'application/json' : 'text/markdown', 200, links);
   };
 }
 export const onRequestObjectResource = createObjectHandler();

@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { renderMachineResource } from '../../src/haybarn-functions/lib/machine-resources.ts';
 import { onRequestSearch } from '../../src/lib/orchard/search.ts';
-import { onRequestObjectResource } from '../../src/lib/orchard/object-resources.ts';
+import { onRequestObjectResource, parseObjectResourcePath } from '../../src/lib/orchard/object-resources.ts';
 
 const DIST = resolve(process.env.PLAYWRIGHT_DIST_DIR ?? 'dist');
 const PORT = Number(process.env.PLAYWRIGHT_PORT ?? 4323);
@@ -49,7 +49,7 @@ createServer(async (request, response) => {
   try {
     const url = new URL(request.url ?? '/', `http://127.0.0.1:${PORT}`);
     const orchard = url.pathname === '/products/orchard/api/v1/search.json' ? onRequestSearch
-      : /^\/products\/orchard\/(?:api\/v1\/)?connectors\/[^/]+\/objects\/[^/]+\.(?:json|md)$/.test(url.pathname) ? onRequestObjectResource : null;
+      : parseObjectResourcePath(url.pathname) ? onRequestObjectResource : null;
     if (orchard) {
       const result = await orchard({ request: new Request(url, { method: request.method }), env: { ASSETS: { fetch: async target => {
         const path = await assetPath(target.pathname);

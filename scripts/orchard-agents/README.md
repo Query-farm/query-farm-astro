@@ -16,6 +16,19 @@ These checks cover every connector and SQL object, exact arguments and native fl
 
 These are deterministic contract and retrieval checks. They do not measure a model solving a task, and they do not execute connector workers.
 
+## Compact object references
+
+`objects/<kind>/<schema>/<name>.md` (for example `objects/table-function/main/forecast_daily.md`; settings and COPY formats omit the schema) is a compact SQL reference rendered at the edge by `src/lib/orchard/object-reference.ts` from the stored object JSON, which remains the complete declaration at `api/v1/connectors/<slug>/objects/<id>.json`. It renders each fact once: the exact signature with declared defaults (`default not declared` = unknown, `default NULL (declared)` = declared null), parameter positions, choices, ranges and patterns, result columns with units and meanings folded in from `vgi.semantic_members`, worker usage notes and two examples. Linked parts hold the rest: `<name>/examples.md` (every example) and `<name>/metadata.md` (every other tag and field). The function decodes the readable address to the object ID used by the JSON API and the data shards; there is no redirect table and no ID-form Markdown address. When the main page would exceed 12,000 characters, column descriptions, usage notes and parameter details move to `<name>/columns.md`, `<name>/notes.md` and `<name>/parameters.md` in that order, leaving names and types inline. Parts paginate at item boundaries as `<part>-2.md` and so on. A single item larger than a page, such as one deeply nested AWS column type, gets a page of its own rather than being cut. `connectors/<slug>/objects.md` lists every object with a link to its reference.
+
+An ordinary connector URL returns the setup Markdown when the request's `Accept` header prefers `text/markdown` to `text/html`. The function is `functions/products/orchard/connectors/[slug]/index.ts`. Both representations send `Vary: Accept` and `Link` headers matching the page's alternate/describedby metadata.
+
+Measure sizes across the fleet without a build, or print one object's reference and parts:
+
+```sh
+npm run measure:orchard-references
+npm run measure:orchard-references -- --show open-meteo/forecast_daily
+```
+
 ## Paired model runs
 
 Before changing the site, retain the built Orchard HTML under `.cache/orchard-agents/baseline/products/orchard/`. The snapshot must contain the connector directory and connector pages; do not overwrite it with the new build. A snapshot for the current implementation was retained locally before the agent links were added.
