@@ -108,7 +108,7 @@ export const categories = [
   {
     id: 'analytics', group: 'compute', name: 'Statistics & ML', icon: 'ph:chart-scatter', tint: 'moss',
     description: 'Regression, survival, causal inference, anomaly detection, machine learning, optimisation and recommenders.',
-    members: 'statsmodels survival causal anomaly explain recommender scikit-learn ortools sympy match lightgbm xgboost pysal',
+    members: 'statsmodels survival causal anomaly explain recommender scikit-learn ortools sympy match lightgbm xgboost pysal autogluon',
   },
   {
     id: 'science', group: 'compute', name: 'Science & health', icon: 'ph:flask', tint: 'moss',
