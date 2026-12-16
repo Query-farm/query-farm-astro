@@ -1,0 +1,89 @@
+---
+title: "Download Historical Stock Prices with DuckDB and Yahoo Finance"
+description: "Download Apple closing prices from Yahoo Finance with DuckDB. Use LAG to calculate Monday’s percentage change from Friday’s close."
+pubDate: "2026-12-16"
+author: "Query Farm Team"
+tags: ["DuckDB", "SQL", "Orchard", "Yahoo Finance"]
+extensions: ["vgi"]
+connectors: ["yfinance"]
+draft: false
+outcome: "Use the previous available close to calculate percentage changes across weekends."
+prerequisites: ["Basic SQL", "DuckDB CLI 2.0.1+ to query the connector"]
+category: "analyze-data"
+technologies: ["duckdb", "vgi"]
+estimatedMinutes: 6
+level: "Intermediate"
+runtime: "browser-and-native"
+nextStep:
+  title: "Explore Yahoo Finance in Orchard"
+  pitch: "See setup instructions, available fields and more SQL examples for Yahoo Finance."
+  href: "/products/orchard/connectors/yfinance/"
+  cta: "Open connector"
+---
+
+import OrchardSetup from '../../components/tutorials/OrchardSetup.astro';
+import OrchardAnalysis from '../../components/tutorials/OrchardAnalysis.astro';
+import TutorialExample from '../../components/tutorials/TutorialExample.astro';
+import TutorialData from '../../components/tutorials/TutorialData.astro';
+import TutorialChallenge from '../../components/tutorials/TutorialChallenge.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+import demo from '../../data/tutorials/duckdb-yahoo-finance-history.json';
+
+On Monday, October 6, 2025, Apple shares closed at $256.69. **Was that a gain or a loss for the day?** If you were building a chart of daily price changes, you might start by looking up Sunday’s closing price. But the stock market was closed on Sunday. You need Friday’s price.
+
+## Get Apple’s closing prices from Yahoo Finance
+
+<OrchardSetup connectors={frontmatter.connectors} demo={demo}>
+
+[Yahoo Finance’s price history for Apple](https://finance.yahoo.com/quote/AAPL/history/) lists one row per trading day. Each row includes the opening price, the highest and lowest prices of the day, and the closing price. We’ll use just the date and the `close` column.
+
+Here’s the DuckDB query we used to get the three prices below. `AAPL` is Apple’s ticker symbol. The date range starts on Friday, October 3 and stops **before** Wednesday, October 8. The query converts each timestamp to New York time before taking the trading date, then rounds each closing price to the nearest cent. The query saves the result in a temporary table called `prices`.
+
+</OrchardSetup>
+
+<OrchardAnalysis demo={demo} connectors={frontmatter.connectors} />
+<TutorialData tables={demo.sampleTables} slug={demo.slug} />
+
+## Why does Monday have no previous price?
+
+In a spreadsheet with one row per calendar day, you can find yesterday’s value by subtracting a day from today’s date and looking up that date. Let’s see what happens when we apply that rule to a table of trading days.
+
+The query reads `prices` twice. The row labeled `a` holds the price we’re looking at. The row labeled `b` supplies the price from one day earlier, if DuckDB can find it. A `LEFT JOIN` keeps the current row even when the lookup fails.
+
+<TutorialExample example={demo.examples[0]} resultLabel="Result from the saved connector run" hideTitle />
+
+On Tuesday, October 7, the lookup finds Monday’s close of $256.69. For Monday, October 6, it looks for a row dated Sunday, October 5. There’s no such row, so DuckDB returns `NULL` in the `yesterday` column.
+
+Friday’s `yesterday` is also `NULL`, for a different reason. Our download starts on Friday. Moving the start date back one day would give us Thursday’s price, but it wouldn’t put a Sunday row between Friday and Monday.
+
+## Look back one trading session with LAG
+
+Use `lag(close)` to read the closing price from the previous row. The expression `WINDOW w AS (ORDER BY day)` tells DuckDB to put the rows in date order for every call to `lag` that uses `w`.
+
+<TutorialExample example={demo.examples[1]} resultLabel="Result from the saved connector run" hideTitle />
+
+Read across Monday’s row. The `prior_day` column now shows Friday, October 3. Apple closed at $258.02 on Friday and $256.69 on Monday, so Monday’s loss was $1.33 per share. On Tuesday the price fell another $0.21.
+
+Keep `prior_day` in the output to check for gaps in the download. If a Wednesday quote goes missing, `lag` compares Thursday with Tuesday. Check unexpected gaps against the exchange calendar before calling every change a one-day move.
+
+## Calculate the daily percentage change
+
+To express the move as a percentage, divide the dollar change by the **previous** closing price and multiply by 100. The first part of the query gives that earlier price a name, `prior_close`, so the arithmetic is easy to read.
+
+<TutorialExample example={demo.examples[2]} resultLabel="Result from the saved connector run" hideTitle />
+
+Monday’s $1.33 loss was **0.52%** of Friday’s $258.02 closing price. On Tuesday, the starting point is Monday’s $256.69. A loss of $0.21 from there comes to **0.08%**.
+
+Can you add the daily percentages to get the change for the whole period? Here the rounded numbers happen to agree. Imagine instead that a $100 share rises to $110 and then returns to $100. It gained 10% and lost about 9.09%, yet the price ended exactly where it started.
+
+For Apple’s change from Friday to Tuesday, compare the first and last closing prices directly. Use `arg_min(close, day)` for the price on the earliest date and `arg_max(close, day)` for the last. Taking the minimum and maximum of the prices themselves would lose the order of the dates.
+
+<TutorialChallenge post={demo.slug} />
+
+## Include Thursday’s closing price
+
+In the DuckDB CLI, move `start_date` back to `2025-10-02` and run the connector query again. Then rerun the percentage calculation. With Thursday’s close in the table, Friday now has a percentage change of its own. Monday’s comparison still uses Friday.
+
+This calculation measures the change in the closing price alone. It doesn’t include dividend payments.
+
+<TutorialTracking post={demo.slug} />

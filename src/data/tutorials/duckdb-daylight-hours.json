@@ -1,0 +1,190 @@
+{
+  "slug": "duckdb-daylight-hours",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE sun AS\nSELECT date AS day,\n       sunrise AT TIME ZONE 'Europe/Stockholm' AS rise_local,\n       sunset AT TIME ZONE 'Europe/Stockholm' AS set_local\nFROM open_meteo.main.historical_daily(\n  59.33, 18.07, '2024-12-01', '2024-12-31', timezone := 'auto'\n)\nWHERE day(date) IN (1, 8, 15, 22, 29)\nORDER BY date;",
+  "capturedAt": "2026-12-16T17:51:44+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE sun(day, rise_local, set_local) AS\nVALUES\n    (DATE '2024-12-01', TIMESTAMP '2024-12-01 08:18:24', TIMESTAMP '2024-12-01 14:55:25'),\n    (DATE '2024-12-08', TIMESTAMP '2024-12-08 08:30:39', TIMESTAMP '2024-12-08 14:49:15'),\n    (DATE '2024-12-15', TIMESTAMP '2024-12-15 08:39:44', TIMESTAMP '2024-12-15 14:46:52'),\n    (DATE '2024-12-22', TIMESTAMP '2024-12-22 08:44:32', TIMESTAMP '2024-12-22 14:48:51'),\n    (DATE '2024-12-29', TIMESTAMP '2024-12-29 08:45:17', TIMESTAMP '2024-12-29 14:55:20');",
+  "sampleTables": [
+    {
+      "table": "sun",
+      "title": "December Sundays in Stockholm",
+      "description": "Each row pairs local sunrise and sunset on one day.",
+      "columns": [
+        "day",
+        "rise_local",
+        "set_local"
+      ],
+      "rows": [
+        [
+          "2024-12-01",
+          "2024-12-01 08:18:24",
+          "2024-12-01 14:55:25"
+        ],
+        [
+          "2024-12-08",
+          "2024-12-08 08:30:39",
+          "2024-12-08 14:49:15"
+        ],
+        [
+          "2024-12-15",
+          "2024-12-15 08:39:44",
+          "2024-12-15 14:46:52"
+        ],
+        [
+          "2024-12-22",
+          "2024-12-22 08:44:32",
+          "2024-12-22 14:48:51"
+        ],
+        [
+          "2024-12-29",
+          "2024-12-29 08:45:17",
+          "2024-12-29 14:55:20"
+        ]
+      ],
+      "totalRows": 5,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Look at the evening first",
+      "sql": "SELECT day, strftime(rise_local, '%H:%M:%S') AS sunrise,\n       strftime(set_local, '%H:%M:%S') AS sunset\nFROM sun\nORDER BY sunset, day;",
+      "expectedColumns": [
+        "day",
+        "sunrise",
+        "sunset"
+      ],
+      "expectedRows": [
+        [
+          "2024-12-15",
+          "08:39:44",
+          "14:46:52"
+        ],
+        [
+          "2024-12-22",
+          "08:44:32",
+          "14:48:51"
+        ],
+        [
+          "2024-12-08",
+          "08:30:39",
+          "14:49:15"
+        ],
+        [
+          "2024-12-29",
+          "08:45:17",
+          "14:55:20"
+        ],
+        [
+          "2024-12-01",
+          "08:18:24",
+          "14:55:25"
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Measure elapsed daylight in minutes",
+      "sql": "SELECT day,\n       date_diff('minute', rise_local, set_local) AS boundaries,\n       round(epoch(set_local - rise_local) / 60, 1) AS minutes\nFROM sun\nORDER BY minutes, day;",
+      "expectedColumns": [
+        "day",
+        "boundaries",
+        "minutes"
+      ],
+      "expectedRows": [
+        [
+          "2024-12-22",
+          364,
+          364.3
+        ],
+        [
+          "2024-12-15",
+          367,
+          367.1
+        ],
+        [
+          "2024-12-29",
+          370,
+          370.1
+        ],
+        [
+          "2024-12-08",
+          379,
+          378.6
+        ],
+        [
+          "2024-12-01",
+          397,
+          397.0
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Find the first gain in daylight",
+      "sql": "WITH lengths AS (\n  SELECT day, epoch(set_local - rise_local) AS seconds\n  FROM sun\n)\nSELECT day, round(seconds / 60, 1) AS minutes,\n       round((seconds - lag(seconds) OVER (ORDER BY day)) / 60, 1) AS change_min\nFROM lengths\nORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "minutes",
+        "change_min"
+      ],
+      "expectedRows": [
+        [
+          "2024-12-01",
+          397.0,
+          null
+        ],
+        [
+          "2024-12-08",
+          378.6,
+          -18.4
+        ],
+        [
+          "2024-12-15",
+          367.1,
+          -11.5
+        ],
+        [
+          "2024-12-22",
+          364.3,
+          -2.8
+        ],
+        [
+          "2024-12-29",
+          370.1,
+          5.7
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "daylight-hours",
+    "title": "Find Sundays with less than six and a quarter hours",
+    "prompt": "Return day and minutes for Sundays with strictly less than 375 minutes of daylight. Round the output to one decimal and sort by day.",
+    "hint": "Filter seconds against 375 multiplied by 60 before rounding.",
+    "starter": "WITH lengths AS (\n  SELECT day, epoch(set_local - rise_local) AS seconds\n  FROM sun\n)\nSELECT day, round(seconds / 60, 1) AS minutes\nFROM lengths ORDER BY day;",
+    "solution": "WITH lengths AS (\n  SELECT day, epoch(set_local - rise_local) AS seconds\n  FROM sun\n)\nSELECT day, round(seconds / 60, 1) AS minutes\nFROM lengths WHERE seconds < 375 * 60\nORDER BY day;",
+    "columns": [
+      "day",
+      "minutes"
+    ],
+    "rows": [
+      [
+        "2024-12-15",
+        367.1
+      ],
+      [
+        "2024-12-22",
+        364.3
+      ],
+      [
+        "2024-12-29",
+        370.1
+      ]
+    ],
+    "success": "Three Sundays have less than 375 minutes of daylight. December 8 narrowly misses that cutoff."
+  }
+}

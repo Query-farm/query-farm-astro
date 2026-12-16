@@ -1,0 +1,118 @@
+{
+  "slug": "duckdb-earthquake-geojson",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE epicenters AS\nSELECT event_id, mag::DECIMAL(3,1) AS magnitude,\n       latitude::DECIMAL(8,4) AS lat, longitude::DECIMAL(8,4) AS lon\nFROM earthquakes.main.historical\nWHERE time >= TIMESTAMPTZ '2024-01-01 00:00:00+00'\n  AND time < TIMESTAMPTZ '2024-02-01 00:00:00+00'\n  AND type = 'earthquake' AND mag >= 6\nORDER BY mag DESC, event_id\nLIMIT 3;",
+  "capturedAt": "2026-12-16T17:51:56+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE epicenters(event_id, magnitude, lat, lon) AS\nVALUES\n    ('us6000m0xl', 7.5, 37.4874, 137.2710),\n    ('us7000lsze', 7.0, 41.2555, 78.6538),\n    ('us6000m2jp', 6.7, 4.9225, 126.1575);",
+  "sampleTables": [
+    {
+      "table": "epicenters",
+      "title": "Three January epicenters",
+      "description": "Each row carries an event identifier, magnitude and coordinates in decimal degrees.",
+      "columns": [
+        "event_id",
+        "magnitude",
+        "lat",
+        "lon"
+      ],
+      "rows": [
+        [
+          "us6000m0xl",
+          7.5,
+          37.4874,
+          137.271
+        ],
+        [
+          "us7000lsze",
+          7.0,
+          41.2555,
+          78.6538
+        ],
+        [
+          "us6000m2jp",
+          6.7,
+          4.9225,
+          126.1575
+        ]
+      ],
+      "totalRows": 3,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Check the coordinate order",
+      "sql": "SELECT event_id, json_array(lon, lat)::VARCHAR AS coordinates\nFROM epicenters\nORDER BY magnitude DESC, event_id;",
+      "expectedColumns": [
+        "event_id",
+        "coordinates"
+      ],
+      "expectedRows": [
+        [
+          "us6000m0xl",
+          "[137.271,37.4874]"
+        ],
+        [
+          "us7000lsze",
+          "[78.6538,41.2555]"
+        ],
+        [
+          "us6000m2jp",
+          "[126.1575,4.9225]"
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Build one marker and its properties",
+      "sql": "WITH points AS (\n  SELECT event_id, magnitude,\n         json_object(\n           'type', 'Point',\n           'coordinates', json_array(lon, lat)\n         ) AS geometry\n  FROM epicenters\n), features AS (\n  SELECT event_id, magnitude,\n         json_object(\n           'type', 'Feature',\n           'geometry', geometry,\n           'properties', json_object('id', event_id, 'mag', magnitude)\n         ) AS feature\n  FROM points\n)\nSELECT feature::VARCHAR AS first_feature\nFROM features\nORDER BY magnitude DESC, event_id\nLIMIT 1;",
+      "expectedColumns": [
+        "first_feature"
+      ],
+      "expectedRows": [
+        [
+          "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[137.271,37.4874]},\"properties\":{\"id\":\"us6000m0xl\",\"mag\":7.5}}"
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Collect the features into a single document",
+      "sql": "WITH points AS (\n  SELECT event_id, magnitude,\n         json_object(\n           'type', 'Point',\n           'coordinates', json_array(lon, lat)\n         ) AS geometry\n  FROM epicenters\n), features AS (\n  SELECT event_id, magnitude,\n         json_object(\n           'type', 'Feature',\n           'geometry', geometry,\n           'properties', json_object('id', event_id, 'mag', magnitude)\n         ) AS feature\n  FROM points\n)\nSELECT json_object(\n  'type', 'FeatureCollection',\n  'features', list(feature ORDER BY magnitude DESC, event_id)\n)::VARCHAR AS geojson\nFROM features;",
+      "expectedColumns": [
+        "geojson"
+      ],
+      "expectedRows": [
+        [
+          "{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[137.271,37.4874]},\"properties\":{\"id\":\"us6000m0xl\",\"mag\":7.5}},{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[78.6538,41.2555]},\"properties\":{\"id\":\"us7000lsze\",\"mag\":7.0}},{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[126.1575,4.9225]},\"properties\":{\"id\":\"us6000m2jp\",\"mag\":6.7}}]}"
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "earthquake-geojson",
+    "title": "Check the point type on the largest events",
+    "prompt": "For events with magnitude at least 7, return event_id and the geometry type as kind. Sort by event_id.",
+    "hint": "Use json_extract_string on the geometry object, selecting the $.type field. Filter on magnitude.",
+    "starter": "SELECT event_id, magnitude, json_object(\n  'type', 'Point', 'coordinates', json_array(lon, lat)\n) AS geometry\nFROM epicenters ORDER BY event_id;",
+    "solution": "WITH points AS (\n  SELECT event_id, magnitude, json_object(\n    'type', 'Point', 'coordinates', json_array(lon, lat)\n  ) AS geometry FROM epicenters\n)\nSELECT event_id, json_extract_string(geometry, '$.type') AS kind\nFROM points WHERE magnitude >= 7\nORDER BY event_id;",
+    "columns": [
+      "event_id",
+      "kind"
+    ],
+    "rows": [
+      [
+        "us6000m0xl",
+        "Point"
+      ],
+      [
+        "us7000lsze",
+        "Point"
+      ]
+    ],
+    "success": "Both selected events have Point geometry. Their magnitudes remain separate from their coordinate pairs."
+  }
+}

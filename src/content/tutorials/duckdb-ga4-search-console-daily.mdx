@@ -1,0 +1,88 @@
+---
+title: "Query Google Analytics and Search Console Together in DuckDB"
+description: "Compare Google clicks and GA4 sessions by day. Join two daily reports while preserving dates that appear in only one report."
+pubDate: "2026-12-16"
+author: "Query Farm Team"
+tags: ["DuckDB", "SQL", "Orchard", "Google Analytics and Search Console"]
+extensions: ["vgi"]
+connectors: ["google-analytics", "google-search-console"]
+draft: false
+outcome: "Join two daily reports while preserving dates that appear in only one report."
+prerequisites: ["Basic SQL", "DuckDB CLI 2.0.1+ to query the connector and a Google account with report access"]
+category: "connect-sources"
+technologies: ["duckdb", "vgi"]
+estimatedMinutes: 6
+level: "Intermediate"
+runtime: "browser-and-native"
+nextStep:
+  title: "Explore Google Analytics in Orchard"
+  pitch: "See setup instructions, available fields and more SQL examples for Google Analytics."
+  href: "/products/orchard/connectors/google-analytics/"
+  cta: "Open connector"
+---
+
+import OrchardSetup from '../../components/tutorials/OrchardSetup.astro';
+import OrchardAnalysis from '../../components/tutorials/OrchardAnalysis.astro';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import TutorialExample from '../../components/tutorials/TutorialExample.astro';
+import TutorialData from '../../components/tutorials/TutorialData.astro';
+import TutorialChallenge from '../../components/tutorials/TutorialChallenge.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+import demo from '../../data/tutorials/duckdb-ga4-search-console-daily.json';
+
+After a launch, you open Google Search Console and see 39 clicks. Your Google Analytics report shows 26 sessions from Google search over the same dates. **Does that mean your site failed to record 13 visits?**
+
+The two reports measure different parts of a visit. Search Console counts clicks on Google results that lead to your site. Google Analytics 4 (GA4) groups activity on the site into sessions. A person can click more than once during a session, and the two reports can use different time zones.
+
+Before looking for a tracking problem, check something simpler. Did both reports return data for every day? We’ll pull one daily report from each connector and join them by date in DuckDB. That way we can see when a day is missing from either report.
+
+## Compare your Search Console and GA4 reports in DuckDB
+
+<OrchardSetup connectors={frontmatter.connectors} demo={demo}>
+
+Choose reports for the same site and use the same completed date range in both calls. Filtering GA4 to `google / organic` keeps sessions attributed to organic Google traffic. Each table then has at most one row per date. Confirm the two properties cover the same hostnames. [GA4 uses the property time zone](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/ResponseMetaData), while [Search Console uses Pacific Time](https://developers.google.com/webmaster-tools/v1/searchanalytics/query).
+
+</OrchardSetup>
+
+<OrchardAnalysis demo={demo} connectors={frontmatter.connectors} />
+<TutorialData tables={demo.sampleTables} slug={demo.slug} />
+
+## Compare the totals from each report
+
+Start by adding up each report on its own, just as you might copy the two totals into a launch summary. The gap below is sessions minus clicks, so a negative value means fewer sessions than clicks.
+
+<TutorialExample example={demo.examples[0]} resultLabel="Illustrative result with fictional records" hideTitle />
+
+Each subquery returns one row, so the cross join puts the totals side by side. The gap is −13. But the clicks cover three dates and the sessions cover two. Once we sum the reports, we can no longer see which date is missing.
+
+Move the join ahead of the aggregation. An `INNER JOIN` on `day` lets a row into the comparison only when the other report also has a row for that day.
+
+## What changes when we compare the same dates?
+
+Keep the date count beside the new totals. It tells us how many days are left after DuckDB removes dates without a match.
+
+<TutorialExample example={demo.examples[1]} resultLabel="Illustrative result with fictional records" hideTitle />
+
+The two shared dates account for 27 clicks and 26 sessions. The difference has shrunk from 13 to one. What happened to the other twelve clicks? They all came on October 2, the day we just dropped from the comparison.
+
+## Show the days that only one report recorded
+
+A `FULL JOIN` keeps dates found in either report. `USING (day)` gives us a single date column, even for a row that came from just one side of the join.
+
+<TutorialExample example={demo.examples[2]} resultLabel="Illustrative result with fictional records" hideTitle />
+
+October 1 has three fewer sessions than clicks. October 3 has two more, nearly canceling that deficit. The gap on October 2 is `NULL`. We have 12 clicks that day and no session count to compare them with. Entering zero would imply that we knew no sessions occurred. To check whether GA4 has data for other sources on that date, run just the GA4 `SELECT` without its `WHERE` clause and include `sessionSourceMedium` in the output. Keep the original `analytics_days` table for the next comparison.
+
+The full join also preserves a day that appears only in Analytics. That symmetry matters when either export can be delayed. A click and a session have different counting rules, and reporting time zones can split a visit across days. Treat the remaining difference as a question to investigate.
+
+<TutorialChallenge post={demo.slug} />
+
+## Find dates missing from both reports
+
+What if both reports skipped a day? Try this in a separate DuckDB session with the practice file loaded. It creates a calendar through October 4, one day beyond both sample reports.
+
+<CodeBlock code={demo.checkSql} title="check.sql" tryable={false} />
+
+October 2 has clicks and no session count. On October 4 both counts are `NULL`. For your own reporting, set the calendar to the same dates you requested from both services.
+
+<TutorialTracking post={demo.slug} />

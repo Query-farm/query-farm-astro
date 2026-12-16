@@ -1,0 +1,176 @@
+{
+  "slug": "duckdb-text-language-detection",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE messages AS\nSELECT id, body,\n       nlp.main.detect_lang(body) AS lang,\n       nlp.main.detect_lang_conf(body)::DECIMAL(5,3) AS confidence\nFROM (VALUES\n  (1, 'Can you help me update my billing address?'),\n  (2, 'Je souhaite changer mon adresse de livraison.'),\n  (3, 'Quiero cambiar mi dirección de envío.'),\n  (4, 'OK'), (5, 'Merci'), (6, '12345')\n) AS mail(id, body)\nORDER BY id;",
+  "capturedAt": "2026-12-16T17:52:27+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE messages(id, body, lang, confidence) AS\nVALUES\n    (1, 'Can you help me update my billing address?', 'en', 0.608),\n    (2, 'Je souhaite changer mon adresse de livraison.', 'fr', 0.990),\n    (3, 'Quiero cambiar mi dirección de envío.', 'es', 0.983),\n    (4, 'OK', NULL, 0.000),\n    (5, 'Merci', 'fr', 0.324),\n    (6, '12345', NULL, 0.000);",
+  "sampleTables": [
+    {
+      "table": "messages",
+      "title": "Language predictions for the example inbox",
+      "description": "The connector returns a language code when it has a prediction. Confidence is shown to three decimal places.",
+      "columns": [
+        "id",
+        "body",
+        "lang",
+        "confidence"
+      ],
+      "rows": [
+        [
+          1,
+          "Can you help me update my billing address?",
+          "en",
+          0.608
+        ],
+        [
+          2,
+          "Je souhaite changer mon adresse de livraison.",
+          "fr",
+          0.99
+        ],
+        [
+          3,
+          "Quiero cambiar mi dirección de envío.",
+          "es",
+          0.983
+        ],
+        [
+          4,
+          "OK",
+          null,
+          0.0
+        ],
+        [
+          5,
+          "Merci",
+          "fr",
+          0.324
+        ],
+        [
+          6,
+          "12345",
+          null,
+          0.0
+        ]
+      ],
+      "totalRows": 6,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Check how many messages have a language code",
+      "sql": "SELECT count(*) AS received, count(lang) AS classified,\n       count(*) - count(lang) AS no_code\nFROM messages;",
+      "expectedColumns": [
+        "received",
+        "classified",
+        "no_code"
+      ],
+      "expectedRows": [
+        [
+          6,
+          4,
+          2
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Inspect the weaker predictions",
+      "sql": "SELECT id, length(body) AS characters, lang, confidence\nFROM messages WHERE lang IS NOT NULL\nORDER BY confidence, id;",
+      "expectedColumns": [
+        "id",
+        "characters",
+        "lang",
+        "confidence"
+      ],
+      "expectedRows": [
+        [
+          5,
+          5,
+          "fr",
+          0.324
+        ],
+        [
+          1,
+          42,
+          "en",
+          0.608
+        ],
+        [
+          3,
+          37,
+          "es",
+          0.983
+        ],
+        [
+          2,
+          45,
+          "fr",
+          0.99
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Set a threshold for automatic assignment",
+      "sql": "SELECT CASE WHEN lang IS NOT NULL AND confidence >= 0.8\n            THEN lang ELSE 'review' END AS route,\n       count(*) AS requests,\n       string_agg(id::VARCHAR, ', ' ORDER BY id) AS message_ids\nFROM messages\nGROUP BY route ORDER BY route;",
+      "expectedColumns": [
+        "route",
+        "requests",
+        "message_ids"
+      ],
+      "expectedRows": [
+        [
+          "es",
+          1,
+          "3"
+        ],
+        [
+          "fr",
+          1,
+          "2"
+        ],
+        [
+          "review",
+          4,
+          "1, 4, 5, 6"
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "text-language-detection",
+    "title": "Lower the threshold without losing unclassified messages",
+    "prompt": "Return id, lang and confidence for messages that still need review at a cutoff of 0.6. Treat missing codes or scores as review cases. Order by id.",
+    "hint": "Include missing codes, missing scores and scores below 0.6 with OR. A comparison on its own skips NULL values.",
+    "starter": "SELECT id, lang, confidence FROM messages ORDER BY id;",
+    "solution": "SELECT id, lang, confidence FROM messages\nWHERE lang IS NULL OR confidence IS NULL OR confidence < 0.6\nORDER BY id;",
+    "columns": [
+      "id",
+      "lang",
+      "confidence"
+    ],
+    "rows": [
+      [
+        4,
+        null,
+        0.0
+      ],
+      [
+        5,
+        "fr",
+        0.324
+      ],
+      [
+        6,
+        null,
+        0.0
+      ]
+    ],
+    "success": "Three messages remain in review. The English sentence now qualifies for automatic routing."
+  }
+}

@@ -6,6 +6,9 @@ export interface ChallengeDefinition {
 }
 export interface TutorialFixture {
   slug: string; extension: string; setup: string; batch?: string;
+  series?: string;
+  capturedAt?: string;
+  sampleTables?: { rows: TutorialCell[][] }[];
   examples: {id: string; title: string; sql: string; browser?: boolean;
     expectedColumns?: string[]; expectedRows?: TutorialCell[][];
     planExcerpt?: string; planLabel?: string; planNote?: string}[];

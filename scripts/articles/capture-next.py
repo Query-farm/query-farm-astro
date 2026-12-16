@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Capture/verify a tutorial batch with real DuckDB 2.0.1.
-uv run --with duckdb==2.0.1 python scripts/articles/capture-next.py [--batch=next-ten|practical-ten] [--check]
+uv run --with duckdb==2.0.1 python scripts/articles/capture-next.py [--batch=next-ten|practical-ten|orchard] [--check]
 """
 import datetime, decimal, json, os, pathlib, re, sys, tempfile
 import duckdb
@@ -80,7 +80,8 @@ for source in sorted((ROOT/'src/data/tutorials').glob('*.json')):
  data=json.loads(source.read_text())
  if data.get('batch')!=BATCH:continue
  public=ROOT/'public/media/posts'/data['slug']
- if not CHECK:public.mkdir(parents=True,exist_ok=True)
+ inline = BATCH == 'orchard'
+ if not CHECK and not inline:public.mkdir(parents=True,exist_ok=True)
  with tempfile.TemporaryDirectory(prefix='qf-tutorial-capture-') as tmp:
   old=os.getcwd();os.chdir(tmp)
   try:
@@ -97,7 +98,22 @@ for source in sorted((ROOT/'src/data/tutorials').glob('*.json')):
      data['contract']=contract
      (public/'schema.json').write_text(json.dumps(contract,indent=2)+'\n')
    samples=[]
-   for spec in data['sampleSpecs']:
+   if inline:
+    # Tables and downloads are embedded in the article.
+    for sample in data['sampleTables']:
+     columns,values=rows(c,f"SELECT * FROM {sample['table']}")
+     samples.append({**sample,'columns':columns,'rows':values[:8],'totalRows':len(values)})
+    # Parse external calls without connecting to a service or triggering billing.
+    assert len(c.extract_statements(data['sourceSql'])) == len(samples), data['slug']
+    for sample in samples:
+     assert f"CREATE OR REPLACE TEMP TABLE {sample['table']}" in data['sourceSql'], data['slug']
+    if 'capturedAt' in data:
+     datetime.datetime.fromisoformat(data['capturedAt'])
+    if 'checkSql' in data:
+     columns,values=rows(c,data['checkSql'])
+     if CHECK:assert columns==data['checkColumns'] and values==data['checkRows'],data['slug']
+     else:data.update(checkColumns=columns,checkRows=values)
+   for spec in ([] if inline else data['sampleSpecs']):
     query=f"SELECT * FROM {spec['table']} ORDER BY id"
     columns,values=rows(c,query)
     filename=spec['table']+'.csv'
@@ -143,7 +159,9 @@ for source in sorted((ROOT/'src/data/tutorials').glob('*.json')):
    else:ch.update(columns=columns,rows=values)
    starter_columns,starter_values=rows(c,ch['starter'])
    assert (starter_columns,starter_values)!=(columns,values),(data['slug'],'Starter already passes')
-   if not CHECK:
+   if not CHECK and inline:
+    source.write_text(json.dumps(data,indent=2,ensure_ascii=False)+'\n')
+   if not CHECK and not inline:
     prefix=''
     if data['extension']!='DuckDB':
      ext=data['extension'];prefix=f"-- DuckDB 2.0.1 or later: register the repository, install and load.\nCREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;\nINSTALL AND LOAD {ext} FROM query.farm;\n\n"
@@ -151,7 +169,7 @@ for source in sorted((ROOT/'src/data/tutorials').glob('*.json')):
     (public/'walkthrough.sql').write_text(prefix+data['setup']+'\n\n'+'\n\n'.join('-- '+e['title']+'\n'+e['sql'] for e in data['examples'])+'\n\n-- Challenge: '+ch['prompt']+'\n'+ch['starter']+'\n\n-- One solution\n'+ch['solution']+'\n')
     if evidence:(public/'plans.json').write_text(json.dumps(evidence,indent=2)+'\n')
     source.write_text(json.dumps(data,indent=2,ensure_ascii=False)+'\n')
-   print(data['slug']+': '+str(len(data['examples']))+' queries, input downloads and challenge verified',flush=True)
+   print(data['slug']+': '+str(len(data['examples']))+' queries, sample data and challenge verified',flush=True)
    c.close()
   finally:os.chdir(old)
 output=pathlib.Path(f'/tmp/query-farm-articles-review/{BATCH}-native-results.json')

@@ -1,0 +1,211 @@
+{
+  "slug": "duckdb-compare-stock-performance",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE prices AS\nSELECT symbol AS ticker,\n       (timestamp AT TIME ZONE 'America/New_York')::DATE AS day,\n       close::DECIMAL(12,2) AS price\nFROM (\n  SELECT * FROM yfinance.main.history(\n    'MSFT', start_date := '2025-01-06', end_date := '2025-01-16'\n  )\n  UNION ALL\n  SELECT * FROM yfinance.main.history(\n    'AAPL', start_date := '2025-01-06', end_date := '2025-01-16'\n  )\n) AS combined\nWHERE close IS NOT NULL\nORDER BY day, ticker;",
+  "capturedAt": "2026-12-16T17:51:57+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE prices(ticker, day, price) AS\nVALUES\n    ('AAPL', DATE '2025-01-06', 245.00),\n    ('MSFT', DATE '2025-01-06', 427.85),\n    ('AAPL', DATE '2025-01-07', 242.21),\n    ('MSFT', DATE '2025-01-07', 422.37),\n    ('AAPL', DATE '2025-01-08', 242.70),\n    ('MSFT', DATE '2025-01-08', 424.56),\n    ('AAPL', DATE '2025-01-10', 236.85),\n    ('MSFT', DATE '2025-01-10', 418.95),\n    ('AAPL', DATE '2025-01-13', 234.40),\n    ('MSFT', DATE '2025-01-13', 417.19),\n    ('AAPL', DATE '2025-01-14', 233.28),\n    ('MSFT', DATE '2025-01-14', 415.67),\n    ('AAPL', DATE '2025-01-15', 237.87),\n    ('MSFT', DATE '2025-01-15', 426.31);",
+  "sampleTables": [
+    {
+      "table": "prices",
+      "title": "Apple and Microsoft closes",
+      "description": "Each date can have one price in dollars for each ticker.",
+      "columns": [
+        "ticker",
+        "day",
+        "price"
+      ],
+      "rows": [
+        [
+          "AAPL",
+          "2025-01-06",
+          245.0
+        ],
+        [
+          "MSFT",
+          "2025-01-06",
+          427.85
+        ],
+        [
+          "AAPL",
+          "2025-01-07",
+          242.21
+        ],
+        [
+          "MSFT",
+          "2025-01-07",
+          422.37
+        ],
+        [
+          "AAPL",
+          "2025-01-08",
+          242.7
+        ],
+        [
+          "MSFT",
+          "2025-01-08",
+          424.56
+        ],
+        [
+          "AAPL",
+          "2025-01-10",
+          236.85
+        ],
+        [
+          "MSFT",
+          "2025-01-10",
+          418.95
+        ]
+      ],
+      "totalRows": 14,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Compare the coverage of both series",
+      "sql": "SELECT ticker, min(day) AS first_day, max(day) AS last_day,\n       count(DISTINCT day) AS sessions\nFROM prices\nGROUP BY ticker\nORDER BY ticker;",
+      "expectedColumns": [
+        "ticker",
+        "first_day",
+        "last_day",
+        "sessions"
+      ],
+      "expectedRows": [
+        [
+          "AAPL",
+          "2025-01-06",
+          "2025-01-15",
+          7
+        ],
+        [
+          "MSFT",
+          "2025-01-06",
+          "2025-01-15",
+          7
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Give each ticker its own starting price",
+      "sql": "SELECT ticker, day, price,\n       first_value(price) OVER (\n         PARTITION BY ticker ORDER BY day\n       ) AS base\nFROM prices\nORDER BY day, ticker\nLIMIT 4;",
+      "expectedColumns": [
+        "ticker",
+        "day",
+        "price",
+        "base"
+      ],
+      "expectedRows": [
+        [
+          "AAPL",
+          "2025-01-06",
+          245.0,
+          245.0
+        ],
+        [
+          "MSFT",
+          "2025-01-06",
+          427.85,
+          427.85
+        ],
+        [
+          "AAPL",
+          "2025-01-07",
+          242.21,
+          245.0
+        ],
+        [
+          "MSFT",
+          "2025-01-07",
+          422.37,
+          427.85
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Put both companies on the same scale",
+      "sql": "WITH scaled AS (\n  SELECT ticker, day, 100 * price / first_value(price) OVER (\n    PARTITION BY ticker ORDER BY day\n  ) AS level_100\n  FROM prices\n)\nSELECT day,\n       round(max(level_100) FILTER (ticker = 'AAPL'), 2) AS apple,\n       round(max(level_100) FILTER (ticker = 'MSFT'), 2) AS microsoft\nFROM scaled\nGROUP BY day\nORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "apple",
+        "microsoft"
+      ],
+      "expectedRows": [
+        [
+          "2025-01-06",
+          100.0,
+          100.0
+        ],
+        [
+          "2025-01-07",
+          98.86,
+          98.72
+        ],
+        [
+          "2025-01-08",
+          99.06,
+          99.23
+        ],
+        [
+          "2025-01-10",
+          96.67,
+          97.92
+        ],
+        [
+          "2025-01-13",
+          95.67,
+          97.51
+        ],
+        [
+          "2025-01-14",
+          95.22,
+          97.15
+        ],
+        [
+          "2025-01-15",
+          97.09,
+          99.64
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "compare-stock-performance",
+    "title": "Check for a pair of prices on every date",
+    "prompt": "Return day for dates with exactly two rows and two distinct tickers. Sort by day.",
+    "hint": "Use HAVING to test both the row count and the count of distinct symbols after grouping by day.",
+    "starter": "SELECT day, count(*) AS observations\nFROM prices\nGROUP BY day\nORDER BY day;",
+    "solution": "SELECT day\nFROM prices\nGROUP BY day\nHAVING count(*) = 2 AND count(DISTINCT ticker) = 2\nORDER BY day;",
+    "columns": [
+      "day"
+    ],
+    "rows": [
+      [
+        "2025-01-06"
+      ],
+      [
+        "2025-01-07"
+      ],
+      [
+        "2025-01-08"
+      ],
+      [
+        "2025-01-10"
+      ],
+      [
+        "2025-01-13"
+      ],
+      [
+        "2025-01-14"
+      ],
+      [
+        "2025-01-15"
+      ]
+    ],
+    "success": "All seven observed dates have one price per ticker. A date absent from both histories would need a calendar check."
+  }
+}

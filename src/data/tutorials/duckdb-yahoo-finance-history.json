@@ -1,0 +1,151 @@
+{
+  "slug": "duckdb-yahoo-finance-history",
+  "batch": "orchard",
+  "extension": "DuckDB",
+  "setup": "CREATE OR REPLACE TEMP TABLE prices(day, close) AS\nVALUES\n    (DATE '2025-10-03', 258.02),\n    (DATE '2025-10-06', 256.69),\n    (DATE '2025-10-07', 256.48);",
+  "sampleTables": [
+    {
+      "table": "prices",
+      "title": "Apple closing prices over three trading days",
+      "description": "Yahoo Finance daily history for Apple (AAPL). Each price is in US dollars per share.",
+      "columns": [
+        "day",
+        "close"
+      ],
+      "rows": [
+        [
+          "2025-10-03",
+          258.02
+        ],
+        [
+          "2025-10-06",
+          256.69
+        ],
+        [
+          "2025-10-07",
+          256.48
+        ]
+      ],
+      "totalRows": 3,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Why does Monday have no previous price?",
+      "sql": "SELECT a.day, a.close, b.close AS yesterday\nFROM prices a\nLEFT JOIN prices b ON b.day = a.day - 1\nORDER BY a.day;",
+      "expectedColumns": [
+        "day",
+        "close",
+        "yesterday"
+      ],
+      "expectedRows": [
+        [
+          "2025-10-03",
+          258.02,
+          null
+        ],
+        [
+          "2025-10-06",
+          256.69,
+          null
+        ],
+        [
+          "2025-10-07",
+          256.48,
+          256.69
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Look back one trading session with LAG",
+      "sql": "SELECT day, close,\n       lag(day) OVER w AS prior_day,\n       lag(close) OVER w AS prior_close,\n       close - lag(close) OVER w AS dollars\nFROM prices\nWINDOW w AS (ORDER BY day)\nORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "close",
+        "prior_day",
+        "prior_close",
+        "dollars"
+      ],
+      "expectedRows": [
+        [
+          "2025-10-03",
+          258.02,
+          null,
+          null,
+          null
+        ],
+        [
+          "2025-10-06",
+          256.69,
+          "2025-10-03",
+          258.02,
+          -1.33
+        ],
+        [
+          "2025-10-07",
+          256.48,
+          "2025-10-06",
+          256.69,
+          -0.21
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Calculate the daily percentage change",
+      "sql": "WITH daily AS (\n  SELECT day, close,\n         lag(day) OVER (ORDER BY day) AS prior_day,\n         lag(close) OVER (ORDER BY day) AS prior_close\n  FROM prices\n)\nSELECT day, close, prior_day, prior_close,\n       round(100 * (close - prior_close) / nullif(prior_close, 0), 2) AS change_pct\nFROM daily\nORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "close",
+        "prior_day",
+        "prior_close",
+        "change_pct"
+      ],
+      "expectedRows": [
+        [
+          "2025-10-03",
+          258.02,
+          null,
+          null,
+          null
+        ],
+        [
+          "2025-10-06",
+          256.69,
+          "2025-10-03",
+          258.02,
+          -0.52
+        ],
+        [
+          "2025-10-07",
+          256.48,
+          "2025-10-06",
+          256.69,
+          -0.08
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "yahoo-finance-history",
+    "title": "How much did the price change from Friday to Tuesday?",
+    "prompt": "Calculate the percentage change from the earliest close to the latest close in prices. Return a single column named period_pct, rounded to two decimal places.",
+    "hint": "arg_min(close, day) gives you the close on the earliest date. Use arg_max(close, day) for the last date, then apply the same percentage formula.",
+    "starter": "SELECT * FROM prices;",
+    "solution": "SELECT round(100 * (arg_max(close, day) / arg_min(close, day) - 1), 2) AS period_pct\nFROM prices;",
+    "columns": [
+      "period_pct"
+    ],
+    "rows": [
+      [
+        -0.6
+      ]
+    ],
+    "success": "Apple closed $1.54 lower on Tuesday than on Friday. Dividing that loss by Friday’s $258.02 gives a decline of about 0.60%."
+  },
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE prices AS\nSELECT (timestamp AT TIME ZONE 'America/New_York')::DATE AS day,\n       close::DECIMAL(12, 2) AS close\nFROM yfinance.main.history(\n  'AAPL',\n  start_date := '2025-10-03',\n  end_date := '2025-10-08'\n)\nWHERE close IS NOT NULL\nORDER BY day;",
+  "capturedAt": "2026-12-16T16:42:36+00:00"
+}

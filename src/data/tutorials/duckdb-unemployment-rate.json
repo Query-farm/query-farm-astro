@@ -1,0 +1,147 @@
+{
+  "slug": "duckdb-unemployment-rate",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE jobless AS\nSELECT period AS month_code, value::DECIMAL(5,1) AS rate_pct\nFROM bls.main.observations(['LNS14000000'], 2025, 2025)\nWHERE period BETWEEN 'M01' AND 'M12'\nORDER BY month_code;",
+  "capturedAt": "2026-12-16T17:51:50+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE jobless(month_code, rate_pct) AS\nVALUES\n    ('M01', 4.0),\n    ('M02', 4.2),\n    ('M03', 4.2),\n    ('M04', 4.2),\n    ('M05', 4.3),\n    ('M06', 4.1),\n    ('M07', 4.3),\n    ('M08', 4.3),\n    ('M09', 4.4),\n    ('M10', NULL),\n    ('M11', 4.5),\n    ('M12', 4.4);",
+  "sampleTables": [
+    {
+      "table": "jobless",
+      "title": "US unemployment rate in 2025",
+      "description": "The connector returns one period code per month. Rates are in percent.",
+      "columns": [
+        "month_code",
+        "rate_pct"
+      ],
+      "rows": [
+        [
+          "M01",
+          4.0
+        ],
+        [
+          "M02",
+          4.2
+        ],
+        [
+          "M03",
+          4.2
+        ],
+        [
+          "M04",
+          4.2
+        ],
+        [
+          "M05",
+          4.3
+        ],
+        [
+          "M06",
+          4.1
+        ],
+        [
+          "M07",
+          4.3
+        ],
+        [
+          "M08",
+          4.3
+        ]
+      ],
+      "totalRows": 12,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Locate the missing measurement",
+      "sql": "SELECT month_code, rate_pct\nFROM jobless\nWHERE rate_pct IS NULL\nORDER BY month_code;",
+      "expectedColumns": [
+        "month_code",
+        "rate_pct"
+      ],
+      "expectedRows": [
+        [
+          "M10",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Reproduce the misleading November comparison",
+      "sql": "SELECT month_code, rate_pct,\n       lag(month_code) OVER w AS previous_code,\n       lag(rate_pct) OVER w AS previous_rate\nFROM jobless\nWHERE rate_pct IS NOT NULL\nWINDOW w AS (ORDER BY month_code)\nQUALIFY month_code >= 'M11'\nORDER BY month_code;",
+      "expectedColumns": [
+        "month_code",
+        "rate_pct",
+        "previous_code",
+        "previous_rate"
+      ],
+      "expectedRows": [
+        [
+          "M11",
+          4.5,
+          "M09",
+          4.4
+        ],
+        [
+          "M12",
+          4.4,
+          "M11",
+          4.5
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Match each month to its immediate predecessor",
+      "sql": "WITH months AS (\n  SELECT substring(month_code, 2)::INTEGER AS m, rate_pct\n  FROM jobless\n)\nSELECT a.m AS month_number, a.rate_pct,\n       a.rate_pct - b.rate_pct AS change_points\nFROM months a LEFT JOIN months b ON b.m = a.m - 1\nWHERE a.m >= 9\nORDER BY a.m;",
+      "expectedColumns": [
+        "month_number",
+        "rate_pct",
+        "change_points"
+      ],
+      "expectedRows": [
+        [
+          9,
+          4.4,
+          0.1
+        ],
+        [
+          10,
+          null,
+          null
+        ],
+        [
+          11,
+          4.5,
+          null
+        ],
+        [
+          12,
+          4.4,
+          -0.1
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "unemployment-rate",
+    "title": "Count the measurable monthly changes",
+    "prompt": "Return a single column named comparisons counting pairs of consecutive months with a rate on both sides. Do not count a missing rate as zero.",
+    "hint": "Use the month join and filter out pairs where either rate is NULL.",
+    "starter": "WITH months AS (\n  SELECT substring(month_code, 2)::INTEGER AS m, rate_pct FROM jobless\n)\nSELECT count(*) AS comparisons\nFROM months a JOIN months b ON b.m = a.m - 1;",
+    "solution": "WITH months AS (\n  SELECT substring(month_code, 2)::INTEGER AS m, rate_pct FROM jobless\n)\nSELECT count(*) AS comparisons\nFROM months a JOIN months b ON b.m = a.m - 1\nWHERE a.rate_pct IS NOT NULL AND b.rate_pct IS NOT NULL;",
+    "columns": [
+      "comparisons"
+    ],
+    "rows": [
+      [
+        9
+      ]
+    ],
+    "success": "Nine of eleven adjacent pairs have both measurements."
+  }
+}

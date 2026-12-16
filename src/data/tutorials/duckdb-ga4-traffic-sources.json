@@ -1,0 +1,170 @@
+{
+  "slug": "duckdb-ga4-traffic-sources",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE channels AS\nSELECT sessionSourceMedium AS source_medium, sessions, engagedSessions AS engaged\nFROM ga4.main.report(\n  '123456789', dimensions => ['sessionSourceMedium'],\n  metrics => ['sessions', 'engagedSessions'],\n  start_date => '2026-10-01', end_date => '2026-10-31'\n)\nORDER BY sessions DESC, source_medium;",
+  "setup": "CREATE OR REPLACE TEMP TABLE channels(source_medium, sessions, engaged) AS\nVALUES\n    ('google / organic', 120, 60),\n    ('(direct) / (none)', 100, 20),\n    ('newsletter / email', 35, 28),\n    ('bing / organic', 30, 24),\n    ('partner / referral', 15, 9);",
+  "sampleTables": [
+    {
+      "table": "channels",
+      "title": "Example sources for one month",
+      "description": "Sessions and engaged sessions use the same source and date range.",
+      "columns": [
+        "source_medium",
+        "sessions",
+        "engaged"
+      ],
+      "rows": [
+        [
+          "google / organic",
+          120,
+          60
+        ],
+        [
+          "(direct) / (none)",
+          100,
+          20
+        ],
+        [
+          "newsletter / email",
+          35,
+          28
+        ],
+        [
+          "bing / organic",
+          30,
+          24
+        ],
+        [
+          "partner / referral",
+          15,
+          9
+        ]
+      ],
+      "totalRows": 5,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Split the combined GA4 field",
+      "sql": "SELECT split_part(source_medium, ' / ', 1) AS source,\n       nullif(split_part(source_medium, ' / ', 2), '') AS medium,\n       sessions\nFROM channels\nORDER BY sessions DESC, source_medium;",
+      "expectedColumns": [
+        "source",
+        "medium",
+        "sessions"
+      ],
+      "expectedRows": [
+        [
+          "google",
+          "organic",
+          120
+        ],
+        [
+          "(direct)",
+          "(none)",
+          100
+        ],
+        [
+          "newsletter",
+          "email",
+          35
+        ],
+        [
+          "bing",
+          "organic",
+          30
+        ],
+        [
+          "partner",
+          "referral",
+          15
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Compare the organic sources",
+      "sql": "SELECT source_medium, sessions,\n       round(100.0 * engaged / nullif(sessions, 0), 1) AS rate_pct\nFROM channels\nWHERE split_part(source_medium, ' / ', 2) = 'organic'\nORDER BY sessions DESC, source_medium;",
+      "expectedColumns": [
+        "source_medium",
+        "sessions",
+        "rate_pct"
+      ],
+      "expectedRows": [
+        [
+          "google / organic",
+          120,
+          50.0
+        ],
+        [
+          "bing / organic",
+          30,
+          80.0
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Combine counts before calculating the rate",
+      "sql": "SELECT nullif(split_part(source_medium, ' / ', 2), '') AS medium,\n       sum(sessions) AS visits, sum(engaged) AS engaged_visits,\n       round(100.0 * sum(engaged) / nullif(sum(sessions), 0), 1) AS rate_pct\nFROM channels\nGROUP BY medium ORDER BY visits DESC, medium;",
+      "expectedColumns": [
+        "medium",
+        "visits",
+        "engaged_visits",
+        "rate_pct"
+      ],
+      "expectedRows": [
+        [
+          "organic",
+          150,
+          84,
+          56.0
+        ],
+        [
+          "(none)",
+          100,
+          20,
+          20.0
+        ],
+        [
+          "email",
+          35,
+          28,
+          80.0
+        ],
+        [
+          "referral",
+          15,
+          9,
+          60.0
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "ga4-traffic-sources",
+    "title": "Count sessions without engagement",
+    "prompt": "Return medium and unengaged for the organic and email groups only. Sum sessions minus engaged and sort by medium.",
+    "hint": "Split the label before filtering and group by the resulting medium.",
+    "starter": "SELECT source_medium, sessions FROM channels;",
+    "solution": "WITH parsed AS (\n  SELECT split_part(source_medium, ' / ', 2) AS medium, sessions, engaged\n  FROM channels\n)\nSELECT medium, sum(sessions - engaged) AS unengaged\nFROM parsed WHERE medium IN ('organic', 'email')\nGROUP BY medium ORDER BY medium;",
+    "columns": [
+      "medium",
+      "unengaged"
+    ],
+    "rows": [
+      [
+        "email",
+        7
+      ],
+      [
+        "organic",
+        66
+      ]
+    ],
+    "success": "Email has seven sessions without engagement. Organic has 66."
+  }
+}

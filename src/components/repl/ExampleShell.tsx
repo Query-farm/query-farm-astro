@@ -525,6 +525,7 @@ interface Props {
   fixtures?: string | null;
   /** Called when the user closes the shell (host unmounts + removes it). */
   onClose?: () => void;
+  onSeedResult?: (ok: boolean, ms: number) => void;
   /** Stable authored identifier; never derived from visitor SQL. */
   exampleId?: string;
 }
@@ -533,7 +534,7 @@ interface Props {
 // cold start and from a second shell on the same page can be told apart.
 let engineBooted = false;
 
-export default function ExampleShell({ extensionName, installSource, sql, fixtures, onClose, exampleId, mode = "example" }: Props) {
+export default function ExampleShell({ extensionName, installSource, sql, fixtures, onClose, onSeedResult, exampleId, mode = "example" }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -547,6 +548,12 @@ export default function ExampleShell({ extensionName, installSource, sql, fixtur
     let disposed = false;
     let cleanup = () => {};
     const openedAt = performance.now();
+    let reported = false;
+    const reportSeed = (ok: boolean) => {
+      if (disposed || reported) return;
+      reported = true;
+      onSeedResult?.(ok, performance.now() - openedAt);
+    };
     const warm = engineBooted;
     const base = {
       extension: extensionName, page_type: tryPageType(),
@@ -713,6 +720,7 @@ export default function ExampleShell({ extensionName, installSource, sql, fixtur
               ? undefined
               : `Could not load ${extensionName}: ${ext.error ?? 'The extension is unavailable in this browser session.'}`,
             onExampleRun: (exampleOk) => {
+              reportSeed(ext.ok && exampleOk);
               if (ext.ok) trackTry("try_extension_ready", { ...base, load_ms: loadMs, warm, example_ok: exampleOk });
             },
             onUserRun: (ok, edited) => trackTry("try_query_run", { ...base, ok, edited }),
@@ -720,6 +728,7 @@ export default function ExampleShell({ extensionName, installSource, sql, fixtur
         );
       } catch (e: unknown) {
         if (disposed) return;
+        reportSeed(false);
         trackTry("try_extension_failed", { ...base, stage, load_ms: Math.round(performance.now() - openedAt) });
         setStatus("error");
         setExampleStatus("failed");
@@ -731,7 +740,7 @@ export default function ExampleShell({ extensionName, installSource, sql, fixtur
       disposed = true;
       cleanup();
     };
-  }, [extensionName, installSource, sql, fixtures, exampleId, mode]);
+  }, [extensionName, installSource, sql, fixtures, exampleId, mode, onSeedResult]);
 
   return (
     <div className="example-shell" data-example-status={exampleStatus}>

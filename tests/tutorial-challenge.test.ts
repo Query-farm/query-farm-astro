@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {checkChallengeResult as check, challengeCell} from '../src/lib/tutorial-challenge';
-import {Field, Decimal} from 'apache-arrow';
+import {Field, Decimal, TimestampMicrosecond} from 'apache-arrow';
 
 test('aggregate Decimal128 and HUGEINT values retain numeric meaning',()=>{
   const field=new Field('total',new Decimal(0,38,128));
@@ -27,4 +27,12 @@ test('column names/order and actual values are checked',()=>{
   assert.equal(check(['name','id'],[['Eli',5]],['id','name'],[[5,'Eli']]).passed,false);
   assert.equal(check(['id','name'],[[5,'Ada']],['id','name'],[[5,'Eli']]).passed,false);
   assert.equal(check(['id','name'],[[5,'Eli']],['id','name'],[[5,'Eli']]).passed,true);
+});
+
+
+test('raw Arrow timestamp ticks match the date-time strings captured in DuckDB', () => {
+  const hour = new Field('hour_utc', new TimestampMicrosecond());
+  assert.equal(challengeCell(1797458400000000n, hour), '2026-12-16 22:00:00');
+  assert.equal(challengeCell(null, hour), null);
+  assert.equal(challengeCell(1797458400000000n), 1797458400000000n);
 });

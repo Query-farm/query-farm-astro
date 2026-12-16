@@ -8,7 +8,8 @@
  * block's `.wr-shell` container (the closest [data-wasm-run] element, else the next
  * sibling `.wr-shell`).
  */
-import { lazy, Suspense, useRef, useState } from "react";
+import { reportDemo, trackOrchard } from "../../lib/orchard/analytics";
+import { useCallback, lazy, Suspense, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 const ExampleShell = lazy(() => import("../repl/ExampleShell"));
@@ -25,10 +26,15 @@ export default function WasmShellLauncher({ sql, worker, placement }: Props) {
   const [target, setTarget] = useState<HTMLElement | null>(null);
   const [key, setKey] = useState(0);
 
+  const reportSeed = useCallback((ok: boolean, ms: number) => {
+    reportDemo({ worker, placement, surface: "shell" }, ok ? "ok" : "error", ms);
+  }, [worker, placement]);
+
   const open = () => {
     const block = btn.current?.closest<HTMLElement>("[data-wasm-run], .lp-panel");
     const el = block?.querySelector<HTMLElement>(".wr-shell") ?? null;
     if (!el) return;
+    trackOrchard("orchard_wasm_start", { worker, placement, surface: "shell" });
     el.hidden = false;
     setKey((k) => k + 1);
     setTarget(el);
@@ -57,6 +63,7 @@ export default function WasmShellLauncher({ sql, worker, placement }: Props) {
           <Suspense fallback={<p className="text-[13px] text-soil-600">Loading the SQL shell…</p>}>
             <ExampleShell
               key={key}
+              onSeedResult={reportSeed}
               extensionName="VGI"
               installSource="community"
               sql={sql}

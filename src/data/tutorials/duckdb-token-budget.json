@@ -1,0 +1,136 @@
+{
+  "slug": "duckdb-token-budget",
+  "batch": "orchard",
+  "extension": "DuckDB",
+  "setup": "CREATE OR REPLACE TEMP TABLE chunks(chunk_id, tokens) AS\nVALUES\n    (1, 240),\n    (2, 257),\n    (3, 256),\n    (4, NULL);",
+  "sampleTables": [
+    {
+      "table": "chunks",
+      "title": "Token counts for four passages",
+      "description": "The first three passages have counts. The fourth still needs to be measured. Each passage has a 256-token limit.",
+      "columns": [
+        "chunk_id",
+        "tokens"
+      ],
+      "rows": [
+        [
+          1,
+          240
+        ],
+        [
+          2,
+          257
+        ],
+        [
+          3,
+          256
+        ],
+        [
+          4,
+          null
+        ]
+      ],
+      "totalRows": 4,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Does the text fit in 768 tokens?",
+      "sql": "SELECT sum(tokens) AS used, 256 * count(tokens) AS available,\n       count(*) - count(tokens) AS unmeasured\nFROM chunks;",
+      "expectedColumns": [
+        "used",
+        "available",
+        "unmeasured"
+      ],
+      "expectedRows": [
+        [
+          753,
+          768,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Which passage is over the limit?",
+      "sql": "SELECT chunk_id, 256 - tokens AS remaining\nFROM chunks\nORDER BY remaining;",
+      "expectedColumns": [
+        "chunk_id",
+        "remaining"
+      ],
+      "expectedRows": [
+        [
+          2,
+          -1
+        ],
+        [
+          3,
+          0
+        ],
+        [
+          1,
+          16
+        ],
+        [
+          4,
+          null
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · How much text needs trimming?",
+      "sql": "SELECT chunk_id, tokens,\n       CASE WHEN tokens IS NOT NULL\n            THEN greatest(tokens - 256, 0) END AS excess\nFROM chunks\nORDER BY excess DESC, chunk_id;",
+      "expectedColumns": [
+        "chunk_id",
+        "tokens",
+        "excess"
+      ],
+      "expectedRows": [
+        [
+          2,
+          257,
+          1
+        ],
+        [
+          1,
+          240,
+          0
+        ],
+        [
+          3,
+          256,
+          0
+        ],
+        [
+          4,
+          null,
+          null
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "token-budget",
+    "title": "Allow for a shared prefix",
+    "prompt": "Allow 16 tokens for each heading, leaving 240 for the text. Return total_excess for measured passages and unmeasured for the number still awaiting a count.",
+    "hint": "Sum the excess values from the starter in a subquery. Use count(*) - count(tokens) to count missing measurements.",
+    "starter": "SELECT chunk_id, tokens,\n       CASE WHEN tokens IS NOT NULL\n            THEN greatest(tokens - 240, 0) END AS excess\nFROM chunks\nORDER BY excess DESC, chunk_id;",
+    "solution": "SELECT sum(CASE WHEN tokens IS NOT NULL\n                THEN greatest(tokens - 240, 0) END) AS total_excess,\n       count(*) - count(tokens) AS unmeasured\nFROM chunks;",
+    "columns": [
+      "total_excess",
+      "unmeasured"
+    ],
+    "rows": [
+      [
+        33,
+        1
+      ]
+    ],
+    "success": "Trim 17 tokens from passage 2 and 16 from passage 3. The measured passages need 33 tokens removed. Measure passage 4 before finalizing the batch."
+  },
+  "capturedAt": "2026-12-16T16:44:25+00:00",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE chunks(chunk_id, tokens) AS\nSELECT id AS chunk_id, tiktoken.main.count_tokens(txt) AS tokens\nFROM (VALUES\n  (1, repeat(' token', 240)),\n  (2, repeat(' token', 257)),\n  (3, repeat(' token', 256)),\n  (4, NULL::VARCHAR)\n) AS docs(id, txt);"
+}

@@ -1,0 +1,156 @@
+{
+  "slug": "duckdb-ics-calendar-overlap",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE meetings AS\nSELECT summary AS meeting,\n       dtstart AT TIME ZONE 'UTC' AS starts,\n       dtend AT TIME ZONE 'UTC' AS ends\nFROM ical.main.ical_events(encode(array_to_string([\n  'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Desk//Room//EN',\n  'BEGIN:VEVENT', 'UID:a', 'SUMMARY:Workshop',\n  'DTSTAMP:20260501T120000Z',\n  'DTSTART:20260504T090000Z', 'DTEND:20260504T110000Z', 'END:VEVENT',\n  'BEGIN:VEVENT', 'UID:b', 'SUMMARY:Standup',\n  'DTSTAMP:20260501T120000Z',\n  'DTSTART:20260504T093000Z', 'DTEND:20260504T094500Z', 'END:VEVENT',\n  'BEGIN:VEVENT', 'UID:c', 'SUMMARY:Demo',\n  'DTSTAMP:20260501T120000Z',\n  'DTSTART:20260504T100000Z', 'DTEND:20260504T111500Z', 'END:VEVENT',\n  'BEGIN:VEVENT', 'UID:d', 'SUMMARY:Debrief',\n  'DTSTAMP:20260501T120000Z',\n  'DTSTART:20260504T111500Z', 'DTEND:20260504T113000Z', 'END:VEVENT',\n  'END:VCALENDAR', ''\n], chr(13) || chr(10))))\nORDER BY starts;",
+  "capturedAt": "2026-12-16T17:51:59+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE meetings(meeting, starts, ends) AS\nVALUES\n    ('Workshop', TIMESTAMP '2026-05-04 09:00:00', TIMESTAMP '2026-05-04 11:00:00'),\n    ('Standup', TIMESTAMP '2026-05-04 09:30:00', TIMESTAMP '2026-05-04 09:45:00'),\n    ('Demo', TIMESTAMP '2026-05-04 10:00:00', TIMESTAMP '2026-05-04 11:15:00'),\n    ('Debrief', TIMESTAMP '2026-05-04 11:15:00', TIMESTAMP '2026-05-04 11:30:00');",
+  "sampleTables": [
+    {
+      "table": "meetings",
+      "title": "Monday bookings in the workshop room",
+      "description": "Each row describes one booking in UTC. Another meeting can start as soon as the previous booking ends.",
+      "columns": [
+        "meeting",
+        "starts",
+        "ends"
+      ],
+      "rows": [
+        [
+          "Workshop",
+          "2026-05-04 09:00:00",
+          "2026-05-04 11:00:00"
+        ],
+        [
+          "Standup",
+          "2026-05-04 09:30:00",
+          "2026-05-04 09:45:00"
+        ],
+        [
+          "Demo",
+          "2026-05-04 10:00:00",
+          "2026-05-04 11:15:00"
+        ],
+        [
+          "Debrief",
+          "2026-05-04 11:15:00",
+          "2026-05-04 11:30:00"
+        ]
+      ],
+      "totalRows": 4,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Compare each appointment with the previous one",
+      "sql": "WITH schedule AS (\n  SELECT meeting, starts, lag(ends) OVER (ORDER BY starts) AS prior_end\n  FROM meetings\n)\nSELECT meeting, starts, prior_end, starts < prior_end AS clash\nFROM schedule ORDER BY starts;",
+      "expectedColumns": [
+        "meeting",
+        "starts",
+        "prior_end",
+        "clash"
+      ],
+      "expectedRows": [
+        [
+          "Workshop",
+          "2026-05-04 09:00:00",
+          null,
+          null
+        ],
+        [
+          "Standup",
+          "2026-05-04 09:30:00",
+          "2026-05-04 11:00:00",
+          true
+        ],
+        [
+          "Demo",
+          "2026-05-04 10:00:00",
+          "2026-05-04 09:45:00",
+          false
+        ],
+        [
+          "Debrief",
+          "2026-05-04 11:15:00",
+          "2026-05-04 11:15:00",
+          false
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Compare every pair of appointments",
+      "sql": "SELECT a.meeting AS left_event, b.meeting AS right_event\nFROM meetings a JOIN meetings b\n  ON a.meeting < b.meeting\n AND a.starts < b.ends\n AND b.starts < a.ends\nORDER BY left_event, right_event;",
+      "expectedColumns": [
+        "left_event",
+        "right_event"
+      ],
+      "expectedRows": [
+        [
+          "Demo",
+          "Workshop"
+        ],
+        [
+          "Standup",
+          "Workshop"
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Measure the time you need to reschedule",
+      "sql": "SELECT a.meeting AS left_event, b.meeting AS right_event,\n       date_diff('minute', greatest(a.starts, b.starts),\n                 least(a.ends, b.ends)) AS overlap_minutes\nFROM meetings a JOIN meetings b\n  ON a.meeting < b.meeting\n AND a.starts < b.ends AND b.starts < a.ends\nORDER BY overlap_minutes DESC, left_event, right_event;",
+      "expectedColumns": [
+        "left_event",
+        "right_event",
+        "overlap_minutes"
+      ],
+      "expectedRows": [
+        [
+          "Demo",
+          "Workshop",
+          60
+        ],
+        [
+          "Standup",
+          "Workshop",
+          15
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "ics-calendar-overlap",
+    "title": "Count the conflicts per meeting",
+    "prompt": "Return meeting and conflicts for every appointment, including those with no conflicts. Order by conflicts descending, then meeting.",
+    "hint": "Use a LEFT JOIN and match each name to every different name. Count the matched names on the right, which leaves zero for an unmatched row.",
+    "starter": "SELECT a.meeting, b.meeting AS other\nFROM meetings a\nLEFT JOIN meetings b\n  ON a.meeting <> b.meeting\n AND a.starts < b.ends AND b.starts < a.ends\nORDER BY a.meeting, b.meeting;",
+    "solution": "SELECT a.meeting, count(b.meeting) AS conflicts\nFROM meetings a\nLEFT JOIN meetings b\n  ON a.meeting <> b.meeting\n AND a.starts < b.ends AND b.starts < a.ends\nGROUP BY a.meeting ORDER BY conflicts DESC, a.meeting;",
+    "columns": [
+      "meeting",
+      "conflicts"
+    ],
+    "rows": [
+      [
+        "Workshop",
+        2
+      ],
+      [
+        "Demo",
+        1
+      ],
+      [
+        "Standup",
+        1
+      ],
+      [
+        "Debrief",
+        0
+      ]
+    ],
+    "success": "Workshop conflicts with two other events. Debrief has zero conflicts and stays in the report."
+  }
+}

@@ -1,0 +1,170 @@
+{
+  "slug": "duckdb-tide-high-low",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE levels AS\nSELECT time AT TIME ZONE 'UTC' AS at_utc, event_type AS tide,\n       height_m::DECIMAL(6,3) AS meters\nFROM tides.main.tide_predictions(\n  '8518750', '2026-01-01', '2026-01-02', step := 'hilo'\n)\nORDER BY at_utc;",
+  "capturedAt": "2026-12-16T17:51:57+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE levels(at_utc, tide, meters) AS\nVALUES\n    (TIMESTAMP '2026-01-01 04:37:00', 'L', -0.133),\n    (TIMESTAMP '2026-01-01 10:50:00', 'H', 1.647),\n    (TIMESTAMP '2026-01-01 17:37:00', 'L', -0.176),\n    (TIMESTAMP '2026-01-01 23:25:00', 'H', 1.314),\n    (TIMESTAMP '2026-01-02 05:34:00', 'L', -0.181),\n    (TIMESTAMP '2026-01-02 11:45:00', 'H', 1.705),\n    (TIMESTAMP '2026-01-02 18:31:00', 'L', -0.250);",
+  "sampleTables": [
+    {
+      "table": "levels",
+      "title": "Predicted tides at The Battery",
+      "description": "H marks high tide and L marks low tide. All seven heights use the same reference level and are in metres.",
+      "columns": [
+        "at_utc",
+        "tide",
+        "meters"
+      ],
+      "rows": [
+        [
+          "2026-01-01 04:37:00",
+          "L",
+          -0.133
+        ],
+        [
+          "2026-01-01 10:50:00",
+          "H",
+          1.647
+        ],
+        [
+          "2026-01-01 17:37:00",
+          "L",
+          -0.176
+        ],
+        [
+          "2026-01-01 23:25:00",
+          "H",
+          1.314
+        ],
+        [
+          "2026-01-02 05:34:00",
+          "L",
+          -0.181
+        ],
+        [
+          "2026-01-02 11:45:00",
+          "H",
+          1.705
+        ],
+        [
+          "2026-01-02 18:31:00",
+          "L",
+          -0.25
+        ]
+      ],
+      "totalRows": 7,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Test the daily extremes",
+      "sql": "SELECT at_utc::DATE AS day,\n       arg_min(at_utc, meters) AS low_at,\n       arg_max(at_utc, meters) AS high_at,\n       max(meters) - min(meters) AS range_m\nFROM levels\nGROUP BY day ORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "low_at",
+        "high_at",
+        "range_m"
+      ],
+      "expectedRows": [
+        [
+          "2026-01-01",
+          "2026-01-01 17:37:00",
+          "2026-01-01 10:50:00",
+          1.823
+        ],
+        [
+          "2026-01-02",
+          "2026-01-02 18:31:00",
+          "2026-01-02 11:45:00",
+          1.955
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Read the previous event before filtering",
+      "sql": "WITH pairs AS (\n  SELECT at_utc, tide, meters,\n         lag(at_utc) OVER w AS previous_at,\n         lag(tide) OVER w AS previous_tide,\n         lag(meters) OVER w AS previous_m\n  FROM levels\n  WINDOW w AS (ORDER BY at_utc)\n)\nSELECT previous_at, previous_tide, at_utc, tide\nFROM pairs\nWHERE tide = 'H'\nORDER BY at_utc;",
+      "expectedColumns": [
+        "previous_at",
+        "previous_tide",
+        "at_utc",
+        "tide"
+      ],
+      "expectedRows": [
+        [
+          "2026-01-01 04:37:00",
+          "L",
+          "2026-01-01 10:50:00",
+          "H"
+        ],
+        [
+          "2026-01-01 17:37:00",
+          "L",
+          "2026-01-01 23:25:00",
+          "H"
+        ],
+        [
+          "2026-01-02 05:34:00",
+          "L",
+          "2026-01-02 11:45:00",
+          "H"
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Rank the rises between neighboring events",
+      "sql": "WITH pairs AS (\n  SELECT at_utc, tide, meters,\n         lag(at_utc) OVER w AS previous_at,\n         lag(tide) OVER w AS previous_tide,\n         lag(meters) OVER w AS previous_m\n  FROM levels\n  WINDOW w AS (ORDER BY at_utc)\n)\nSELECT previous_at AS low_at, at_utc AS high_at,\n       meters - previous_m AS rise_m,\n       date_diff('minute', previous_at, at_utc) AS minutes\nFROM pairs\nWHERE previous_tide = 'L' AND tide = 'H'\nORDER BY rise_m DESC, high_at;",
+      "expectedColumns": [
+        "low_at",
+        "high_at",
+        "rise_m",
+        "minutes"
+      ],
+      "expectedRows": [
+        [
+          "2026-01-02 05:34:00",
+          "2026-01-02 11:45:00",
+          1.886,
+          371
+        ],
+        [
+          "2026-01-01 04:37:00",
+          "2026-01-01 10:50:00",
+          1.78,
+          373
+        ],
+        [
+          "2026-01-01 17:37:00",
+          "2026-01-01 23:25:00",
+          1.49,
+          348
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "tide-high-low",
+    "title": "Find the largest drop",
+    "prompt": "Return high_at, low_at and drop_m for the largest fall from a high to the next low. Express the drop as a positive number. Prefer the earlier low for ties.",
+    "hint": "Reverse the tide conditions and subtract the later height from the previous one.",
+    "starter": "WITH pairs AS (\n  SELECT at_utc, tide, meters,\n         lag(at_utc) OVER w AS previous_at,\n         lag(tide) OVER w AS previous_tide,\n         lag(meters) OVER w AS previous_m\n  FROM levels\n  WINDOW w AS (ORDER BY at_utc)\n)\nSELECT at_utc, tide, previous_tide, meters FROM pairs ORDER BY at_utc;",
+    "solution": "WITH pairs AS (\n  SELECT at_utc, tide, meters,\n         lag(at_utc) OVER w AS previous_at,\n         lag(tide) OVER w AS previous_tide,\n         lag(meters) OVER w AS previous_m\n  FROM levels\n  WINDOW w AS (ORDER BY at_utc)\n)\nSELECT previous_at AS high_at, at_utc AS low_at, previous_m - meters AS drop_m\nFROM pairs\nWHERE previous_tide = 'H' AND tide = 'L'\nORDER BY drop_m DESC, low_at LIMIT 1;",
+    "columns": [
+      "high_at",
+      "low_at",
+      "drop_m"
+    ],
+    "rows": [
+      [
+        "2026-01-02 11:45:00",
+        "2026-01-02 18:31:00",
+        1.955
+      ]
+    ],
+    "success": "The 11:45 high and 18:31 low on January 2 give a drop of 1.955 m."
+  }
+}

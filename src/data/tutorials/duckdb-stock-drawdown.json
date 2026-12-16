@@ -1,0 +1,172 @@
+{
+  "slug": "duckdb-stock-drawdown",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE prices AS\nSELECT (timestamp AT TIME ZONE 'America/New_York')::DATE AS day,\n       close::DECIMAL(12,2) AS price\nFROM yfinance.main.history(\n  'AAPL', start_date := '2025-04-01', end_date := '2025-04-18'\n)\nORDER BY day;",
+  "capturedAt": "2026-12-16T17:51:43+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE prices(day, price) AS\nVALUES\n    (DATE '2025-04-01', 223.19),\n    (DATE '2025-04-02', 223.89),\n    (DATE '2025-04-03', 203.19),\n    (DATE '2025-04-04', 188.38),\n    (DATE '2025-04-07', 181.46),\n    (DATE '2025-04-08', 172.42),\n    (DATE '2025-04-09', 198.85),\n    (DATE '2025-04-10', 190.42),\n    (DATE '2025-04-11', 198.15),\n    (DATE '2025-04-14', 202.52),\n    (DATE '2025-04-15', 202.14),\n    (DATE '2025-04-16', 194.27),\n    (DATE '2025-04-17', 196.98);",
+  "sampleTables": [
+    {
+      "table": "prices",
+      "title": "Apple closing prices",
+      "description": "The first row starts the measurement period. Earlier highs are outside this calculation.",
+      "columns": [
+        "day",
+        "price"
+      ],
+      "rows": [
+        [
+          "2025-04-01",
+          223.19
+        ],
+        [
+          "2025-04-02",
+          223.89
+        ],
+        [
+          "2025-04-03",
+          203.19
+        ],
+        [
+          "2025-04-04",
+          188.38
+        ],
+        [
+          "2025-04-07",
+          181.46
+        ],
+        [
+          "2025-04-08",
+          172.42
+        ],
+        [
+          "2025-04-09",
+          198.85
+        ],
+        [
+          "2025-04-10",
+          190.42
+        ]
+      ],
+      "totalRows": 13,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · See what an endpoint comparison misses",
+      "sql": "SELECT arg_min(price, day) AS start_price,\n       arg_max(price, day) AS end_price,\n       min(price) AS lowest_close,\n       arg_min(day, price) AS low_day\nFROM prices;",
+      "expectedColumns": [
+        "start_price",
+        "end_price",
+        "lowest_close",
+        "low_day"
+      ],
+      "expectedRows": [
+        [
+          223.19,
+          196.98,
+          172.42,
+          "2025-04-08"
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Carry forward the highest close so far",
+      "sql": "SELECT day, price,\n       max(price) OVER w AS peak,\n       arg_max(day, price) OVER w AS peak_day\nFROM prices\nWINDOW w AS (ORDER BY day ROWS UNBOUNDED PRECEDING)\nORDER BY day\nLIMIT 7;",
+      "expectedColumns": [
+        "day",
+        "price",
+        "peak",
+        "peak_day"
+      ],
+      "expectedRows": [
+        [
+          "2025-04-01",
+          223.19,
+          223.19,
+          "2025-04-01"
+        ],
+        [
+          "2025-04-02",
+          223.89,
+          223.89,
+          "2025-04-02"
+        ],
+        [
+          "2025-04-03",
+          203.19,
+          223.89,
+          "2025-04-02"
+        ],
+        [
+          "2025-04-04",
+          188.38,
+          223.89,
+          "2025-04-02"
+        ],
+        [
+          "2025-04-07",
+          181.46,
+          223.89,
+          "2025-04-02"
+        ],
+        [
+          "2025-04-08",
+          172.42,
+          223.89,
+          "2025-04-02"
+        ],
+        [
+          "2025-04-09",
+          198.85,
+          223.89,
+          "2025-04-02"
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Find the deepest drawdown",
+      "sql": "WITH peaks AS (\n  SELECT day, price, max(price) OVER w AS peak,\n         arg_max(day, price) OVER w AS peak_day\n  FROM prices\n  WINDOW w AS (ORDER BY day ROWS UNBOUNDED PRECEDING)\n)\nSELECT peak_day, day AS trough_day, peak, price,\n       round(100 * (price / peak - 1), 2) AS drawdown_pct\nFROM peaks\nORDER BY price / peak, day\nLIMIT 1;",
+      "expectedColumns": [
+        "peak_day",
+        "trough_day",
+        "peak",
+        "price",
+        "drawdown_pct"
+      ],
+      "expectedRows": [
+        [
+          "2025-04-02",
+          "2025-04-08",
+          223.89,
+          172.42,
+          -22.99
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "stock-drawdown",
+    "title": "Measure the drawdown after the rebound",
+    "prompt": "Return day and drawdown_pct on April 9, rounded to two decimals. Use every close up to that date to find the peak.",
+    "hint": "Filtering the input with WHERE leaves only one row. Use QUALIFY after the window has been calculated.",
+    "starter": "SELECT day, round(100 * (price / max(price) OVER (\n  ORDER BY day ROWS UNBOUNDED PRECEDING\n) - 1), 2) AS drawdown_pct\nFROM prices\nWHERE day = DATE '2025-04-09';",
+    "solution": "SELECT day, round(100 * (price / max(price) OVER (\n  ORDER BY day ROWS UNBOUNDED PRECEDING\n) - 1), 2) AS drawdown_pct\nFROM prices\nQUALIFY day = DATE '2025-04-09';",
+    "columns": [
+      "day",
+      "drawdown_pct"
+    ],
+    "rows": [
+      [
+        "2025-04-09",
+        -11.18
+      ]
+    ],
+    "success": "The April 9 close was still 11.18% below the peak."
+  }
+}

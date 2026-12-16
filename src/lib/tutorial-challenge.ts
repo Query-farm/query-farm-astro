@@ -4,6 +4,10 @@ type Cell = string | number | bigint | boolean | null | undefined;
 /** Arrow represents SUM(integer) as Decimal128 words or a tagged HUGEINT.
  * Preserve integral precision instead of comparing the backing byte array. */
 export function challengeCell(value: any, field?: Field): Cell {
+  // Arrow exposes raw timestamp ticks. The native tutorial capture stores SQL date-time strings.
+  if (typeof value === 'bigint' && field?.type.toString().startsWith('Timestamp')) {
+    return formatCellValue(value, undefined, field);
+  }
   if(value == null || typeof value !== 'object')return value;
   if(typeof value.__int128 === 'bigint')return value.__int128;
   if(typeof value.__uint128 === 'bigint')return value.__uint128;

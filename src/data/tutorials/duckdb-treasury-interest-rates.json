@@ -1,0 +1,213 @@
+{
+  "slug": "duckdb-treasury-interest-rates",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE rates AS\nSELECT record_date AS day,\n       security_desc AS instrument,\n       avg_interest_rate_amt::DECIMAL(7,3) AS rate_pct\nFROM treasury.main.average_interest_rates(\n  start_date := '2025-01-01', end_date := '2025-04-30'\n)\nWHERE security_desc IN ('Treasury Bills', 'Treasury Notes', 'Treasury Bonds')\nORDER BY day, instrument;",
+  "capturedAt": "2026-12-16T17:51:53+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE rates(day, instrument, rate_pct) AS\nVALUES\n    (DATE '2025-01-31', 'Treasury Bills', 4.455),\n    (DATE '2025-01-31', 'Treasury Bonds', 3.236),\n    (DATE '2025-01-31', 'Treasury Notes', 2.891),\n    (DATE '2025-02-28', 'Treasury Bills', 4.399),\n    (DATE '2025-02-28', 'Treasury Bonds', 3.243),\n    (DATE '2025-02-28', 'Treasury Notes', 2.932),\n    (DATE '2025-03-31', 'Treasury Bills', 4.359),\n    (DATE '2025-03-31', 'Treasury Bonds', 3.254),\n    (DATE '2025-03-31', 'Treasury Notes', 2.963),\n    (DATE '2025-04-30', 'Treasury Bills', 4.335),\n    (DATE '2025-04-30', 'Treasury Bonds', 3.267),\n    (DATE '2025-04-30', 'Treasury Notes', 2.990);",
+  "sampleTables": [
+    {
+      "table": "rates",
+      "title": "Average interest rates on outstanding Treasury securities",
+      "description": "Each month-end has a separate rate for each instrument group.",
+      "columns": [
+        "day",
+        "instrument",
+        "rate_pct"
+      ],
+      "rows": [
+        [
+          "2025-01-31",
+          "Treasury Bills",
+          4.455
+        ],
+        [
+          "2025-01-31",
+          "Treasury Bonds",
+          3.236
+        ],
+        [
+          "2025-01-31",
+          "Treasury Notes",
+          2.891
+        ],
+        [
+          "2025-02-28",
+          "Treasury Bills",
+          4.399
+        ],
+        [
+          "2025-02-28",
+          "Treasury Bonds",
+          3.243
+        ],
+        [
+          "2025-02-28",
+          "Treasury Notes",
+          2.932
+        ],
+        [
+          "2025-03-31",
+          "Treasury Bills",
+          4.359
+        ],
+        [
+          "2025-03-31",
+          "Treasury Bonds",
+          3.254
+        ]
+      ],
+      "totalRows": 12,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Check the units against the first month",
+      "sql": "SELECT instrument, rate_pct, rate_pct * 100 AS rate_bp\nFROM rates\nWHERE day = DATE '2025-01-31'\nORDER BY rate_pct DESC;",
+      "expectedColumns": [
+        "instrument",
+        "rate_pct",
+        "rate_bp"
+      ],
+      "expectedRows": [
+        [
+          "Treasury Bills",
+          4.455,
+          445.5
+        ],
+        [
+          "Treasury Bonds",
+          3.236,
+          323.6
+        ],
+        [
+          "Treasury Notes",
+          2.891,
+          289.1
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Compare each instrument with its own previous rate",
+      "sql": "WITH history AS (\n  SELECT *, lag(rate_pct) OVER (\n    PARTITION BY instrument ORDER BY day\n  ) AS prior_pct\n  FROM rates\n)\nSELECT day, instrument, 100 * (rate_pct - prior_pct) AS change_bp\nFROM history\nWHERE prior_pct IS NOT NULL\nORDER BY day, instrument;",
+      "expectedColumns": [
+        "day",
+        "instrument",
+        "change_bp"
+      ],
+      "expectedRows": [
+        [
+          "2025-02-28",
+          "Treasury Bills",
+          -5.6
+        ],
+        [
+          "2025-02-28",
+          "Treasury Bonds",
+          0.7
+        ],
+        [
+          "2025-02-28",
+          "Treasury Notes",
+          4.1
+        ],
+        [
+          "2025-03-31",
+          "Treasury Bills",
+          -4.0
+        ],
+        [
+          "2025-03-31",
+          "Treasury Bonds",
+          1.1
+        ],
+        [
+          "2025-03-31",
+          "Treasury Notes",
+          3.1
+        ],
+        [
+          "2025-04-30",
+          "Treasury Bills",
+          -2.4
+        ],
+        [
+          "2025-04-30",
+          "Treasury Bonds",
+          1.3
+        ],
+        [
+          "2025-04-30",
+          "Treasury Notes",
+          2.7
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Summarize the net change over the period",
+      "sql": "WITH endpoints AS (\n  SELECT instrument, arg_min(rate_pct, day) AS january,\n         arg_max(rate_pct, day) AS april\n  FROM rates\n  GROUP BY instrument\n)\nSELECT instrument, january, april, 100 * (april - january) AS change_bp\nFROM endpoints\nORDER BY change_bp;",
+      "expectedColumns": [
+        "instrument",
+        "january",
+        "april",
+        "change_bp"
+      ],
+      "expectedRows": [
+        [
+          "Treasury Bills",
+          4.455,
+          4.335,
+          -12.0
+        ],
+        [
+          "Treasury Bonds",
+          3.236,
+          3.267,
+          3.1
+        ],
+        [
+          "Treasury Notes",
+          2.891,
+          2.99,
+          9.9
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "treasury-interest-rates",
+    "title": "Find the gap between the highest and lowest rate each month",
+    "prompt": "Return day and spread_bp in date order. Calculate the highest rate minus the lowest across the three instrument groups and convert to basis points.",
+    "hint": "Group by day and apply MAX and MIN to rate_pct before multiplying the difference by 100.",
+    "starter": "SELECT day, max(rate_pct) - min(rate_pct) AS spread_bp\nFROM rates GROUP BY day ORDER BY day;",
+    "solution": "SELECT day, 100 * (max(rate_pct) - min(rate_pct)) AS spread_bp\nFROM rates GROUP BY day ORDER BY day;",
+    "columns": [
+      "day",
+      "spread_bp"
+    ],
+    "rows": [
+      [
+        "2025-01-31",
+        156.4
+      ],
+      [
+        "2025-02-28",
+        146.7
+      ],
+      [
+        "2025-03-31",
+        139.6
+      ],
+      [
+        "2025-04-30",
+        134.5
+      ]
+    ],
+    "success": "The gap narrowed from 156.4 basis points in January to 134.5 in April."
+  }
+}

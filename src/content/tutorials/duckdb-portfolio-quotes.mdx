@@ -1,0 +1,88 @@
+---
+title: "Track a Stock Portfolio with DuckDB and Yahoo Finance"
+description: "Build a portfolio snapshot with DuckDB and Yahoo Finance. Price a list of holdings while keeping missing quotes visible."
+pubDate: "2026-12-16"
+author: "Query Farm Team"
+tags: ["DuckDB", "SQL", "Orchard", "Yahoo Finance"]
+extensions: ["vgi"]
+connectors: ["yfinance"]
+draft: false
+outcome: "Price a list of holdings while keeping missing quotes visible."
+prerequisites: ["Basic SQL", "DuckDB CLI 2.0.1+ to query the connector"]
+category: "analyze-data"
+technologies: ["duckdb", "vgi"]
+estimatedMinutes: 6
+level: "Intermediate"
+runtime: "browser-and-native"
+nextStep:
+  title: "Explore Yahoo Finance in Orchard"
+  pitch: "See setup instructions, available fields and more SQL examples for Yahoo Finance."
+  href: "/products/orchard/connectors/yfinance/"
+  cta: "Open connector"
+---
+
+import OrchardSetup from '../../components/tutorials/OrchardSetup.astro';
+import OrchardAnalysis from '../../components/tutorials/OrchardAnalysis.astro';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import TutorialExample from '../../components/tutorials/TutorialExample.astro';
+import TutorialData from '../../components/tutorials/TutorialData.astro';
+import TutorialChallenge from '../../components/tutorials/TutorialChallenge.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+import demo from '../../data/tutorials/duckdb-portfolio-quotes.json';
+
+Suppose you track three stocks in a spreadsheet. You’ve entered the number of shares you own, and you want DuckDB to fill in the latest prices and calculate what the portfolio is worth. **How would you know if one of the prices never came back?**
+
+Your brokerage statement tells you how many shares you hold. You can request the latest price for each stock from Yahoo Finance. The ticker symbol, such as `AAPL` for Apple, lets DuckDB match each holding to its quote.
+
+## Request quotes from Yahoo Finance
+
+<OrchardSetup connectors={frontmatter.connectors} demo={demo}>
+
+The first statement describes an example account holding three stocks. The second asks Yahoo Finance for real prices for only AAPL and MSFT, as if we forgot to add GOOG to our quote request. You can reproduce this missing-price problem without a brokerage account or API key.
+
+</OrchardSetup>
+
+<OrchardAnalysis demo={demo} connectors={frontmatter.connectors} />
+<TutorialData tables={demo.sampleTables} slug={demo.slug} />
+
+## How much are the holdings with matching quotes worth?
+
+For each stock, multiply the number of shares by the price per share. A join on `symbol` puts those two numbers on the same row, and `sum` adds the values together.
+
+<TutorialExample example={demo.examples[0]} resultLabel="Result from the saved connector run" hideTitle />
+
+Three shares of Apple at $325.28 contribute $975.84. Two shares of Microsoft at $423.905 add $847.81. That gives us **$1,823.65**. What happened to the share of Google’s parent company, Alphabet?
+
+An ordinary `JOIN` keeps only symbols with a match in both tables. The quote table has no row for `GOOG`, so DuckDB drops that holding before the sum runs. We’ve calculated the value of the two stocks we could price.
+
+## Which stock is missing a price?
+
+With three holdings you can spot the missing quote by eye. With hundreds, use an `ANTI JOIN`. It returns only the rows on the left that have no match on the right.
+
+<TutorialExample example={demo.examples[1]} resultLabel="Result from the saved connector run" hideTitle />
+
+Now we know exactly which quote to request again. A matching row with a missing price would escape this check because the symbol still matches. Later we’ll count the nonempty prices as well. This check is also handy when you buy a new stock and forget to add its ticker to the list you send to Yahoo Finance.
+
+## Show every holding, even when a quote is missing
+
+For the portfolio itself, we want all three rows. We have one row per holding and at most one quote per symbol. If a symbol appeared twice in `quotes`, the join would repeat its holding. A `LEFT JOIN` preserves the holdings and fills in prices wherever it can.
+
+<TutorialExample example={demo.examples[2]} resultLabel="Result from the saved connector run" hideTitle />
+
+The `NULL` beside GOOG means we don’t know its value. Replacing that blank with zero would tell the reader the share was worthless. Even leaving it blank needs care, because `sum` skips missing values and would still show $1,823.65.
+
+A duplicate can be just as costly. A second copy of the AAPL quote would add another $975.84 to the sum. The starter groups quotes by symbol. For a single quote, `max(price)` returns its price. For duplicates, the `CASE` expression leaves the price unknown. Now make the report withhold the total until every holding has a price.
+
+<TutorialChallenge post={demo.slug} />
+
+## Check the quote request before publishing a total
+
+To see which symbols need attention, run this check against the two temporary tables.
+
+<CodeBlock code={demo.checkSql} title="check.sql" tryable={false} />
+
+Our two-symbol request returns GOOG with zero quote rows and zero prices. A duplicate gives a row count above one. Resolve each exception before reporting a total.
+
+In the DuckDB CLI, add GOOG to the request with `quote('AAPL,MSFT,GOOG')`. Rerun the quote block, repeat the check and paste the challenge solution into that same session. If all three prices arrive once each, the check returns no rows and the challenge query can calculate a complete total. Confirm that the prices share a currency before adding them.
+
+<TutorialTracking post={demo.slug} />

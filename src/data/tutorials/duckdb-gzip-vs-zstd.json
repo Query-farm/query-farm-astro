@@ -1,0 +1,153 @@
+{
+  "slug": "duckdb-gzip-vs-zstd",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE sizes AS\nWITH batches AS (\n  SELECT copies, encode(repeat('event=page_view' || chr(10), copies)) AS payload\n  FROM (VALUES (1), (10), (100), (1000)) AS t(copies)\n)\nSELECT copies, octet_length(payload) AS raw_bytes,\n       compress.main.compressed_size(payload, 'gzip') AS gzip_bytes,\n       compress.main.compressed_size(payload, 'zstd') AS zstd_bytes\nFROM batches\nORDER BY copies;",
+  "capturedAt": "2026-12-16T17:52:00+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE sizes(copies, raw_bytes, gzip_bytes, zstd_bytes) AS\nVALUES\n    (1, 16, 36, 25),\n    (10, 160, 51, 32),\n    (100, 1600, 58, 33),\n    (1000, 16000, 85, 33);",
+  "sampleTables": [
+    {
+      "table": "sizes",
+      "title": "One log line repeated at four batch sizes",
+      "description": "Every row measures the same payload before compression and after gzip and zstd compression.",
+      "columns": [
+        "copies",
+        "raw_bytes",
+        "gzip_bytes",
+        "zstd_bytes"
+      ],
+      "rows": [
+        [
+          1,
+          16,
+          36,
+          25
+        ],
+        [
+          10,
+          160,
+          51,
+          32
+        ],
+        [
+          100,
+          1600,
+          58,
+          33
+        ],
+        [
+          1000,
+          16000,
+          85,
+          33
+        ]
+      ],
+      "totalRows": 4,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Inspect the cost of one message",
+      "sql": "SELECT raw_bytes, gzip_bytes - raw_bytes AS gzip_extra,\n       zstd_bytes - raw_bytes AS zstd_extra\nFROM sizes WHERE copies = 1;",
+      "expectedColumns": [
+        "raw_bytes",
+        "gzip_extra",
+        "zstd_extra"
+      ],
+      "expectedRows": [
+        [
+          16,
+          20,
+          9
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Find the first batch that saves space",
+      "sql": "SELECT min(copies) FILTER (WHERE gzip_bytes < raw_bytes) AS gzip_first,\n       min(copies) FILTER (WHERE zstd_bytes < raw_bytes) AS zstd_first\nFROM sizes;",
+      "expectedColumns": [
+        "gzip_first",
+        "zstd_first"
+      ],
+      "expectedRows": [
+        [
+          10,
+          10
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Compare separate writes with a single batch",
+      "sql": "WITH single_line AS (\n  SELECT gzip_bytes, zstd_bytes FROM sizes WHERE copies = 1\n)\nSELECT b.copies, b.copies * s.gzip_bytes AS separate_gzip,\n       b.gzip_bytes AS batch_gzip,\n       b.copies * s.zstd_bytes AS separate_zstd,\n       b.zstd_bytes AS batch_zstd\nFROM sizes b CROSS JOIN single_line s\nORDER BY b.copies;",
+      "expectedColumns": [
+        "copies",
+        "separate_gzip",
+        "batch_gzip",
+        "separate_zstd",
+        "batch_zstd"
+      ],
+      "expectedRows": [
+        [
+          1,
+          36,
+          36,
+          25,
+          25
+        ],
+        [
+          10,
+          360,
+          51,
+          250,
+          32
+        ],
+        [
+          100,
+          3600,
+          58,
+          2500,
+          33
+        ],
+        [
+          1000,
+          36000,
+          85,
+          25000,
+          33
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "gzip-vs-zstd",
+    "title": "Measure the percentage saved by zstd",
+    "prompt": "Return copies and saved_pct for each batch where zstd reduces the raw size. Round the percentage of raw bytes saved to one decimal place and order by copies.",
+    "hint": "Subtract compressed bytes from raw bytes before dividing by the raw byte count. Multiply by 100 for a percentage.",
+    "starter": "SELECT copies, raw_bytes - zstd_bytes AS saved FROM sizes ORDER BY copies;",
+    "solution": "SELECT copies, round(100.0 * (raw_bytes - zstd_bytes) / raw_bytes, 1) AS saved_pct\nFROM sizes WHERE zstd_bytes < raw_bytes ORDER BY copies;",
+    "columns": [
+      "copies",
+      "saved_pct"
+    ],
+    "rows": [
+      [
+        10,
+        80.0
+      ],
+      [
+        100,
+        97.9
+      ],
+      [
+        1000,
+        99.8
+      ]
+    ],
+    "success": "The ten-line batch already saves 80%. The one-line batch is absent because it grew."
+  }
+}

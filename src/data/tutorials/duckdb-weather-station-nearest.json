@@ -1,0 +1,161 @@
+{
+  "slug": "duckdb-weather-station-nearest",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE sites AS\nSELECT station_id, latitude::DECIMAL(8,4) AS lat,\n       longitude::DECIMAL(8,4) AS lon\nFROM buoys.main.stations()\nWHERE has_met AND latitude BETWEEN 41.8 AND 43.2\n  AND longitude BETWEEN -71.5 AND -70\nORDER BY station_id;",
+  "capturedAt": "2026-12-16T17:51:57+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE sites(station_id, lat, lon) AS\nVALUES\n    ('44013', 42.3460, -70.6510),\n    ('44029', 42.5230, -70.5660),\n    ('44030', 43.1790, -70.4260),\n    ('44073', 43.0200, -70.5400),\n    ('44090', 41.8400, -70.3290),\n    ('44098', 42.8000, -70.1690),\n    ('bgxn3', 43.0590, -70.8300),\n    ('bhbm3', 42.3550, -71.0500),\n    ('cmln3', 43.0700, -70.7000),\n    ('csim3', 42.3410, -71.0120),\n    ('foxr1', 41.8070, -71.4010),\n    ('iosn3', 42.9670, -70.6230),\n    ('seim1', 43.0800, -70.7420);",
+  "sampleTables": [
+    {
+      "table": "sites",
+      "title": "NOAA station candidates",
+      "description": "Each station identifier has one position in decimal degrees. Negative longitudes are west of Greenwich.",
+      "columns": [
+        "station_id",
+        "lat",
+        "lon"
+      ],
+      "rows": [
+        [
+          "44013",
+          42.346,
+          -70.651
+        ],
+        [
+          "44029",
+          42.523,
+          -70.566
+        ],
+        [
+          "44030",
+          43.179,
+          -70.426
+        ],
+        [
+          "44073",
+          43.02,
+          -70.54
+        ],
+        [
+          "44090",
+          41.84,
+          -70.329
+        ],
+        [
+          "44098",
+          42.8,
+          -70.169
+        ],
+        [
+          "bgxn3",
+          43.059,
+          -70.83
+        ],
+        [
+          "bhbm3",
+          42.355,
+          -71.05
+        ]
+      ],
+      "totalRows": 13,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Pair each camera with every station",
+      "sql": "WITH towns(city, y, x) AS (\n  VALUES ('Boston', 42.36, -71.06),\n         ('Portsmouth', 43.07, -70.76)\n)\nSELECT city, count(*) AS candidates\nFROM towns CROSS JOIN sites\nGROUP BY city\nORDER BY city;",
+      "expectedColumns": [
+        "city",
+        "candidates"
+      ],
+      "expectedRows": [
+        [
+          "Boston",
+          13
+        ],
+        [
+          "Portsmouth",
+          13
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Estimate distance in a small area",
+      "sql": "WITH towns(city, y, x) AS (\n  VALUES ('Boston', 42.36, -71.06),\n         ('Portsmouth', 43.07, -70.76)\n), distances AS (\n  SELECT city, station_id,\n         111.2 * sqrt(\n           (lat - y) ** 2 +\n           ((lon - x) * cos(radians(y))) ** 2\n         ) AS km\n  FROM towns CROSS JOIN sites\n)\nSELECT city, station_id, round(km, 2) AS distance_km\nFROM distances\nORDER BY km, city, station_id\nLIMIT 3;",
+      "expectedColumns": [
+        "city",
+        "station_id",
+        "distance_km"
+      ],
+      "expectedRows": [
+        [
+          "Boston",
+          "bhbm3",
+          0.99
+        ],
+        [
+          "Portsmouth",
+          "seim1",
+          1.84
+        ],
+        [
+          "Boston",
+          "csim3",
+          4.47
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Restart the ranking in each city",
+      "sql": "WITH towns(city, y, x) AS (\n  VALUES ('Boston', 42.36, -71.06),\n         ('Portsmouth', 43.07, -70.76)\n), distances AS (\n  SELECT city, station_id,\n         111.2 * sqrt(\n           (lat - y) ** 2 +\n           ((lon - x) * cos(radians(y))) ** 2\n         ) AS km\n  FROM towns CROSS JOIN sites\n)\nSELECT city, station_id, round(km, 2) AS distance_km\nFROM distances\nQUALIFY row_number() OVER (\n  PARTITION BY city ORDER BY km, station_id\n) = 1\nORDER BY city;",
+      "expectedColumns": [
+        "city",
+        "station_id",
+        "distance_km"
+      ],
+      "expectedRows": [
+        [
+          "Boston",
+          "bhbm3",
+          0.99
+        ],
+        [
+          "Portsmouth",
+          "seim1",
+          1.84
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "weather-station-nearest",
+    "title": "Choose the second-closest station",
+    "prompt": "Return city, station_id and distance_km rounded to two decimals for the second-nearest station in each city. Sort by city.",
+    "hint": "Keep row number two from each city’s window. Rank by km before rounding and break ties by station_id.",
+    "starter": "WITH towns(city, y, x) AS (\n  VALUES ('Boston', 42.36, -71.06),\n         ('Portsmouth', 43.07, -70.76)\n), distances AS (\n  SELECT city, station_id,\n         111.2 * sqrt(\n           (lat - y) ** 2 +\n           ((lon - x) * cos(radians(y))) ** 2\n         ) AS km\n  FROM towns CROSS JOIN sites\n)\nSELECT city, station_id, round(km, 2) AS distance_km\nFROM distances\nORDER BY km LIMIT 2;",
+    "solution": "WITH towns(city, y, x) AS (\n  VALUES ('Boston', 42.36, -71.06),\n         ('Portsmouth', 43.07, -70.76)\n), distances AS (\n  SELECT city, station_id,\n         111.2 * sqrt(\n           (lat - y) ** 2 +\n           ((lon - x) * cos(radians(y))) ** 2\n         ) AS km\n  FROM towns CROSS JOIN sites\n)\nSELECT city, station_id, round(km, 2) AS distance_km\nFROM distances\nQUALIFY row_number() OVER (\n  PARTITION BY city ORDER BY km, station_id\n) = 2\nORDER BY city;",
+    "columns": [
+      "city",
+      "station_id",
+      "distance_km"
+    ],
+    "rows": [
+      [
+        "Boston",
+        "csim3",
+        4.47
+      ],
+      [
+        "Portsmouth",
+        "cmln3",
+        4.87
+      ]
+    ],
+    "success": "Boston’s backup is csim3 at 4.47 km. Portsmouth’s is cmln3 at 4.87 km."
+  }
+}

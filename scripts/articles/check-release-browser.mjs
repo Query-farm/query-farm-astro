@@ -10,7 +10,8 @@ const origin=process.env.ARTICLE_PREVIEW_URL??'http://127.0.0.1:4439';
 const selected=process.argv.slice(2).filter(arg=>!arg.startsWith('--'));
 const output=`/tmp/query-farm-articles-review/release-${browserName}`;await mkdir(output,{recursive:true});
 const allFixtures=await Promise.all((await readdir(new URL('../../src/data/tutorials/',import.meta.url))).filter(n=>n.endsWith('.json')).map(async n=>JSON.parse(await readFile(new URL('../../src/data/tutorials/'+n,import.meta.url)))));
-const fixtures=allFixtures.filter(d=>!selected.length||selected.includes(d.slug));
+const published=(await readdir(new URL('../../dist/tutorials/',import.meta.url),{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name);
+const fixtures=allFixtures.filter(d=>published.includes(d.slug)).filter(d=>!selected.length||selected.includes(d.slug));
 const version=JSON.parse(await readFile(new URL('../../package.json',import.meta.url))).dependencies['@haybarn/haybarn-wasm'];
 const browser=await ({chromium,webkit}[browserName]).launch();
 const results=[],runtimeRequests=[];
@@ -51,7 +52,14 @@ try {
     await expect(host.locator('thead th')).toHaveText(sample.columns);
     assert.deepEqual(await host.locator('tbody tr').evaluateAll(rows=>rows.map(row=>[...row.cells].map(c=>c.textContent))),sample.rows.map(row=>row.map(v=>v===null?'NULL':String(v))));
    }
-   for(const href of await page.locator('[data-tutorial-download]').evaluateAll(links=>[...new Set(links.map(a=>a.href))]))assert.equal((await page.request.get(href)).status(),200,href);
+   for(const href of await page.locator('[data-tutorial-download]').evaluateAll(links=>[...new Set(links.map(a=>a.href))])) {
+    if(href.startsWith('data:text/plain')){
+     const sql=decodeURIComponent(href.slice(href.indexOf(',')+1));
+     assert.ok(sql.includes(data.capturedAt?data.sourceSql:data.setup),data.slug);
+     for(const example of data.examples)assert.ok(sql.includes(example.sql),example.id);
+     assert.equal(sql.includes('ATTACH '),Boolean(data.capturedAt),data.slug);
+    }else assert.equal((await page.request.get(href)).status(),200,href);
+   }
    for(const width of [390,320,1440]){
     await page.setViewportSize({width,height:1100});await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${data.slug}: overflow at ${width}`);
@@ -88,7 +96,11 @@ try {
    await challenge.screenshot({path:`${output}/${data.slug}-challenge.png`});
    const events=await page.evaluate(()=>window.releaseEvents);
    assert.equal(events.filter(e=>e[1]==='tutorial_challenge_complete').length,1);
-   assert.ok(events.some(e=>e[1]==='tutorial_visual_interaction'&&e[2].post===data.slug));
+   if(data.batch==='orchard'){
+    await expect(page.locator('.orchard-figure svg')).toHaveCount(1);
+    await expect(page.locator('[data-orchard-setup]')).toHaveCount(1);
+    await expect(page.locator('[data-tutorial-download]')).toHaveCount(1);
+   }else assert.ok(events.some(e=>e[1]==='tutorial_visual_interaction'&&e[2].post===data.slug));
    for(const example of active)assert.ok(events.some(e=>e[1]==='try_extension_ready'&&e[2].post===data.slug&&e[2].example_id===example.id&&e[2].example_ok),`${data.slug}: missing successful-run analytics`);
    for(const event of events)for(const field of ['sql','query','results','error'])assert.ok(!(field in (event[2]??{})),`Raw ${field} in analytics`);
    assert.deepEqual(errors,[]);assert.deepEqual(analytics,[]);assert.deepEqual(fakeExtension,[]);
@@ -101,9 +113,9 @@ try {
  assert.ok(runtimeRequests.some(u=>u.includes(`@haybarn/haybarn-wasm@${version}/`)),`Expected pinned runtime ${version}`);
  assert.ok(!runtimeRequests.some(u=>u.includes('@haybarn/haybarn-wasm@')&&!u.includes(`@haybarn/haybarn-wasm@${version}/`)));
  const page=await context.newPage();await page.goto(`${origin}/tutorials/`);await expect(page.locator('[data-catalog-ready]')).toHaveCount(1);
- await expect(page.locator('[data-tutorial-card]')).toHaveCount(allFixtures.length);
+ await expect(page.locator('[data-tutorial-card]')).toHaveCount(published.length);
  await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(12);
- await page.locator('[data-catalog-next]').click();await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(allFixtures.length-12);
+ await page.locator('[data-catalog-next]').click();await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(Math.min(12,published.length-12));
  await page.getByRole('checkbox',{name:'JSONata',exact:true}).check();await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(1);
  const searchURLs=await page.evaluate(async()=>{const pf=await import('/pagefind/pagefind.js');const response=await pf.search('retention cohort');return Promise.all(response.results.slice(0,10).map(async r=>(await r.data()).url));});
  assert.ok(searchURLs.some(url=>url.includes('/tutorials/duckdb-retention-cohorts/')),`Published tutorial absent from site search: ${searchURLs}`);
@@ -113,7 +125,7 @@ try {
   const missingImages=await page.locator('article img').evaluateAll(images=>images.filter(i=>i.complete&&i.naturalWidth===0).map(i=>i.src));assert.deepEqual(missingImages,[]);
  }
  const plain=await browser.newPage({javaScriptEnabled:false,viewport:{width:390,height:1000}});
- await plain.goto(`${origin}/tutorials/`);await expect(plain.locator('[data-tutorial-card]:visible')).toHaveCount(allFixtures.length);
+ await plain.goto(`${origin}/tutorials/`);await expect(plain.locator('[data-tutorial-card]:visible')).toHaveCount(published.length);
  await plain.goto(`${origin}/tutorials/duckdb-parquet-metadata/`);await expect(plain.locator('[data-article-example]')).toHaveCount(3);
  console.log(`${browserName}: ${results.length} tutorials; pinned ${version}; catalog, site search, blog regression and no-JavaScript reading passed.`);
 } finally {await browser.close()}

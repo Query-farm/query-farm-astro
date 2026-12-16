@@ -1,0 +1,172 @@
+{
+  "slug": "duckdb-earthquake-distance",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE quakes AS\nSELECT event_id, mag::DECIMAL(3,1) AS magnitude,\n       latitude::DECIMAL(8,4) AS lat, longitude::DECIMAL(8,4) AS lon\nFROM earthquakes.main.historical\nWHERE time >= TIMESTAMPTZ '2024-01-01 00:00:00+00'\n  AND time < TIMESTAMPTZ '2024-07-01 00:00:00+00'\n  AND type = 'earthquake' AND mag >= 5\n  AND latitude BETWEEN 33 AND 38\n  AND longitude BETWEEN 137 AND 143\nORDER BY event_id;",
+  "capturedAt": "2026-12-16T17:51:53+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE quakes(event_id, magnitude, lat, lon) AS\nVALUES\n    ('us6000m0xj', 5.8, 37.4933, 137.2491),\n    ('us6000m0xl', 7.5, 37.4874, 137.2710),\n    ('us6000m0xn', 5.2, 37.4861, 137.4519),\n    ('us6000m0xu', 5.0, 37.5444, 137.4010),\n    ('us6000m0y9', 5.5, 37.5339, 137.4185),\n    ('us6000m0ya', 5.6, 37.5146, 137.4029),\n    ('us6000m0ye', 5.2, 37.4998, 137.3585),\n    ('us6000m0yg', 5.1, 37.8107, 137.5664),\n    ('us6000m2ny', 5.9, 37.8629, 137.7814),\n    ('us6000mfxd', 5.1, 35.3710, 140.6320),\n    ('us6000miuf', 5.6, 37.0830, 141.1231),\n    ('us6000mjbp', 5.3, 37.1332, 141.4549),\n    ('us6000mk4v', 5.2, 35.9739, 139.7480),\n    ('us6000mtg4', 5.1, 36.4232, 140.5874),\n    ('us6000n82p', 5.4, 33.4839, 141.3336),\n    ('us7000lufj', 5.1, 35.5331, 139.9558),\n    ('us7000m9sq', 6.1, 37.7104, 141.8560),\n    ('us7000mppu', 5.7, 37.4476, 137.2681);",
+  "sampleTables": [
+    {
+      "table": "quakes",
+      "title": "Epicenters in the search rectangle",
+      "description": "Coordinates are decimal degrees. The event identifier lets us find the same record after sorting by distance.",
+      "columns": [
+        "event_id",
+        "magnitude",
+        "lat",
+        "lon"
+      ],
+      "rows": [
+        [
+          "us6000m0xj",
+          5.8,
+          37.4933,
+          137.2491
+        ],
+        [
+          "us6000m0xl",
+          7.5,
+          37.4874,
+          137.271
+        ],
+        [
+          "us6000m0xn",
+          5.2,
+          37.4861,
+          137.4519
+        ],
+        [
+          "us6000m0xu",
+          5.0,
+          37.5444,
+          137.401
+        ],
+        [
+          "us6000m0y9",
+          5.5,
+          37.5339,
+          137.4185
+        ],
+        [
+          "us6000m0ya",
+          5.6,
+          37.5146,
+          137.4029
+        ],
+        [
+          "us6000m0ye",
+          5.2,
+          37.4998,
+          137.3585
+        ],
+        [
+          "us6000m0yg",
+          5.1,
+          37.8107,
+          137.5664
+        ]
+      ],
+      "totalRows": 18,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Check the size of the candidate set",
+      "sql": "SELECT count(*) AS events, count(lat) AS latitudes,\n       count(lon) AS longitudes, min(lat) AS south, max(lat) AS north\nFROM quakes;",
+      "expectedColumns": [
+        "events",
+        "latitudes",
+        "longitudes",
+        "south",
+        "north"
+      ],
+      "expectedRows": [
+        [
+          18,
+          18,
+          18,
+          33.4839,
+          37.8629
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Convert angular differences into kilometres",
+      "sql": "WITH angles AS (\n  SELECT event_id, magnitude,\n         sin(radians(lat - 35.68) / 2) ** 2\n         + cos(radians(35.68)) * cos(radians(lat))\n         * sin(radians(lon - 139.69) / 2) ** 2 AS a\n  FROM quakes\n), distances AS (\n  SELECT event_id, magnitude, 2 * 6371 * asin(sqrt(a)) AS km\n  FROM angles\n)\nSELECT event_id, round(km, 1) AS distance_km\nFROM distances\nORDER BY km, event_id\nLIMIT 5;",
+      "expectedColumns": [
+        "event_id",
+        "distance_km"
+      ],
+      "expectedRows": [
+        [
+          "us7000lufj",
+          29.1
+        ],
+        [
+          "us6000mk4v",
+          33.1
+        ],
+        [
+          "us6000mfxd",
+          91.9
+        ],
+        [
+          "us6000mtg4",
+          115.5
+        ],
+        [
+          "us6000miuf",
+          202.0
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Apply a radius before rounding",
+      "sql": "WITH angles AS (\n  SELECT event_id, magnitude,\n         sin(radians(lat - 35.68) / 2) ** 2\n         + cos(radians(35.68)) * cos(radians(lat))\n         * sin(radians(lon - 139.69) / 2) ** 2 AS a\n  FROM quakes\n), distances AS (\n  SELECT event_id, magnitude, 2 * 6371 * asin(sqrt(a)) AS km\n  FROM angles\n)\nSELECT event_id, magnitude, round(km, 1) AS distance_km\nFROM distances\nWHERE km <= 100\nORDER BY km, event_id;",
+      "expectedColumns": [
+        "event_id",
+        "magnitude",
+        "distance_km"
+      ],
+      "expectedRows": [
+        [
+          "us7000lufj",
+          5.1,
+          29.1
+        ],
+        [
+          "us6000mk4v",
+          5.2,
+          33.1
+        ],
+        [
+          "us6000mfxd",
+          5.1,
+          91.9
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "earthquake-distance",
+    "title": "Count the closer events",
+    "prompt": "Count epicenters within 50 km, including the boundary. Return one row with a single column called nearby.",
+    "hint": "Filter km in the final query after the distances calculation.",
+    "starter": "WITH angles AS (\n  SELECT event_id, magnitude,\n         sin(radians(lat - 35.68) / 2) ** 2\n         + cos(radians(35.68)) * cos(radians(lat))\n         * sin(radians(lon - 139.69) / 2) ** 2 AS a\n  FROM quakes\n), distances AS (\n  SELECT event_id, magnitude, 2 * 6371 * asin(sqrt(a)) AS km\n  FROM angles\n)\nSELECT count(*) AS nearby FROM distances;",
+    "solution": "WITH angles AS (\n  SELECT event_id, magnitude,\n         sin(radians(lat - 35.68) / 2) ** 2\n         + cos(radians(35.68)) * cos(radians(lat))\n         * sin(radians(lon - 139.69) / 2) ** 2 AS a\n  FROM quakes\n), distances AS (\n  SELECT event_id, magnitude, 2 * 6371 * asin(sqrt(a)) AS km\n  FROM angles\n)\nSELECT count(*) AS nearby FROM distances WHERE km <= 50;",
+    "columns": [
+      "nearby"
+    ],
+    "rows": [
+      [
+        2
+      ]
+    ],
+    "success": "Two epicenters lie within the smaller circle."
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "slug": "duckdb-rag-text-chunking",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE passages AS\nSELECT part, chunk, tiktoken.main.count_tokens(chunk) AS tokens\nFROM unnest(tiktoken.main.chunk_by_tokens(\n  'Open the billing tab to download your invoices. Choose a month, then select Download PDF. For older invoices, contact the billing team.',\n  12\n)) WITH ORDINALITY AS pieces(chunk, part)\nORDER BY part;",
+  "capturedAt": "2026-12-16T17:53:38+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE passages(part, chunk, tokens) AS\nVALUES\n    (1, 'Open the billing tab to download your invoices. Choose a month', 12),\n    (2, ', then select Download PDF. For older invoices, contact the', 12),\n    (3, ' billing team.', 3);",
+  "sampleTables": [
+    {
+      "table": "passages",
+      "title": "Passages returned by Tiktoken",
+      "description": "Part numbers start at one. Spaces at the start of a chunk belong to the original text.",
+      "columns": [
+        "part",
+        "chunk",
+        "tokens"
+      ],
+      "rows": [
+        [
+          1,
+          "Open the billing tab to download your invoices. Choose a month",
+          12
+        ],
+        [
+          2,
+          ", then select Download PDF. For older invoices, contact the",
+          12
+        ],
+        [
+          3,
+          " billing team.",
+          3
+        ]
+      ],
+      "totalRows": 3,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Check the maximum size",
+      "sql": "SELECT count(*) AS passages, max(tokens) AS largest,\n       count(*) FILTER (WHERE tokens > 12) AS too_large\nFROM passages;",
+      "expectedColumns": [
+        "passages",
+        "largest",
+        "too_large"
+      ],
+      "expectedRows": [
+        [
+          3,
+          12,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Look across the boundary",
+      "sql": "SELECT part, right(chunk, 15) AS ending,\n       '[' || left(lead(chunk) OVER (ORDER BY part), 15) || ']' AS next_start\nFROM passages ORDER BY part;",
+      "expectedColumns": [
+        "part",
+        "ending",
+        "next_start"
+      ],
+      "expectedRows": [
+        [
+          1,
+          " Choose a month",
+          "[, then select D]"
+        ],
+        [
+          2,
+          "es, contact the",
+          "[ billing team.]"
+        ],
+        [
+          3,
+          " billing team.",
+          null
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Verify the original text",
+      "sql": "SELECT string_agg(chunk, '' ORDER BY part) =\n  'Open the billing tab to download your invoices. Choose a month, then select Download PDF. For older invoices, contact the billing team.'\n  AS exact_match\nFROM passages;",
+      "expectedColumns": [
+        "exact_match"
+      ],
+      "expectedRows": [
+        [
+          true
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "rag-text-chunking",
+    "title": "Retrieve adjacent passages",
+    "prompt": "Return one column named context that combines parts 2 and 3 in order without adding separators.",
+    "hint": "Restrict the input to the two part numbers before using string_agg.",
+    "starter": "SELECT chunk FROM passages;",
+    "solution": "SELECT string_agg(chunk, '' ORDER BY part) AS context\nFROM passages WHERE part BETWEEN 2 AND 3;",
+    "columns": [
+      "context"
+    ],
+    "rows": [
+      [
+        ", then select Download PDF. For older invoices, contact the billing team."
+      ]
+    ],
+    "success": "The joined context contains the complete billing instruction."
+  }
+}

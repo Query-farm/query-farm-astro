@@ -1,0 +1,141 @@
+{
+  "slug": "duckdb-fix-mojibake",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE labels AS\nSELECT id, raw_name, charset.main.fix_mojibake(raw_name) AS repaired\nFROM (VALUES\n  (1, 'CafÃ©'), (2, 'Café'), (3, 'MÃ¼nchen'),\n  (4, 'Zürich'), (5, 'München'), (6, 'Cafe')\n) AS shops(id, raw_name)\nORDER BY id;",
+  "capturedAt": "2026-12-16T17:51:59+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE labels(id, raw_name, repaired) AS\nVALUES\n    (1, 'CafÃ©', 'Café'),\n    (2, 'Café', 'Café'),\n    (3, 'MÃ¼nchen', 'München'),\n    (4, 'Zürich', 'Zürich'),\n    (5, 'München', 'München'),\n    (6, 'Cafe', 'Cafe');",
+  "sampleTables": [
+    {
+      "table": "labels",
+      "title": "Shop names before and after the repair",
+      "description": "The connector returns a proposed spelling for each input. An unchanged spelling is useful evidence too.",
+      "columns": [
+        "id",
+        "raw_name",
+        "repaired"
+      ],
+      "rows": [
+        [
+          1,
+          "CafÃ©",
+          "Café"
+        ],
+        [
+          2,
+          "Café",
+          "Café"
+        ],
+        [
+          3,
+          "MÃ¼nchen",
+          "München"
+        ],
+        [
+          4,
+          "Zürich",
+          "Zürich"
+        ],
+        [
+          5,
+          "München",
+          "München"
+        ],
+        [
+          6,
+          "Cafe",
+          "Cafe"
+        ]
+      ],
+      "totalRows": 6,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Review only the proposed changes",
+      "sql": "SELECT id, raw_name, repaired\nFROM labels\nWHERE raw_name IS DISTINCT FROM repaired\nORDER BY id;",
+      "expectedColumns": [
+        "id",
+        "raw_name",
+        "repaired"
+      ],
+      "expectedRows": [
+        [
+          1,
+          "CafÃ©",
+          "Café"
+        ],
+        [
+          3,
+          "MÃ¼nchen",
+          "München"
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Check what happens to the number of names",
+      "sql": "SELECT count(DISTINCT id) AS shops,\n       count(DISTINCT raw_name) AS before_names,\n       count(DISTINCT repaired) AS after_names\nFROM labels;",
+      "expectedColumns": [
+        "shops",
+        "before_names",
+        "after_names"
+      ],
+      "expectedRows": [
+        [
+          6,
+          6,
+          4
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Find the labels that need an identity check",
+      "sql": "SELECT repaired, count(DISTINCT raw_name) AS spellings,\n       string_agg(id::VARCHAR, ', ' ORDER BY id) AS shop_ids\nFROM labels\nGROUP BY repaired\nHAVING count(DISTINCT raw_name) > 1\nORDER BY repaired;",
+      "expectedColumns": [
+        "repaired",
+        "spellings",
+        "shop_ids"
+      ],
+      "expectedRows": [
+        [
+          "Café",
+          2,
+          "1, 2"
+        ],
+        [
+          "München",
+          2,
+          "3, 5"
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "fix-mojibake",
+    "title": "Keep the names that need no review",
+    "prompt": "Return id and repaired for unchanged rows whose repaired spelling appears only once. Order by id.",
+    "hint": "Count the rows per repaired spelling before you filter for unchanged names. Otherwise you will remove the very rows that reveal the duplicates.",
+    "starter": "WITH checked AS (\n  SELECT *, count(*) OVER (PARTITION BY repaired) AS copies\n  FROM labels\n)\nSELECT * FROM checked ORDER BY id;",
+    "solution": "WITH checked AS (\n  SELECT *, count(*) OVER (PARTITION BY repaired) AS copies\n  FROM labels\n)\nSELECT id, repaired FROM checked\nWHERE repaired = raw_name AND copies = 1\nORDER BY id;",
+    "columns": [
+      "id",
+      "repaired"
+    ],
+    "rows": [
+      [
+        4,
+        "Zürich"
+      ],
+      [
+        6,
+        "Cafe"
+      ]
+    ],
+    "success": "Zürich and Cafe each retain their original spelling and appear once after cleanup."
+  }
+}

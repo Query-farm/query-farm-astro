@@ -1,0 +1,179 @@
+---
+import CodeBlock from '../ui/CodeBlock.astro';
+import { getWorker, pinnedInstallMethods, VGI_SETUP } from '../../data/vgi-workers';
+
+interface Props {
+  connectors: string[];
+  demo: {
+    slug: string;
+    sourceSql: string;
+    capturedAt?: string;
+    examples: { title: string; sql: string }[];
+  };
+}
+const { connectors, demo } = Astro.props;
+const connectorNames: Record<string, string> = {
+  'cloudflare-ai': 'Cloudflare Workers AI',
+  'cloudflare-d1': 'Cloudflare D1',
+};
+const sources = connectors.map(slug => {
+  const worker = getWorker(slug);
+  if (!worker) throw new Error(`Unknown tutorial connector: ${slug}`);
+  const method = pinnedInstallMethods(worker)[0] ?? worker.installMethods.find(m => m.id === 'hosted');
+  if (!method || method.steps.length !== 1 || method.steps[0].lang !== 'sql') {
+    throw new Error(`Check the tutorial setup for ${slug}`);
+  }
+  const google = slug === 'google-analytics' || slug === 'google-search-console';
+  const sql = method.steps[0].code;
+  return {
+    slug, name: connectorNames[slug] ?? worker.name, catalog: worker.catalog, method: method.id, google,
+    sql: google ? sql.replace('TYPE vgi,', "TYPE vgi,\n  CREDENTIALS 'oauth',") : sql,
+  };
+});
+const attach = sources.map(s => s.sql).join('\n\n');
+const setup = [VGI_SETUP.duckdb, attach].join('\n\n');
+const filename = demo.slug + '.sql';
+// A public walkthrough re-fetches the data. Never automate account or paid calls.
+const download = demo.capturedAt && 'data:text/plain;charset=utf-8,' + encodeURIComponent([
+  setup, demo.sourceSql, ...demo.examples.map(example => `-- ${example.title}\n${example.sql}`),
+].join('\n\n'));
+const google = sources.filter(s => s.google);
+const grafana = connectors.includes('grafana');
+const cloudflare = connectors.some(s => s === 'cloudflare-ai' || s === 'cloudflare-d1');
+const tokenName = grafana ? 'GRAFANA_TOKEN' : 'CLOUDFLARE_API_TOKEN';
+const secret = grafana ? `CREATE SECRET grafana (
+  TYPE grafana,
+  base_url 'https://your-instance.grafana.net',
+  token getenv('GRAFANA_TOKEN')
+);` : `CREATE SECRET cloudflare_services (
+  TYPE cloudflare_services,
+  account_id 'your-account-id',
+  api_token getenv('CLOUDFLARE_API_TOKEN')
+);`;
+const lookup = google.map(s => s.slug === 'google-analytics'
+  ? 'SELECT property_id, property_name FROM ga4.main.account_summaries;'
+  : 'SELECT site_url FROM gsc.main.sites;').join('\n');
+---
+<div id="native-setup" class="scroll-mt-32" data-orchard-setup>
+  <section class="vgi-setup" aria-labelledby="vgi-setup-title">
+    <header class="setup-header">
+      <svg class="setup-icon" width="46" height="46" viewBox="0 0 46 46" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect width="46" height="46" rx="12" fill="var(--color-field-800)" stroke="none" />
+        <ellipse cx="18" cy="13" rx="10" ry="4" />
+        <path d="M8 13v15c0 2.2 4.5 4 10 4h1m9-19v4M8 20.5c0 2.2 4.5 4 10 4h2" />
+        <g stroke="var(--color-sun-300)">
+          <path d="M27 19v5m7-5v5m-10 0h13m-12 0v3.5a5.5 5.5 0 0 0 11 0V24m-5.5 9v4" />
+        </g>
+      </svg>
+      <h3 id="vgi-setup-title"><span>VGI setup</span>{sources.map(s => s.name).join(' and ')}</h3>
+      {download && (
+        <a class="setup-download" href={download} download={filename} data-tutorial-download="walkthrough" aria-label="Download setup, connector query and all three steps as SQL">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10 2v10m-4-4 4 4 4-4M3 13v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+          </svg>
+          Download SQL
+        </a>
+      )}
+    </header>
+    <div class="setup-steps">
+      <p>Use the <a href="https://duckdb.org/install/">DuckDB CLI</a> (2.0.1 or later) to run these queries locally. <a href="/vgi/getting-started/">Getting started with VGI</a> walks you through the first connection.</p>
+      {sources.some(s => s.method === 'uvx') && <p>Install <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> and Git before starting DuckDB. The first attachment uses <code>uvx</code> to fetch and run the connector locally.</p>}
+      {sources.some(s => s.method === 'github') && <p>On first use, <code>github-auto</code> downloads the connector release for your platform and runs it locally.</p>}
+      {sources.some(s => s.method === 'hosted') && <p>This public connector runs over HTTPS. You don’t need an account.</p>}
+      {grafana && <p>Before launching DuckDB, set <code>GRAFANA_TOKEN</code> in your terminal environment to a Grafana service account token with permission to read the dashboards. Replace the example URL below with your Grafana base URL.</p>}
+      {cloudflare && <p>Before launching DuckDB, set <code>CLOUDFLARE_API_TOKEN</code> in your terminal environment to a token with access to {connectors.includes('cloudflare-ai') ? 'Workers AI' : 'the D1 database'}. Replace <code>your-account-id</code> with your Cloudflare account ID.</p>}
+      {cloudflare && <p>Start a fresh DuckDB session when switching between the D1 and Workers AI tutorials. Both connectors use the name <code>cloudflare_services</code>.</p>}
+      {(grafana || cloudflare) && <p>In Bash or Zsh, run <code>{grafana ? 'read -rs GRAFANA_TOKEN' : 'read -rs CLOUDFLARE_API_TOKEN'}</code>, paste the token at the blank prompt and press Enter. Start DuckDB with <code>{grafana ? 'GRAFANA_TOKEN="$GRAFANA_TOKEN" duckdb' : 'CLOUDFLARE_API_TOKEN="$CLOUDFLARE_API_TOKEN" duckdb'}</code>.</p>}
+      {download ? <>
+        <p>Start <code>duckdb</code> in a terminal. Run the SQL blocks in order in the same session.</p>
+        <CodeBlock code={setup} title="Install VGI and attach the connector" tryable={false} />
+      </> : <>
+        <h4>Install and load VGI</h4>
+        <p>{!grafana && !cloudflare && <>Run <code>duckdb</code> in your terminal. </>}Paste each SQL block at the DuckDB prompt in order. Keep this session open. The temporary tables disappear when you close it.</p>
+        <CodeBlock code={VGI_SETUP.duckdb} title="setup.sql" tryable={false} />
+        <h4>{sources.length === 1 ? 'Attach the connector' : 'Attach both connectors'}</h4>
+        {google.length > 0 && <p>Complete the read-only Google sign-in {google.length > 1 ? 'for each attachment' : 'when your browser opens'}. Choose an account with access to the reports you want to query.</p>}
+        {sources.map(s => (
+          <p><a href={`/products/orchard/connectors/${s.slug}/#quick-start`}>{s.name}</a> appears as <code>{s.catalog}</code>. That name is the first part of each connector reference in the SQL below.</p>
+        ))}
+        <CodeBlock code={attach} title="attach.sql" tryable={false} />
+        {(grafana || cloudflare) && <>
+          <h4>Connect your account</h4>
+          <p>Check that DuckDB can see the token without displaying its value. If the result is false, restart DuckDB from the terminal where you set the token. A true result confirms only that a value is present.</p>
+          <CodeBlock code={`SELECT coalesce(length(getenv('${tokenName}')), 0) > 0 AS token_set;`} title="check-token.sql" tryable={false} />
+          <p>Create a temporary secret in the same session. The CLI reads the token from your environment so the token stays out of the SQL text.</p>
+          <CodeBlock code={secret} title="secret.sql" tryable={false} />
+        </>}
+        {google.length > 0 && <>
+          <h4>Find your report settings</h4>
+          <CodeBlock code={lookup} title="reports.sql" tryable={false} />
+          <p>
+            {connectors.includes('google-analytics') && <>Choose a row with a property ID and replace <code>123456789</code> with that number. </>}
+            {connectors.includes('google-search-console') && <>Replace <code>sc-domain:example.com</code> with the exact site URL returned above. </>}
+            If the listing is empty, check which Google account signed in and whether it can read the property. Choose dates for which reporting is complete{google.length > 1 ? ' in both services' : ''}.
+          </p>
+        </>}
+      </>}
+    </div>
+    <p class="setup-browser">
+      To follow along in your browser, <a href="#tutorial-results">skip to the {demo.capturedAt ? 'saved connector results' : 'fictional example records'}</a>.
+    </p>
+  </section>
+  <slot />
+  <CodeBlock code={demo.sourceSql} title="Load the data into DuckDB" tryable={false} />
+</div>
+<style>
+  .vgi-setup {
+    --inset: clamp(16px, 3vw, 24px);
+    border: 1px solid #bbc7a8;
+    border-radius: 16px;
+    background: #fffdf7;
+  }
+  .setup-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px var(--inset);
+    border-radius: 15px 15px 0 0;
+    border-bottom: 1px solid #ccd5bd;
+    background: #e9eddf;
+  }
+  .setup-icon { flex: none; color: var(--color-soil-50); }
+  .setup-header h3 {
+    margin: 0;
+    font-size: 1.5rem;
+    line-height: 1.15;
+    color: var(--color-soil-900);
+  }
+  .setup-header h3 span {
+    display: block;
+    margin-bottom: 4px;
+    font: 700 0.7rem/1.2 var(--font-sans);
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--color-field-800);
+  }
+  .setup-download {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    white-space: nowrap;
+    font-size: 0.875rem;
+    min-height: 40px;
+  }
+  .setup-steps { padding: 20px var(--inset); font-size: 1rem; line-height: 1.6; }
+  .setup-steps > :global(* + *) { margin-top: 20px; }
+  .setup-steps h4 { font-size: 1.25rem; line-height: 1.2; }
+  .setup-browser {
+    padding: 14px var(--inset);
+    border-top: 1px solid var(--color-soil-200);
+    font-size: 0.9rem;
+    line-height: 1.6;
+  }
+  @media (max-width: 560px) {
+    .setup-header { flex-wrap: wrap; gap: 8px 12px; padding-block: 14px; }
+    .setup-header h3 { flex: 1 1 calc(100% - 58px); font-size: 1.3rem; }
+    .setup-download { margin-left: 58px; }
+  }
+</style>

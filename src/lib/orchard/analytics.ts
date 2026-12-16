@@ -3,7 +3,7 @@
 // ORCHARD_EVENTS below (register the parameters as GA custom dimensions).
 // The Console sends the rest of the funnel server-side (vgi-orchard-auth).
 // Only on query.farm, only when gtag is loaded (production builds).
-type Runtime = { location: { hostname: string }; gtag?: (...args: unknown[]) => void };
+type Runtime = { location: { hostname: string }; sessionStorage?: Pick<Storage, "getItem" | "setItem">; gtag?: (...args: unknown[]) => void };
 
 export const ORCHARD_EVENTS = {
   orchard_connector_view: 'A connector page was opened (worker, category, hostable)',
@@ -18,6 +18,8 @@ export const ORCHARD_EVENTS = {
   orchard_hosted_view: 'The Hosted Orchard page was opened',
   orchard_cta_click: 'Another Orchard call to action (cta: try_demo | try_wasm | open_shell | browse | self_hosting | publish | commission | schedule_call | hosted_overview | console_start | pricing | terms | privacy | subprocessors, placement)',
   orchard_landing_view: 'The Orchard landing page was opened (variant)',
+  orchard_first_query: 'First successful live Orchard example per browser tab session (worker, placement, surface)',
+  orchard_wasm_start: 'A visitor requested a live demo (worker, placement, surface)',
   orchard_wasm_run: 'A Run in Haybarn WASM finished (worker, outcome: ok | error | fallback, ms, placement)',
 } as const;
 export type OrchardEvent = keyof typeof ORCHARD_EVENTS;
@@ -33,6 +35,33 @@ export function trackOrchard(event: OrchardEvent, params: Record<string, string 
   } catch {
     return false;
   }
+}
+
+type Demo = { worker?: string; placement?: string; surface: 'demo' | 'shell' };
+const firstQueryKey = 'orchard.firstQuery';
+const activated = new WeakSet<Runtime>();
+
+/** Never count a captured result or a failed execution as activation. */
+export function reportDemo(demo: Demo, outcome: 'ok' | 'fallback' | 'error', ms: number, runtime: Runtime = window): void {
+  if (!trackOrchard('orchard_wasm_run', { ...demo, outcome, ms: Math.round(ms) }, runtime)) return;
+  if (outcome !== 'ok' || activated.has(runtime)) return;
+  try {
+    if (runtime.sessionStorage?.getItem(firstQueryKey)) return;
+  } catch { /* Storage may be disabled. Deduplicate in memory instead. */ }
+  if (trackOrchard('orchard_first_query', demo, runtime)) {
+    activated.add(runtime);
+    try { runtime.sessionStorage?.setItem(firstQueryKey, '1'); } catch { /* memory only */ }
+  }
+}
+
+/** Called after the clipboard write resolves. Only send controlled labels, never SQL. */
+export function reportSqlCopy(el: HTMLElement): void {
+  const demo = el.closest<HTMLElement>('[data-wasm-run]');
+  const worker = el.dataset.orchardWorker ?? demo?.dataset.worker ??
+    el.ownerDocument.querySelector<HTMLElement>('[data-orchard-pageview="orchard_connector_view"]')?.dataset.orchardWorker;
+  const snippet = el.dataset.orchardSnippet ?? (el.matches('.vcopy') ? 'catalog' :
+    demo ? 'demo' : el.closest('.worker-setup') ? 'setup' : 'example');
+  trackOrchard('orchard_sql_copy', { worker, snippet, placement: demo?.dataset.placement ?? snippet });
 }
 
 /**
@@ -53,6 +82,7 @@ export function installOrchardTracking(root: Document = document): void {
     }
     return out;
   };
+  root.addEventListener('sql-copied', event => reportSqlCopy(event.target as HTMLElement));
   root.addEventListener('click', event => {
     const el = (event.target as Element).closest?.('[data-orchard-event]') as HTMLElement | null;
     if (el) trackOrchard(el.dataset.orchardEvent as OrchardEvent, paramsOf(el));
@@ -62,7 +92,7 @@ export function installOrchardTracking(root: Document = document): void {
   const views = [...root.querySelectorAll<HTMLElement>('[data-orchard-view]')];
   if (!views.length || !('IntersectionObserver' in window)) return;
   const seen = new IntersectionObserver(entries => {
-    for (const e of entries) if (e.isIntersecting) { const el = e.target as HTMLElement; trackOrchard(el.dataset.orchardView as OrchardEvent, paramsOf(el)); seen.unobserve(el); }
+    for (const e of entries) if (e.isIntersecting && e.intersectionRatio >= 0.5) { const el = e.target as HTMLElement; trackOrchard(el.dataset.orchardView as OrchardEvent, paramsOf(el)); seen.unobserve(el); }
   }, { threshold: 0.5 });
   for (const el of views) seen.observe(el);
 }

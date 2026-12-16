@@ -1,0 +1,106 @@
+{
+  "slug": "duckdb-rss-deduplication",
+  "batch": "orchard",
+  "extension": "DuckDB",
+  "setup": "CREATE OR REPLACE TEMP TABLE entries(seq, title, link) AS\nVALUES\n    (0, 'First', 'https://example.org/v1'),\n    (1, 'Revision', 'https://example.org/v1');",
+  "sampleTables": [
+    {
+      "table": "entries",
+      "title": "Entries parsed by the Feed connector",
+      "description": "The connector numbers the first item zero. The example headlines differ, but the links point to the same page.",
+      "columns": [
+        "seq",
+        "title",
+        "link"
+      ],
+      "rows": [
+        [
+          0,
+          "First",
+          "https://example.org/v1"
+        ],
+        [
+          1,
+          "Revision",
+          "https://example.org/v1"
+        ]
+      ],
+      "totalRows": 2,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Check whether whole rows repeat",
+      "sql": "SELECT count(*) AS entries,\n       count(DISTINCT title) AS headlines,\n       count(DISTINCT link) AS destinations\nFROM entries;",
+      "expectedColumns": [
+        "entries",
+        "headlines",
+        "destinations"
+      ],
+      "expectedRows": [
+        [
+          2,
+          2,
+          1
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Compare the two editorial choices",
+      "sql": "SELECT link, arg_min(title, seq) AS first_title, arg_max(title, seq) AS last_title\nFROM entries\nGROUP BY link\nORDER BY link;",
+      "expectedColumns": [
+        "link",
+        "first_title",
+        "last_title"
+      ],
+      "expectedRows": [
+        [
+          "https://example.org/v1",
+          "First",
+          "Revision"
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Keep one complete entry for each URL",
+      "sql": "SELECT seq, title, link\nFROM entries\nWHERE nullif(trim(link), '') IS NOT NULL\nQUALIFY row_number() OVER (PARTITION BY link ORDER BY seq) = 1\nORDER BY seq;",
+      "expectedColumns": [
+        "seq",
+        "title",
+        "link"
+      ],
+      "expectedRows": [
+        [
+          0,
+          "First",
+          "https://example.org/v1"
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "rss-deduplication",
+    "title": "Send the corrected headline",
+    "prompt": "Return title and link for the last entry at each URL, using seq for the ordering.",
+    "hint": "Reuse the row-number window with descending sequence numbers.",
+    "starter": "SELECT * FROM entries;",
+    "solution": "SELECT title, link\nFROM entries\nWHERE nullif(trim(link), '') IS NOT NULL\nQUALIFY row_number() OVER (PARTITION BY link ORDER BY seq DESC) = 1\nORDER BY seq;",
+    "columns": [
+      "title",
+      "link"
+    ],
+    "rows": [
+      [
+        "Revision",
+        "https://example.org/v1"
+      ]
+    ],
+    "success": "Revision replaces First for the same URL. This rule keeps the last occurrence in the XML document."
+  },
+  "capturedAt": "2026-12-16T16:42:32+00:00",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE entries(seq, title, link) AS\nSELECT seq, title, link\nFROM feed.main.feed_items('<rss version=\"2.0\">\n  <channel>\n    <title>Demo</title>\n    <link>https://example.org/</link>\n    <description>News</description>\n    <item><title>First</title><link>https://example.org/v1</link></item>\n    <item><title>Revision</title><link>https://example.org/v1</link></item>\n  </channel>\n</rss>');"
+}

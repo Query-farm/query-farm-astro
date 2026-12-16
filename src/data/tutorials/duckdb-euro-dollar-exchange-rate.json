@@ -1,0 +1,173 @@
+{
+  "slug": "duckdb-euro-dollar-exchange-rate",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE fx AS\nSELECT period::DATE AS day, value::DECIMAL(10,4) AS usd_per_eur\nFROM ecb.main.observations(\n  'EXR', 'D.USD.EUR.SP00.A',\n  start_period := '2025-04-01', end_period := '2025-04-10'\n)\nORDER BY day;",
+  "capturedAt": "2026-12-16T17:51:55+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE fx(day, usd_per_eur) AS\nVALUES\n    (DATE '2025-04-01', 1.0788),\n    (DATE '2025-04-02', 1.0803),\n    (DATE '2025-04-03', 1.1097),\n    (DATE '2025-04-04', 1.1057),\n    (DATE '2025-04-07', 1.0967),\n    (DATE '2025-04-08', 1.0950),\n    (DATE '2025-04-09', 1.1045),\n    (DATE '2025-04-10', 1.1082);",
+  "sampleTables": [
+    {
+      "table": "fx",
+      "title": "ECB daily reference rates",
+      "description": "A value of 1.0788 means that the reference rate for one euro was 1.0788 US dollars.",
+      "columns": [
+        "day",
+        "usd_per_eur"
+      ],
+      "rows": [
+        [
+          "2025-04-01",
+          1.0788
+        ],
+        [
+          "2025-04-02",
+          1.0803
+        ],
+        [
+          "2025-04-03",
+          1.1097
+        ],
+        [
+          "2025-04-04",
+          1.1057
+        ],
+        [
+          "2025-04-07",
+          1.0967
+        ],
+        [
+          "2025-04-08",
+          1.095
+        ],
+        [
+          "2025-04-09",
+          1.1045
+        ],
+        [
+          "2025-04-10",
+          1.1082
+        ]
+      ],
+      "totalRows": 8,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Reproduce the missing weekend values",
+      "sql": "SELECT d::DATE AS billed_on, fx.usd_per_eur\nFROM generate_series(\n  DATE '2025-04-04', DATE '2025-04-07', INTERVAL 1 DAY\n) AS bills(d)\nLEFT JOIN fx ON fx.day = d::DATE\nORDER BY billed_on;",
+      "expectedColumns": [
+        "billed_on",
+        "usd_per_eur"
+      ],
+      "expectedRows": [
+        [
+          "2025-04-04",
+          1.1057
+        ],
+        [
+          "2025-04-05",
+          null
+        ],
+        [
+          "2025-04-06",
+          null
+        ],
+        [
+          "2025-04-07",
+          1.0967
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Look up the latest rate on or before each billing date",
+      "sql": "SELECT d::DATE AS billed_on, fx.day AS rate_day, fx.usd_per_eur\nFROM generate_series(\n  DATE '2025-04-04', DATE '2025-04-07', INTERVAL 1 DAY\n) AS bills(d)\nASOF LEFT JOIN fx ON d::DATE >= fx.day\nORDER BY billed_on;",
+      "expectedColumns": [
+        "billed_on",
+        "rate_day",
+        "usd_per_eur"
+      ],
+      "expectedRows": [
+        [
+          "2025-04-04",
+          "2025-04-04",
+          1.1057
+        ],
+        [
+          "2025-04-05",
+          "2025-04-04",
+          1.1057
+        ],
+        [
+          "2025-04-06",
+          "2025-04-04",
+          1.1057
+        ],
+        [
+          "2025-04-07",
+          "2025-04-07",
+          1.0967
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Convert the euro amount and show the age of the rate",
+      "sql": "SELECT d::DATE AS billed_on, fx.day AS rate_day,\n       d::DATE - fx.day AS age_days,\n       round(100 * fx.usd_per_eur, 2) AS amount_usd\nFROM generate_series(\n  DATE '2025-04-04', DATE '2025-04-07', INTERVAL 1 DAY\n) AS bills(d)\nASOF LEFT JOIN fx ON d::DATE >= fx.day\nORDER BY billed_on;",
+      "expectedColumns": [
+        "billed_on",
+        "rate_day",
+        "age_days",
+        "amount_usd"
+      ],
+      "expectedRows": [
+        [
+          "2025-04-04",
+          "2025-04-04",
+          0,
+          110.57
+        ],
+        [
+          "2025-04-05",
+          "2025-04-04",
+          1,
+          110.57
+        ],
+        [
+          "2025-04-06",
+          "2025-04-04",
+          2,
+          110.57
+        ],
+        [
+          "2025-04-07",
+          "2025-04-07",
+          0,
+          109.67
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "euro-dollar-exchange-rate",
+    "title": "Flag rates more than a day old",
+    "prompt": "Return billed_on and rate_day for April 4 through 7 where the rate is more than one calendar day old. Sort by billed_on.",
+    "hint": "Add a WHERE clause after the ASOF join and compare the date difference with one.",
+    "starter": "SELECT d::DATE AS billed_on, fx.day AS rate_day\nFROM generate_series(DATE '2025-04-04', DATE '2025-04-07', INTERVAL 1 DAY) bills(d)\nASOF LEFT JOIN fx ON d::DATE >= fx.day\nORDER BY billed_on;",
+    "solution": "SELECT d::DATE AS billed_on, fx.day AS rate_day\nFROM generate_series(DATE '2025-04-04', DATE '2025-04-07', INTERVAL 1 DAY) bills(d)\nASOF LEFT JOIN fx ON d::DATE >= fx.day\nWHERE d::DATE - fx.day > 1\nORDER BY billed_on;",
+    "columns": [
+      "billed_on",
+      "rate_day"
+    ],
+    "rows": [
+      [
+        "2025-04-06",
+        "2025-04-04"
+      ]
+    ],
+    "success": "Only April 6 uses a rate more than one day old."
+  }
+}

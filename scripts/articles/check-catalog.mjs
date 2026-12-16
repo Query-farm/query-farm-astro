@@ -15,9 +15,16 @@ try{
  await expect(page.locator('[data-tutorial-catalog] select')).toHaveCount(0);
  await expect(page.locator('[data-catalog-controls] input[type=search]')).toHaveCount(1);
  await expect(page.getByRole('checkbox',{name:'DuckDB',exact:true})).toHaveCount(0);
+ const catalog=await page.locator('[data-tutorial-card]').evaluateAll(cards=>cards.map(card=>JSON.parse(card.dataset.catalogItem)));
+ const files=catalog.filter(card=>card.category==='files-formats').length;
+ const clean=catalog.filter(card=>card.category==='clean-match').length;
+ const filtered=async total=>{
+  await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(Math.min(12,total));
+  await expect(page.locator('[data-catalog-count]')).toHaveText(total>12?`Showing 1–12 of ${total} tutorials`:`${total} tutorials`);
+ };
  const facet=(name)=>page.getByRole('checkbox',{name,exact:true});
  await facet('Files & formats').check();
- await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(2);
+ await filtered(files);
  await expect(facet('RapidFuzz')).toBeDisabled();
  await expect(facet('RapidFuzz')).toHaveAttribute('aria-description','0 matching tutorials');
  await facet('Files & formats').uncheck();
@@ -28,9 +35,9 @@ try{
  await expect(facet('RapidFuzz')).not.toBeChecked();
  await facet('Files & formats').check();
  await facet('Clean & match data').check();
- await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(6);
+ await filtered(files+clean);
  await page.getByRole('button',{name:'Remove Files & formats',exact:true}).click();
- await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(4);
+ await filtered(clean);
  await page.locator('[data-catalog-clear]').click();
  await page.getByLabel('Search tutorials',{exact:true}).fill('customer names');
  await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(1);
@@ -41,7 +48,7 @@ try{
  await expect(page.locator('[data-catalog-empty]')).toBeVisible();
  await expect(facet('RapidFuzz')).toBeEnabled();
  await facet('RapidFuzz').uncheck();
- await expect(page.locator('[data-tutorial-card]:visible')).toHaveCount(2);
+ await filtered(files);
  await page.locator('[data-catalog-clear]').click();
  await page.screenshot({path:'/tmp/query-farm-articles-review/tutorial-catalog-desktop.png',fullPage:true});
  for(const width of [768,390,320]){
@@ -87,6 +94,6 @@ try{
  await page.close();
  const plain=await browser.newPage({javaScriptEnabled:false});
  await plain.goto(`${origin}/tutorials/`);
- await expect(plain.locator('[data-tutorial-card]:visible')).toHaveCount(13);
+ await expect(plain.locator('[data-tutorial-card]:visible')).toHaveCount(catalog.length);
  console.log('Visible multi-select facets, live counts, removable selections, one search box, no dropdowns, bookmarks, mobile layout and 125-entry pagination passed.');
 }finally{await browser.close()}

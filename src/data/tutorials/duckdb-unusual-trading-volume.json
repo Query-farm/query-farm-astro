@@ -1,0 +1,179 @@
+{
+  "slug": "duckdb-unusual-trading-volume",
+  "batch": "orchard",
+  "series": "orchard-growth",
+  "extension": "DuckDB",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE volumes AS\nSELECT (timestamp AT TIME ZONE 'America/New_York')::DATE AS day,\n       volume AS shares\nFROM yfinance.main.history(\n  'NVDA', start_date := '2025-02-18', end_date := '2025-03-08'\n)\nORDER BY day;",
+  "capturedAt": "2026-12-16T17:51:44+00:00",
+  "setup": "CREATE OR REPLACE TEMP TABLE volumes(day, shares) AS\nVALUES\n    (DATE '2025-02-18', 219176600),\n    (DATE '2025-02-19', 167536000),\n    (DATE '2025-02-20', 143903600),\n    (DATE '2025-02-21', 228217600),\n    (DATE '2025-02-24', 251381100),\n    (DATE '2025-02-25', 271428700),\n    (DATE '2025-02-26', 322553800),\n    (DATE '2025-02-27', 443175800),\n    (DATE '2025-02-28', 389091100),\n    (DATE '2025-03-03', 411381400),\n    (DATE '2025-03-04', 398163300),\n    (DATE '2025-03-05', 284337900),\n    (DATE '2025-03-06', 321181900),\n    (DATE '2025-03-07', 341755500);",
+  "sampleTables": [
+    {
+      "table": "volumes",
+      "title": "NVIDIA shares traded",
+      "description": "One row per session, including the five sessions needed to establish the first baseline.",
+      "columns": [
+        "day",
+        "shares"
+      ],
+      "rows": [
+        [
+          "2025-02-18",
+          219176600
+        ],
+        [
+          "2025-02-19",
+          167536000
+        ],
+        [
+          "2025-02-20",
+          143903600
+        ],
+        [
+          "2025-02-21",
+          228217600
+        ],
+        [
+          "2025-02-24",
+          251381100
+        ],
+        [
+          "2025-02-25",
+          271428700
+        ],
+        [
+          "2025-02-26",
+          322553800
+        ],
+        [
+          "2025-02-27",
+          443175800
+        ]
+      ],
+      "totalRows": 14,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Locate the busiest days",
+      "sql": "SELECT day, shares\nFROM volumes\nORDER BY shares DESC, day\nLIMIT 3;",
+      "expectedColumns": [
+        "day",
+        "shares"
+      ],
+      "expectedRows": [
+        [
+          "2025-02-27",
+          443175800
+        ],
+        [
+          "2025-03-03",
+          411381400
+        ],
+        [
+          "2025-03-04",
+          398163300
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · End the baseline at the previous trading session",
+      "sql": "SELECT day, shares, avg(shares) OVER w AS prior_avg\nFROM volumes\nWINDOW w AS (ORDER BY day ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING)\nQUALIFY count(shares) OVER w = 5\nORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "shares",
+        "prior_avg"
+      ],
+      "expectedRows": [
+        [
+          "2025-02-25",
+          271428700,
+          202042980.0
+        ],
+        [
+          "2025-02-26",
+          322553800,
+          212493400.0
+        ],
+        [
+          "2025-02-27",
+          443175800,
+          243496960.0
+        ],
+        [
+          "2025-02-28",
+          389091100,
+          303351400.0
+        ],
+        [
+          "2025-03-03",
+          411381400,
+          335526100.0
+        ],
+        [
+          "2025-03-04",
+          398163300,
+          367526160.0
+        ],
+        [
+          "2025-03-05",
+          284337900,
+          392873080.0
+        ],
+        [
+          "2025-03-06",
+          321181900,
+          385229900.0
+        ],
+        [
+          "2025-03-07",
+          341755500,
+          360831120.0
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Flag sessions with at least 1.5 times the usual volume",
+      "sql": "WITH activity AS (\n  SELECT day, shares, avg(shares) OVER w AS baseline\n  FROM volumes\n  WINDOW w AS (ORDER BY day ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING)\n  QUALIFY count(shares) OVER w = 5\n)\nSELECT day, shares, round(shares / baseline, 2) AS relative_volume\nFROM activity\nWHERE baseline > 0 AND shares >= 1.5 * baseline\nORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "shares",
+        "relative_volume"
+      ],
+      "expectedRows": [
+        [
+          "2025-02-26",
+          322553800,
+          1.52
+        ],
+        [
+          "2025-02-27",
+          443175800,
+          1.82
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "unusual-trading-volume",
+    "title": "Find the quietest session relative to its baseline",
+    "prompt": "Return day and relative_volume for the smallest ratio with five earlier observations. Round to two decimals and use the earlier date in a tie.",
+    "hint": "Divide shares by the prior average in the ORDER BY clause. Keep only the first row.",
+    "starter": "SELECT day, round(shares / avg(shares) OVER w, 2) AS relative_volume\nFROM volumes\nWINDOW w AS (ORDER BY day ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING)\nQUALIFY count(shares) OVER w = 5\nORDER BY shares, day\nLIMIT 1;",
+    "solution": "SELECT day, round(shares / avg(shares) OVER w, 2) AS relative_volume\nFROM volumes\nWINDOW w AS (ORDER BY day ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING)\nQUALIFY count(shares) OVER w = 5\nORDER BY shares / avg(shares) OVER (ORDER BY day ROWS BETWEEN 5 PRECEDING AND 1 PRECEDING), day\nLIMIT 1;",
+    "columns": [
+      "day",
+      "relative_volume"
+    ],
+    "rows": [
+      [
+        "2025-03-05",
+        0.72
+      ]
+    ],
+    "success": "March 5 traded at about 0.72 times the previous five-session mean."
+  }
+}

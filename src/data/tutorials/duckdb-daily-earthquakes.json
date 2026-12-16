@@ -1,0 +1,168 @@
+{
+  "slug": "duckdb-daily-earthquakes",
+  "batch": "orchard",
+  "extension": "DuckDB",
+  "setup": "CREATE OR REPLACE TEMP TABLE events(observed_at, mag, place) AS\nVALUES\n    (TIMESTAMP '2026-12-14 02:09:23.581000', 5.2::DOUBLE, '77 km ENE of Hihifo, Tonga'),\n    (TIMESTAMP '2026-12-14 10:08:23.499000', 5.7::DOUBLE, '46 km ENE of Ossora, Russia'),\n    (TIMESTAMP '2026-12-14 14:53:24.640000', 5.2::DOUBLE, '103 km SE of Vilyuchinsk, Russia'),\n    (TIMESTAMP '2026-12-15 06:21:57.042000', 5.3::DOUBLE, '52 km ENE of Ossora, Russia'),\n    (TIMESTAMP '2026-12-15 14:11:57.501000', 5.2::DOUBLE, 'South Sandwich Islands region'),\n    (TIMESTAMP '2026-12-15 19:12:27.705000', 5.3::DOUBLE, '24 km NW of Norsup, Vanuatu');",
+  "sampleTables": [
+    {
+      "table": "events",
+      "title": "Recent USGS earthquakes ranked within each UTC date",
+      "description": "Up to three qualifying events per date are shown in time order. An event’s location is the description reported by USGS.",
+      "columns": [
+        "observed_at",
+        "mag",
+        "place"
+      ],
+      "rows": [
+        [
+          "2026-12-14 02:09:23.581000",
+          5.2,
+          "77 km ENE of Hihifo, Tonga"
+        ],
+        [
+          "2026-12-14 10:08:23.499000",
+          5.7,
+          "46 km ENE of Ossora, Russia"
+        ],
+        [
+          "2026-12-14 14:53:24.640000",
+          5.2,
+          "103 km SE of Vilyuchinsk, Russia"
+        ],
+        [
+          "2026-12-15 06:21:57.042000",
+          5.3,
+          "52 km ENE of Ossora, Russia"
+        ],
+        [
+          "2026-12-15 14:11:57.501000",
+          5.2,
+          "South Sandwich Islands region"
+        ],
+        [
+          "2026-12-15 19:12:27.705000",
+          5.3,
+          "24 km NW of Norsup, Vanuatu"
+        ]
+      ],
+      "totalRows": 6,
+      "downloads": []
+    }
+  ],
+  "examples": [
+    {
+      "id": "step-1",
+      "title": "Step 1 · Can two correct calculations describe the wrong earthquake?",
+      "sql": "SELECT observed_at::DATE AS day,\n       max(mag) AS peak, arg_min(place, observed_at) AS first_place\nFROM events\nGROUP BY day\nORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "peak",
+        "first_place"
+      ],
+      "expectedRows": [
+        [
+          "2026-12-14",
+          5.7,
+          "77 km ENE of Hihifo, Tonga"
+        ],
+        [
+          "2026-12-15",
+          5.3,
+          "52 km ENE of Ossora, Russia"
+        ]
+      ]
+    },
+    {
+      "id": "step-2",
+      "title": "Step 2 · Rank the earthquakes within each day",
+      "sql": "SELECT observed_at, place, mag,\n       row_number() OVER (\n         PARTITION BY observed_at::DATE\n         ORDER BY mag DESC, observed_at, place\n       ) AS slot\nFROM events\nORDER BY observed_at;",
+      "expectedColumns": [
+        "observed_at",
+        "place",
+        "mag",
+        "slot"
+      ],
+      "expectedRows": [
+        [
+          "2026-12-14 02:09:23.581000",
+          "77 km ENE of Hihifo, Tonga",
+          5.2,
+          2
+        ],
+        [
+          "2026-12-14 10:08:23.499000",
+          "46 km ENE of Ossora, Russia",
+          5.7,
+          1
+        ],
+        [
+          "2026-12-14 14:53:24.640000",
+          "103 km SE of Vilyuchinsk, Russia",
+          5.2,
+          3
+        ],
+        [
+          "2026-12-15 06:21:57.042000",
+          "52 km ENE of Ossora, Russia",
+          5.3,
+          1
+        ],
+        [
+          "2026-12-15 14:11:57.501000",
+          "South Sandwich Islands region",
+          5.2,
+          3
+        ],
+        [
+          "2026-12-15 19:12:27.705000",
+          "24 km NW of Norsup, Vanuatu",
+          5.3,
+          2
+        ]
+      ]
+    },
+    {
+      "id": "step-3",
+      "title": "Step 3 · Keep the location with the largest magnitude",
+      "sql": "SELECT observed_at::DATE AS day, mag, place\nFROM events\nQUALIFY row_number() OVER (\n  PARTITION BY day ORDER BY mag DESC, observed_at, place\n) = 1\nORDER BY day;",
+      "expectedColumns": [
+        "day",
+        "mag",
+        "place"
+      ],
+      "expectedRows": [
+        [
+          "2026-12-14",
+          5.7,
+          "46 km ENE of Ossora, Russia"
+        ],
+        [
+          "2026-12-15",
+          5.3,
+          "52 km ENE of Ossora, Russia"
+        ]
+      ]
+    }
+  ],
+  "challenge": {
+    "id": "daily-earthquakes",
+    "title": "Which dates have tied peaks?",
+    "prompt": "Return day and peak for each UTC date where more than one event reached the maximum magnitude.",
+    "hint": "Keep every event ranked first, then use GROUP BY day and HAVING to find dates with more than one row.",
+    "starter": "WITH peaks AS (\n  SELECT observed_at::DATE AS day, mag\n  FROM events\n  QUALIFY rank() OVER (PARTITION BY day ORDER BY mag DESC) = 1\n)\nSELECT * FROM peaks;",
+    "solution": "WITH peaks AS (\n  SELECT observed_at::DATE AS day, mag\n  FROM events\n  QUALIFY rank() OVER (PARTITION BY day ORDER BY mag DESC) = 1\n)\nSELECT day, max(mag) AS peak\nFROM peaks\nGROUP BY day\nHAVING count(*) > 1;",
+    "columns": [
+      "day",
+      "peak"
+    ],
+    "rows": [
+      [
+        "2026-12-15",
+        5.3
+      ]
+    ],
+    "success": "December 15 has two events at magnitude 5.3. The two 5.2 events on December 14 were below the daily peak."
+  },
+  "capturedAt": "2026-12-16T16:44:20+00:00",
+  "sourceSql": "CREATE OR REPLACE TEMP TABLE events(observed_at, mag, place) AS\nSELECT time AT TIME ZONE 'UTC' AS observed_at, mag, place\nFROM earthquakes.main.recent\nWHERE type = 'earthquake' AND mag >= 4.5\nQUALIFY dense_rank() OVER (ORDER BY observed_at::DATE DESC) IN (2, 3)\n    AND row_number() OVER (\n      PARTITION BY observed_at::DATE ORDER BY mag DESC, observed_at, place\n    ) <= 3\nORDER BY observed_at;"
+}

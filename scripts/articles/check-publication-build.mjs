@@ -10,7 +10,8 @@ for(const filename of await readdir(new URL('src/content/tutorials/',root))){
  if(!filename.endsWith('.mdx'))continue;
  const source=await readFile(new URL('src/content/tutorials/'+filename,root),'utf8');
  const frontmatter=source.split('---')[1];
- tutorials.push({slug:filename.slice(0,-4),draft:/^draft:\s*true\s*$/m.test(frontmatter),date:frontmatter.match(/^pubDate:\s*["']?(\d{4}-\d{2}-\d{2})/m)?.[1]});
+ const connectors=JSON.parse(frontmatter.match(/^connectors:\s*(\[.*\])/m)?.[1]??'[]');
+ tutorials.push({connectors,slug:filename.slice(0,-4),draft:/^draft:\s*true\s*$/m.test(frontmatter),date:frontmatter.match(/^pubDate:\s*["']?(\d{4}-\d{2}-\d{2})/m)?.[1]});
 }
 const indexHTML=await readFile(new URL('dist/tutorials/index.html',root),'utf8');
 assert.equal(indexable(elements(indexHTML)),tutorials.some(t=>!t.draft),'Catalog indexing must follow publication state');
@@ -28,6 +29,18 @@ for(const tutorial of tutorials){
  assert.ok(nodes.some(n=>n.tag==='link'&&n.attrs.rel==='canonical'&&n.attrs.href===canonical),`${slug}: canonical`);
  assert.ok(!nodes.some(n=>'data-tutorial-draft' in n.attrs),`${slug}: draft badge`);
  const article=nodes.filter(n=>n.tag==='script'&&n.attrs.type==='application/ld+json').map(n=>JSON.parse(n.text)).find(n=>n['@type']==='Article');
+ const fixture=new URL(`src/data/tutorials/${slug}.json`,root);
+ if(await exists(fixture) && JSON.parse(await readFile(fixture,'utf8')).batch==='orchard'){
+  assert.ok(tutorial.connectors.length,`${slug}: missing connector`);
+  const image=`/og/tutorials/${slug}.jpg`;
+  assert.ok(await exists(new URL('dist'+image,root)),`${slug}: missing social image`);
+  assert.equal(article?.image,'https://query.farm'+image);
+  assert.equal(nodes.filter(n=>'data-article-example' in n.attrs).length,3,`${slug}: worked queries`);
+  for(const connector of tutorial.connectors){
+   const connectorHTML=await readFile(new URL(`dist/products/orchard/connectors/${connector}/index.html`,root),'utf8');
+   assert.ok(connectorHTML.includes(`/tutorials/${slug}/`),`${slug}: missing backlink from ${connector}`);
+  }
+ }
  assert.ok(article,`${slug}: Article schema`);
  assert.equal(article.mainEntityOfPage['@id'],canonical);
  assert.ok(article.datePublished.startsWith(date),`${slug}: publication date`);
@@ -36,7 +49,7 @@ for(const tutorial of tutorials){
  const sitemapEntry=sitemaps.match(new RegExp(`<url>\\s*<loc>${canonical.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}</loc>[\\s\\S]*?</url>`))?.[0];
  assert.ok(sitemapEntry?.includes(`<lastmod>${date}`),`${slug}: authored sitemap date`);
 }
-for(const name of ['next-tutorials','search-tutorials','practical-tutorials']){
+for(const name of ['next-tutorials','search-tutorials','practical-tutorials','orchard-tutorials','orchard-growth']){
  assert.equal(await exists(new URL(`dist/review/${name}/index.html`,root)),false,`${name}: review route leaked`);
  assert.ok(!sitemaps.includes(`/review/${name}/`));
 }

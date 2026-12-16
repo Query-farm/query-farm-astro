@@ -113,8 +113,7 @@ engagement separate from accepted-enquiry/key-event reporting.
 - Inspect the visible input tables, try each interactive diagram, then run and edit the examples. Full setup SQL is also available in a disclosure.
 - Review the numerical claims against the included fixtures/evidence.
 - New drafts need the actual publication date and `draft: false` when approved.
-  The current 23 tutorials are dated November 7, 2026. Review pages remain
-  preview-only routes.
+  Review pages remain preview-only routes.
 
 Rendered prose plus displayed SQL (including collapsed setup) was checked at
 under 1,800 words per article, a conservative upper limit of nine minutes at
@@ -260,10 +259,15 @@ is approximate at scale even though this small example agrees with exact SQL.
 
 ## Production release validation
 
-The 23 tutorials are published with an authored November 7, 2026 publication
-date. The merged code retains main's rc12 browser runtime, multi-extension
-prefetch, session-mode shells, blog art, contribution lists, and compact Pages
-Functions bundle. Core-SQL tutorial labels are excluded from extension prefetch.
+The Orchard collection includes 80 connector tutorials dated December 16, 2026.
+Run the following check to replay the saved inputs, worked examples and challenges
+in DuckDB. This check does not contact remote services. Use the native setup in
+each tutorial to check its connector separately. Keep account reports private
+and use the practice download for offline testing of account-based examples.
+
+```sh
+uv run --with duckdb==2.0.1 python scripts/articles/capture-next.py --batch=orchard --check
+```
 
 Build without `INCLUDE_DRAFTS`. The normal build includes published tutorials,
 canonicals, authored sitemap dates, site search records, and related-tutorial
@@ -280,8 +284,8 @@ ARTICLE_PREVIEW_URL=http://127.0.0.1:4439 node scripts/articles/check-release-br
 ARTICLE_PREVIEW_URL=http://127.0.0.1:4439 node scripts/articles/check-release-browser.mjs --browser=webkit
 ```
 
-The release suite executes all 69 runnable examples and 23 challenge solutions
-per engine, checks expected result rows, rejects the supplied starter answers,
+The release suite executes runnable examples and challenge solutions from the
+published fixtures, checks expected result rows, rejects the supplied starter answers,
 checks the pinned runtime, and tests mobile layouts, analytics payloads, site
 search, the complete catalog, and regression routes from main's newer blog
 posts. The PostgreSQL tutorial's remote query remains native-only; its local
