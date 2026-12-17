@@ -81,6 +81,8 @@ def refresh_one(g, work):
         download(jar_url, assets / jar_url.rsplit("/", 1)[1])
         location = location.replace("{jar_dir}", str(assets))
     options = {}
+    if g.get("sample_database"):
+        options["database"] = g["sample_database"]
     if g.get("fixture_plugin"):
         import platform
         system = {"Darwin": "darwin", "Linux": "linux"}[platform.system()]

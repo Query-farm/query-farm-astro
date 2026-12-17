@@ -249,6 +249,7 @@ export const platformOrder = (a: string, b: string) =>
   (PLATFORM_ORDER.indexOf(a) + 1 || 99) - (PLATFORM_ORDER.indexOf(b) + 1 || 99);
 
 export const LANGUAGE_ICON: Record<string, string> = {
+  'C++': 'simple-icons:cplusplus',
   Rust: 'simple-icons:rust',
   Python: 'simple-icons:python',
   Go: 'simple-icons:go',
@@ -262,6 +263,7 @@ export const LANGUAGE_ICON: Record<string, string> = {
 const NAME_OVERRIDES: Record<string, string> = {
   rdap: 'RDAP', dmarc: 'DMARC', sitemap: 'XML Sitemaps',
   'overture-maps': 'Overture Maps', asn1: 'ASN.1', bgp: 'BGP', bson: 'BSON', cbor: 'CBOR', cve: 'CVE', disasm: 'Disassembler',
+  'kdb-files': 'kdb+ files',
   evtx: 'Windows event logs (EVTX)', fhir: 'FHIR', fixedformat: 'Fixed-width files', hl7: 'HL7', ical: 'iCalendar',
   ioc: 'Indicators of compromise', iso20022: 'ISO 20022', libpostal: 'libpostal', llm: 'LLM', mft: 'NTFS MFT',
   netflow: 'NetFlow', nlp: 'NLP', odata: 'OData', ortools: 'OR-Tools', pdf: 'PDF', pe: 'PE executables',
@@ -514,12 +516,14 @@ export function attachSql(w: WorkerRecord, location: string, comment?: string) {
   const required = w.attach_options.filter(o => o.required || o.name.toLowerCase() === discovery?.option);
   const opts = [`TYPE vgi`, `LOCATION ${quote(location)}`, ...required.map(o =>
     `${o.name.toUpperCase()} ${quote(o.name.toLowerCase() === discovery?.option ? discovery.placeholder : '…')}`)];
-  // ATTACH only: the first query is its own Quick start step, so each block does one thing.
+  if (w.example_database) opts.push(`DATABASE ${quote(w.example_database)}`);
   return [
     ...(comment ? [`-- ${comment}`] : []),
+    ...(w.example_database ? [`-- Replace ${w.example_database} with your local database root.`] : []),
     `ATTACH ${quote(w.catalog)} AS ${w.catalog} (`,
     opts.map(o => `  ${o}`).join(',\n'),
     ');',
+    ...(w.example_database ? [`SHOW TABLES FROM ${w.catalog};`] : []),
   ].join('\n');
 }
 
@@ -653,7 +657,7 @@ export function pinnedInstallMethods(w: WorkerRecord): InstallMethod[] {
   return w.release ? installMethods(w, true).filter(method => method.id !== 'hosted') : [];
 }
 
-const LANG_TOKEN = /^(python|rust|go|golang|typescript|ts|java|bun)$/i;
+const LANG_TOKEN = /^(python|rust|go|golang|typescript|ts|java|bun|c\+\+)$/i;
 
 /** GitHub descriptions often end "(Python)" or "(Python, librosa)": the language
  *  repeats the badge, so drop it and keep any library as `builtOn`. */

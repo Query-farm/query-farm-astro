@@ -97,7 +97,7 @@ export const categories = [
   {
     id: 'enterprise', group: 'systems', name: 'Databases & messaging', icon: 'ph:database', tint: 'slate',
     description: 'Other databases and search clusters, change streams and message queues (Kafka-style streams, NATS, Pub/Sub, RabbitMQ), directories and enterprise APIs.',
-    members: 'elasticsearch odata cdc kinesis nats pubsub rabbitmq graphql grpc soap ldap scim cache rdf',
+    members: 'elasticsearch kdb-files odata cdc kinesis nats pubsub rabbitmq graphql grpc soap ldap scim cache rdf',
   },
   // ── Work on your data ──────────────────────────────────────────────────────
   {
@@ -123,7 +123,7 @@ export const categories = [
   {
     id: 'formats', group: 'compute', name: 'File formats & encodings', icon: 'ph:file-code', tint: 'slate',
     description: 'Decode binary, legacy and log formats into rows: EDI, ASN.1, CBOR, fixed-width and more.',
-    members: 'asn1 bson cbor compress charset fixedformat x12 jolt xslt feed sourcemap ical ical-typescript grok gtfs',
+    members: 'asn1 bson cbor compress charset fixedformat kdb-files x12 jolt xslt feed sourcemap ical ical-typescript grok gtfs',
   },
   {
     id: 'documents', group: 'compute', name: 'Documents & media', icon: 'ph:files', tint: 'plum',
@@ -187,6 +187,7 @@ export const searchAliases = {
   libpostal: ['address', 'street', 'postcode'],
   geocode: ['reverse geocode', 'city', 'timezone', 'lat lon'],
   conform: ['phone number', 'email', 'IBAN', 'VAT', 'validate'],
+  'kdb-files': ['kdb+', 'kdb', 'q database', 'splayed tables', 'partitioned HDB', 'tick data'],
   yfinance: ['stocks', 'Yahoo', 'OHLCV', 'quotes', 'tickers'],
   tastytrade: ['brokerage', 'positions', 'options', 'account balances', 'option chains'],
   'trading-calendar': ['NYSE', 'business days', 'market holidays'],

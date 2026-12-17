@@ -17,8 +17,8 @@ worker directory. Three phases, each runnable on its own:
     attach plan ``<work>/plan.json``.
 
 ``catalog``  (needs haybarn 2.x + vgi-lint-check; run on a Linux build box)
-    For every worker in the plan, obtains it the way a user would (linux_arm64
-    release tarball for Rust/Go/TypeScript, the release jar for Java, ``uv run``
+    For every worker in the plan, obtains it the way a user would (platform
+    release tarball for Rust/Go/TypeScript/C++, the release jar for Java, ``uv run``
     from a clone for Python), ATTACHes it through the community ``vgi``
     extension, builds vgi-lint-check's ``Catalog`` model and serialises it to
     ``<out>/<repo>.json``. Each worker runs in its own child process with a
@@ -51,6 +51,7 @@ import contextlib
 import datetime as dt
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -75,8 +76,9 @@ DEFAULT_FLEET = Path.home() / "Development" / "vgi-fleet-report" / "fleet.json"
 DEFAULT_WORK = Path(tempfile.gettempdir()) / "vgi-workers-harvest"
 PLATFORMS = ("linux_amd64", "linux_arm64", "osx_arm64", "osx_amd64", "windows_amd64", "wasm")
 SKIP_ASSET_SUFFIXES = (".sha256", ".cosign.bundle", ".provenance.sigstore.json", ".sig", ".pem", ".intoto.jsonl", ".sbom.json")
-BINARY_LANGS = {"Rust", "Go", "TypeScript"}
+BINARY_LANGS = {"Rust", "Go", "TypeScript", "C++"}
 LANG_NORMAL = {
+    "c++": "C++",
     "rust": "Rust",
     "python": "Python",
     "go": "Go",
@@ -158,7 +160,7 @@ def check_inventory(inv: dict[str, Any], repos: list[dict[str, Any]]) -> dict[st
         lang = opts.get("language") or worker_language(repo, r)
         row = {"repo": repo, "language": LANG_NORMAL.get(lang.lower(), lang),
                "catalog": opts.get("catalog") or repo.removeprefix("vgi-").replace("-", "_")}
-        for k in ("script", "run", "location", "execute", "timeout", "fixture_plugin", "slug"):
+        for k in ("script", "run", "location", "execute", "timeout", "fixture_plugin", "sample_database", "slug"):
             if k in opts and opts[k] not in (None, ""):
                 row[k] = opts[k]
         listable.append(row)
@@ -319,11 +321,13 @@ def build_plan_entry(g: dict[str, Any]) -> dict[str, Any]:
         "tag": rel.get("tag"),
         "location_example": readme_location(g.get("readme"), g["catalog"]),
     }
+    if g.get("sample_database"):
+        entry["sample_database"] = g["sample_database"]
     if lang in BINARY_LANGS:
         entry["method"] = "binary"
-        entry["asset_url"] = next(
-            (a["url"] for a in assets if a["platform"] == "linux_arm64"), None
-        )
+        # Plans are often prepared on a Mac and executed on a different host.
+        entry["asset_urls"] = {a["platform"]: a["url"] for a in assets
+                               if a["platform"] in PLATFORMS and a["name"].endswith(".tar.gz")}
     elif lang == "Java":
         entry["method"] = "jar"
         entry["asset_url"] = next((a["url"] for a in assets if a["platform"] == "jar"), None)
@@ -380,15 +384,22 @@ def obtain(spec: dict[str, Any], work: Path, repos: Path) -> tuple[str, Path | N
     method = spec["method"]
     wdir = work / spec["repo"]
     if method in ("binary", "jar"):
-        if not spec.get("asset_url"):
-            raise RuntimeError(f"no {'linux_arm64 tarball' if method == 'binary' else 'jar'} "
-                               f"release asset")
+        asset_url = spec.get("asset_url")  # JARs and older single-platform plans
+        if method == "binary" and "asset_urls" in spec:
+            system = "linux" if spec.get("container") else {"Darwin": "osx", "Linux": "linux"}.get(platform.system())
+            arch = {"aarch64": "arm64", "x86_64": "amd64"}.get(platform.machine(), platform.machine())
+            target = f"{system}_{arch}"
+            asset_url = spec["asset_urls"].get(target)
+            if not asset_url:
+                raise RuntimeError(f"no {target} tarball release asset")
+        if not asset_url:
+            raise RuntimeError(f"no {method} release asset")
         if wdir.exists():
             shutil.rmtree(wdir)
         wdir.mkdir(parents=True)
-        name = spec["asset_url"].rsplit("/", 1)[-1]
+        name = asset_url.rsplit("/", 1)[-1]
         dest = wdir / name
-        _download(spec["asset_url"], dest)
+        _download(asset_url, dest)
         if method == "jar":
             return f"java -jar {dest}", None, f"java -jar {name}"
         xdir = wdir / "x"
@@ -714,7 +725,8 @@ def phase_catalog_one(args: argparse.Namespace) -> None:
             result["protocol_version"] = require_worker_protocol(con, loc)
             return serialize_catalog(cat, con)
         result["catalog"] = with_attached_catalog(
-            loc, checked_catalog, install=False, spatial=False)
+            loc, checked_catalog, install=False, spatial=False,
+            attach_options={"database": spec["sample_database"]} if spec.get("sample_database") else None)
     except BaseException as e:  # noqa: BLE001 - record any failure, never crash the fleet run
         msg = " ".join(str(e).split())
         result["status"] = "attach_failed"
@@ -894,7 +906,7 @@ def merge_worker(g: dict[str, Any], c: dict[str, Any] | None,
         elif method == "jar" and rel:
             run_cmd = f"java -jar {repo}-{rel['tag']}.jar"
         elif method == "binary":
-            run_cmd = f"./{repo}-worker"
+            run_cmd = "./" + (g.get("script") or f"{repo}-worker")
     fl = fleet.get(repo)
     lint = c.get("lint")
     if lint is None and fl and fl.get("score") is not None:
@@ -971,6 +983,8 @@ def listing_facets(opts: dict[str, Any]) -> dict[str, Any]:
     if url is not None and not re.match(r"^https://[\w.-]+(/\S*)?$", str(url)):
         raise SystemExit(f"inventory: cloudflare must be an https URL, got {url!r}")
     facets = {"cloudflare": url, "demo": bool(opts.get("demo", False))}
+    if opts.get("sample_database"):
+        facets["example_database"] = opts["example_paths"][opts["sample_database"]]
     # Some starters publish <repo>-worker instead of <repo>. Keep install recipes
     # tied to the real registry name rather than inventing a matching image.
     if "image" in opts:
@@ -981,6 +995,18 @@ def listing_facets(opts: dict[str, Any]) -> dict[str, Any]:
     return facets
 
 
+def public_examples(value: Any, paths: dict[str, str]) -> Any:
+    """Use local path literals in SQL, including nested function tags and native examples."""
+    if isinstance(value, str):
+        for fixture, path in paths.items():
+            value = value.replace(f"'{fixture}'", f"'{path}'")
+    elif isinstance(value, list):
+        return [public_examples(v, paths) for v in value]
+    elif isinstance(value, dict):
+        return {k: public_examples(v, paths) for k, v in value.items()}
+    return value
+
+
 def apply_listing_facets(workers: list[dict[str, Any]], inventory: Path) -> int:
     """Set slug/cloudflare/demo (and run.location_example for hosted workers) on each record
     from inventory.toml; returns how many changed."""
@@ -989,6 +1015,10 @@ def apply_listing_facets(workers: list[dict[str, Any]], inventory: Path) -> int:
     for w in workers:
         opts = include.get(w["repo"], {})
         new = {**listing_facets(opts), "slug": opts.get("slug") or w["repo"].removeprefix("vgi-")}
+        if paths := opts.get("example_paths"):
+            for field in ("example_queries", "schemas"):
+                if field in w:
+                    new[field] = public_examples(w[field], paths)
         # The hosted URL lives only in inventory.toml (location, else cloudflare): refresh the
         # user-facing LOCATION too, so moving a worker to a new domain is one line + `facets`.
         hosted = opts.get("location") or opts.get("cloudflare")
@@ -1103,18 +1133,24 @@ def phase_manifest(args: argparse.Namespace) -> None:
         # Per-worker vgi-lint settings carried over from inventory.toml.
         if g.get("execute") is False:
             lines.append("execute = false")
+        attach_options = {}
+        if g.get("sample_database"):
+            attach_options["database"] = g["sample_database"]
         fixture = g.get("fixture_plugin")
         tag = (g.get("release") or {}).get("tag")
         if fixture and tag:
             # The release publishes <fixture>-<os>_<arch>; fetch-jars.sh downloads the
             # host's build, and the worker attaches it as its `fixture` plugin.
             local = f"{args.jar_dir}/{g['repo']}-{tag}-{fixture}"
-            lines.append(f'attach_options = {{ plugins = "fixture={local}" }}')
+            attach_options["plugins"] = f"fixture={local}"
             base = f"https://github.com/{ORG}/{g['repo']}/releases/download/{tag}/{fixture}-$PLATFORM"
             fetch.append(
                 f'[ -x "{local}" ] || {{ curl -fsSL --retry 3 -o "{local}" "{base}" && '
                 f'curl -fsSL --retry 3 "{base}.sha256" | awk \'{{print $1}}\' | '
                 f'grep -qx "$(shasum -a 256 "{local}" | awk \'{{print $1}}\')" && chmod +x "{local}"; }}')
+        if attach_options:
+            opts = ", ".join(f"{k} = {json.dumps(v)}" for k, v in attach_options.items())
+            lines.append(f"attach_options = {{ {opts} }}")
         if g.get("timeout"):
             lines.append(f"timeout = {int(g['timeout'])}")
         lines.append("")

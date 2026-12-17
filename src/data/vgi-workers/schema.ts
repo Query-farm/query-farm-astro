@@ -113,6 +113,7 @@ export const workerRecordSchema = z.object({
     .nullable()
     .optional(),
   readme_sql: str,
+  example_database: z.string().startsWith('/').optional(),
   attach_options: z
     .array(
       z.object({

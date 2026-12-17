@@ -72,6 +72,7 @@ export const workerIcons = {
   x509: 'ph:certificate', tlsfp: 'ph:fingerprint', mask: 'ph:password',
   // File formats & encodings
   asn1: 'ph:brackets-curly', bson: 'ph:brackets-curly', cbor: 'ph:brackets-square', compress: 'ph:file-zip',
+  'kdb-files': 'ph:database',
   charset: 'ph:text-t', fixedformat: 'ph:columns', x12: 'ph:receipt', jolt: 'ph:arrows-left-right',
   xslt: 'ph:code', feed: 'ph:rss', sourcemap: 'ph:map-trifold', ical: 'ph:calendar', grok: 'ph:text-align-left',
   // Documents & media

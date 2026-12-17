@@ -60,6 +60,7 @@ const tasks = [
   ['parse addresses', ['libpostal']],
   ['parse street addresses', ['libpostal']],
   ['extract pdf text', ['pdf', 'tika']],
+  ['read kdb+ files', ['kdb-files']],
   ['sentiment analysis', ['nlp']],
   ['color contrast', ['color']],
   ['nba scores', ['nba']],

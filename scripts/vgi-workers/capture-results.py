@@ -72,6 +72,8 @@ def norm_sql(q: str) -> str:
 
 
 def phase_plan(args: argparse.Namespace) -> None:
+    from harvest import DEFAULT_INVENTORY, load_inventory
+    inventory = load_inventory(DEFAULT_INVENTORY)["include"]
     doc = read_catalog(CATALOG)
     showcase = json.loads(SHOWCASE.read_text()) if SHOWCASE.exists() else {}
     want = set(args.repos.split(","))
@@ -97,8 +99,13 @@ def phase_plan(args: argparse.Namespace) -> None:
         location = v["location"]
         # Java harvest paths refer to a build-box download; resolve the same pinned release here.
         jar = next((a for a in (w.get("release") or {}).get("assets", []) if a["name"].endswith(".jar")), None)
+        opts = inventory.get(w["repo"], {})
+        if w.get("example_database") and opts.get("example_paths", {}).get(opts.get("sample_database")) != w["example_database"]:
+            raise SystemExit(f"{w['repo']}: fixture paths changed, refresh the catalog before capturing results")
         jobs.append({"repo": w["repo"], "catalog": w["catalog"], "location": location,
                      "release_tag": (w.get("release") or {}).get("tag"),
+                     "sample_database": opts.get("sample_database"),
+                     "example_paths": opts.get("example_paths", {}),
                      "sql": list(dict.fromkeys(example_sql(q) for q in sqls)),
                      "bind_only": needs_credentials, "jar": jar if location.startswith("java -jar ") else None,
                      "artifact": "chart.png" if w["slug"] == "chart" and args.showcase_only else None})
@@ -168,8 +175,10 @@ def run_chunk(job: dict[str, Any], sqls: list[str], out_path: str) -> None:
                     local.write_bytes(response.read())
             location = f"java -jar {local}"
         out["protocol_version"] = require_worker_protocol(con, location)
-        loc = location.replace("'", "''")
-        con.sql(f"ATTACH '{job['catalog']}' AS {job['catalog']} (TYPE vgi, LOCATION '{loc}')")
+        sample = job.get("sample_database")
+        options = ", DATABASE ?" if sample else ""
+        con.execute(f"ATTACH '{job['catalog']}' AS {job['catalog']} (TYPE vgi, LOCATION ?{options})",
+                    [location, sample] if sample else [location])
     except Exception as e:  # noqa: BLE001 - record and move on
         out["error"] = f"attach: {type(e).__name__}: {e}"[:400]
         save()
@@ -177,6 +186,10 @@ def run_chunk(job: dict[str, Any], sqls: list[str], out_path: str) -> None:
     for sql in sqls:
         sql = example_sql(sql)
         key = norm_sql(sql)
+        # Preserve the published SQL as the result key. Execute only against
+        # the inventory's fixtures, never the reader's example directory.
+        for fixture, path in job.get("example_paths", {}).items():
+            sql = sql.replace(f"'{path}'", f"'{fixture}'")
         try:
             if job.get("bind_only"):
                 statements = con.extract_statements(sql)
