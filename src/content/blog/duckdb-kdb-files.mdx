@@ -1,0 +1,216 @@
+---
+title: "Query kdb+ files in DuckDB"
+description: "Join Parquet fills to a kdb+ quote history, translate q’s aj into SQL, and see how a timestamp cast changes the result. Includes benchmarks on 20 million quotes."
+pubDate: 2026-12-17
+author: "Query Farm Team"
+tags: ["DuckDB", "kdb+", "Orchard", "VGI", "Engineering"]
+connectors: ["kdb-files"]
+extensions: ["vgi"]
+draft: false
+showDescription: true
+heroImage: "/media/posts/duckdb-kdb-files/social.jpg"
+heroImageAlt: "Query kdb+ files in DuckDB. A mallard lines up two strips of stock ticker tape."
+thumbnail: "/media/posts/duckdb-kdb-files/ticker-840.webp"
+leadVisual:
+  src: "/media/posts/duckdb-kdb-files/ticker-1800.webp"
+  alt: "A mallard inspecting the point where a red line crosses two paper tapes from a brass stock ticker."
+  width: 1800
+  height: 750
+  mobile:
+    src: "/media/posts/duckdb-kdb-files/ticker-840.webp"
+    width: 840
+    height: 350
+nextStep:
+  title: "Explore the kdb+ files connector"
+  pitch: "Find the install commands, catalog reference, COPY options and supported platforms in Orchard."
+  href: "/products/orchard/connectors/kdb-files/"
+  cta: "Open the connector"
+  repo: "https://github.com/Query-farm/vgi-kdb-files"
+---
+
+import QuoteClock from '../../components/blog/kdb/QuoteClock.astro';
+import QuoteBenchmarks from '../../components/blog/kdb/QuoteBenchmarks.astro';
+
+A buy order fills at 09:30:00.000000600. Five hundred nanoseconds earlier, the best offer on the feed was $100.02. Three hundred nanoseconds later, it rose to $100.05. Which offer should you use to evaluate the fill?
+
+**$100.02.** The later quote is closer in time, but it hadn’t arrived yet. For each execution (a *fill*), we want the most recent quote for that symbol at or before the execution time. That’s an *as-of join*.
+
+The execution desk sends you a Parquet file of fills. The quotes live in a kdb+ historical database (HDB). With Query Farm’s [kdb+ files connector](/products/orchard/connectors/kdb-files/), DuckDB can read both in one SQL statement. The quote history stays in its original files.
+
+## What each side brings
+
+**If you work in q**, you probably know this operation as [`aj`](https://code.kx.com/q/ref/aj/). DuckDB is an embedded analytical database. You can start it in a terminal or inside a Python process, query a Parquet file by path, and use `ASOF LEFT JOIN` to look up the prevailing quote. You can hand a colleague a query that runs against a local copy of your HDB without starting a q process.
+
+**If you work in DuckDB**, kdb+ is a column-oriented database and q is its programming and query language. An HDB is the historical, on-disk part of a typical kdb+ deployment. If you’ve queried date-partitioned Parquet, the directory layout will look familiar. Look one level deeper and there’s a file for each column.
+
+```text
+hdb/
+├── sym
+├── 2026.03.02/
+│   └── quote/
+│       ├── .d
+│       ├── sym
+│       ├── ts
+│       ├── bid
+│       └── ask
+└── 2026.03.03/
+    └── quote/
+        └── …
+```
+
+In this [splayed table](https://code.kx.com/q/kb/splayed-tables/), `.d` lists the columns in order. The two `sym` files have different jobs. The one at the root holds the symbol dictionary. The one under `quote` holds indices into it. The [partition directory](https://code.kx.com/q/kb/partition/) supplies `date`, so there’s no `date` file to open.
+
+Query Farm’s C++ worker reads those files and sends Arrow batches to DuckDB through [VGI](/vgi/). DuckDB plans the join and reads the Parquet side. The connector works on local files, so you need filesystem access to the HDB. A host and port for a live q service won’t do.
+
+## Attach the history
+
+For this example, `hdb/` and `fills.parquet` sit in the current directory. If you already have an HDB, use a read-only copy and substitute its root path below. Start with the directory **above** the dates so the connector can discover all the partitions.
+
+To follow along from scratch, download <a href="/media/posts/duckdb-kdb-files/benchmark.py" download="benchmark.py">benchmark.py</a> and run these commands with [uv](https://docs.astral.sh/uv/) installed. The small run writes 10,000 synthetic quotes, 100 fills and a ready-to-run `match.sql` into a new directory. It needs network access for the initial install. The [v0.4.1 release](https://github.com/Query-farm/vgi-kdb-files/releases/tag/v0.4.1) includes binaries for Linux x86-64 and Apple Silicon Macs.
+
+```bash
+uv run benchmark.py --demo
+cd quote-demo
+duckdb
+```
+
+In DuckDB 2.0.1, install VGI and attach the directory as a catalog. `LOCATION` selects the worker release. `DATABASE` selects your data.
+
+```sql
+SET allow_extension_repositories = 'allowed';
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
+    WITH PREFIX 'https://duckdb-extensions.query.farm';
+INSTALL vgi FROM query_farm;
+LOAD vgi FROM query_farm;
+
+ATTACH 'kdb' AS kdb (
+    TYPE vgi,
+    LOCATION 'github-auto://Query-farm/vgi-kdb-files@v0.4.1',
+    DATABASE 'hdb'
+);
+SHOW TABLES FROM kdb;
+```
+
+The generated HDB has one table, `quote`. In `kdb.main.quote`, `kdb` is the alias you chose, `main` is the schema and `quote` is the table on disk. Inspect the two sides before joining them.
+
+```sql
+DESCRIBE kdb.main.quote;
+DESCRIBE SELECT * FROM 'fills.parquet';
+```
+
+In this feed, `sym` identifies the instrument, `bid` is the best buying price, and `ask` is the best offer. Check `ts` in both results. Here both are `TIMESTAMP_NS`, with dates and times on the same clock. Some HDBs store a time of day separately from the partition date. In that case, combine them at the precision of your source and settle on a common time zone before comparing events.
+
+## From q’s aj to SQL
+
+Suppose you already have the fills in a q table called `execs`. For each execution, match the symbol exactly, then find the last quote at or before its timestamp.
+
+```text
+day:select sym,ts,quote_ts:ts,bid,ask from quote where date=2026.03.02
+quotes:`sym`ts xasc day
+aj[`sym`ts;execs;quotes]
+```
+
+In q, `sym` and `ts` are the join keys. The last one, `ts`, carries the time comparison. The quotes must be ordered by time within each symbol. The explicit sort makes the requirement visible. If your data already has that order, you can skip the sort. We keep a second copy of `ts` as `quote_ts` because `aj` retains the execution time in the join column.
+
+Here’s the same lookup in DuckDB, reading the executions directly from Parquet. We keep both clocks and subtract their integer nanosecond values so the age of the quote is visible.
+
+```sql
+SELECT f.fill_id, f.sym, f.ts AS fill_ts, q.ts AS quote_ts,
+       q.bid, q.ask, epoch_ns(f.ts) - epoch_ns(q.ts) AS age_ns
+FROM 'fills.parquet' AS f
+ASOF LEFT JOIN (
+    SELECT sym, ts, bid, ask
+    FROM kdb.main.quote
+    WHERE date = DATE '2026-03-02'
+) AS q
+ON f.sym = q.sym AND f.ts >= q.ts
+ORDER BY f.fill_id
+LIMIT 3;
+```
+
+| Fill | Symbol | Fill time | Quote time | Ask | Age |
+| ---: | :--- | :--- | :--- | ---: | ---: |
+| 1 | S000 | 09:30:00.000000600 | 09:30:00.000000100 | $100.02 | 500 ns |
+| 2 | S001 | 09:30:00.001000600 | 09:30:00.001000100 | $100.08 | 500 ns |
+| 3 | S002 | 09:30:00.002000600 | 09:30:00.002000100 | $100.14 | 500 ns |
+
+DuckDB’s [`ASOF LEFT JOIN`](https://duckdb.org/docs/stable/sql/query_syntax/from#as-of-joins) returns at most one matching quote per fill. `LEFT` keeps fills that precede the first quote, with nulls for the quote columns. `>=` makes a quote at exactly the fill time eligible. If multiple quotes for a symbol share a timestamp, decide which update wins, for example by exchange sequence number, and resolve ties before joining.
+
+The date filter does two jobs. The worker can skip other date partitions, and a fill just after the open can’t pick up yesterday’s closing quote. For several sessions, match the session date as an equality key alongside `sym` if you want the same boundary each day.
+
+## How a future quote slips into the result
+
+Change just the time comparison to `f.ts::TIMESTAMP >= q.ts::TIMESTAMP`. In DuckDB 2.0.1, the [plain timestamp type](https://duckdb.org/docs/current/sql/data_types/timestamp) has microsecond precision. In our test, the 600 ns fill and the 900 ns quote both rounded to the next microsecond. Try switching the join keys below.
+
+<QuoteClock />
+
+That gave us an ask of **$100.05**. The inequality still held for the rounded times. Subtracting the original timestamps gave a quote age of **−300 ns**, a direct way to catch the problem.
+
+We deliberately put every fill in the benchmark between two updates in the same microsecond. All 10,000 matched a later quote after the cast. That count reflects the test design. To check your own data, keep the original timestamps and count negative ages and unmatched fills separately.
+
+## What it costs to read twenty days
+
+We generated **20 million quotes** across 20 weekday partitions, with 100 symbols and one million rows per day. The HDB occupied 113.1 MiB with LZ4 compression. For the first three measurements we varied the end date in this query, so DuckDB had to read prices and compute a spread.
+
+```sql
+SET threads = 4;
+
+SELECT count(*), round(avg(ask - bid) * 100, 6) AS spread_cents
+FROM kdb.main.quote
+WHERE date BETWEEN DATE '2026-03-02' AND DATE '2026-03-27';
+```
+
+March 2, 6 and 27 select one, five and twenty sessions respectively. The last measurement joins all 10,000 Parquet fills to March 2’s million quotes. It aggregates the matches, quote ages and spreads to return one row, keeping terminal output out of the timings.
+
+<QuoteBenchmarks />
+
+With four threads, one day took **103 ms** and twenty took **296 ms**. The larger scan benefited more from parallelism. Going from one thread to four cut the twenty-day median from 779 ms to 296 ms, while the one-day median fell from 121 ms to 103 ms. The as-of join took **163 ms** with four threads.
+
+These are end-to-end DuckDB queries against the connector on one Apple M3 Mac with 24 GB of memory and macOS 15.6.1. We used DuckDB 2.0.1, VGI protocol 3.4 and `vgi-kdb-files` v0.4.1. At each thread setting we warmed each query once, shuffled the query order in each of seven rounds, and timed execution through fetching the single result row. Installation, attachment and data generation happened outside the timer.
+
+The files fit comfortably in memory and the data is regular enough to compress well. Cold storage, a larger symbol dictionary or a different distribution of updates can change these numbers. We measured DuckDB with the connector only. We checked the q expression on a small in-memory example with [PeachQ](https://peachq.org/). We did not run or benchmark the proprietary KX runtime.
+
+To reproduce the full benchmark, run `uv run benchmark.py` from the directory where you saved the script. It creates `quote-bench/` and checks the aggregates against the generating SQL. The [first run](/media/posts/duckdb-kdb-files/results.json) supplies the chart above. We repeated the benchmark in a fresh directory. All eight medians in the [second run](/media/posts/duckdb-kdb-files/repeat.json) were within 2.5% of the first. Both files include the SQL, answers, extension build and every measured time.
+
+## When you want a copy
+
+The join read the quotes in place. If you plan to try several match rules on a small subset, you can keep that subset in DuckDB for the session.
+
+```sql
+CREATE TEMP TABLE opening_quotes AS
+SELECT sym, ts, bid, ask
+FROM kdb.main.quote
+WHERE date = DATE '2026-03-02'
+  AND sym = 'S000'
+  AND ts < TIMESTAMP_NS '2026-03-02 09:31:00';
+```
+
+To give that minute back to a q user, export it as a splayed table. The new `opening_hdb/` directory keeps the table and its shared `sym` dictionary together. The last query reads it back by path. You should see 30 updates for this symbol in the first minute.
+
+```sql
+COPY (FROM opening_quotes ORDER BY ts)
+TO 'opening_hdb'
+(FORMAT 'kdb.kdb', table_name 's000_open', symbol_columns 'sym');
+
+SELECT count(*) FROM kdb.main.kdb('opening_hdb', 's000_open');
+```
+
+We also read the export with PeachQ. In a fresh q session in the same working directory, load the dictionary before the table. The first two timestamps still end in `000000100` and `000000900`.
+
+```text
+sym:get `:opening_hdb/sym
+t:select from get `:opening_hdb/s000_open/
+count t
+2#t
+```
+
+For a whole table, `COPY FROM` loads committed files into an existing DuckDB table by column position. Creating an empty table from the attached schema keeps the partition column in the right place.
+
+```sql
+CREATE TEMP TABLE local_quotes AS FROM kdb.main.quote LIMIT 0;
+COPY local_quotes FROM 'hdb' (FORMAT 'kdb.kdb', table_name 'quote');
+```
+
+The first `kdb` in `FORMAT 'kdb.kdb'` is the attachment alias. Change it if you used another name. For a single file or splayed directory, supply its path and omit `table_name`. Use a fresh output directory and coordinate writers. The [connector’s deployment guide](https://github.com/Query-farm/vgi-kdb-files/tree/v0.4.1#production-scope) describes the limits of rollback, crash recovery and concurrent access.
+
+For the original question, the useful result is one extra column. Keep `age_ns` alongside the price. It tells the next person reviewing that fill exactly why the $100.02 quote belongs there.
