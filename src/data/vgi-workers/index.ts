@@ -264,6 +264,7 @@ const NAME_OVERRIDES: Record<string, string> = {
   rdap: 'RDAP', dmarc: 'DMARC', sitemap: 'XML Sitemaps',
   'overture-maps': 'Overture Maps', asn1: 'ASN.1', bgp: 'BGP', bson: 'BSON', cbor: 'CBOR', cve: 'CVE', disasm: 'Disassembler',
   'kdb-files': 'kdb+ files',
+  'pdf-catalog': 'PDF Catalog',
   evtx: 'Windows event logs (EVTX)', fhir: 'FHIR', fixedformat: 'Fixed-width files', hl7: 'HL7', ical: 'iCalendar',
   ioc: 'Indicators of compromise', iso20022: 'ISO 20022', libpostal: 'libpostal', llm: 'LLM', mft: 'NTFS MFT',
   netflow: 'NetFlow', nlp: 'NLP', odata: 'OData', ortools: 'OR-Tools', pdf: 'PDF', pe: 'PE executables',

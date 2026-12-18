@@ -76,7 +76,7 @@ export const workerIcons = {
   charset: 'ph:text-t', fixedformat: 'ph:columns', x12: 'ph:receipt', jolt: 'ph:arrows-left-right',
   xslt: 'ph:code', feed: 'ph:rss', sourcemap: 'ph:map-trifold', ical: 'ph:calendar', grok: 'ph:text-align-left',
   // Documents & media
-  tika: 'ph:file-text', pdf: 'ph:file-pdf', poi: 'ph:table', docgen: 'ph:file-doc',
+  tika: 'ph:file-text', pdf: 'ph:file-pdf', 'pdf-catalog': 'ph:file-pdf', poi: 'ph:table', docgen: 'ph:file-doc',
   chart: 'ph:chart-bar', image: 'ph:image', barcode: 'ph:barcode', audio: 'ph:waveform',
   media: 'ph:film-strip', vision: 'ph:eye',
   // Dates, units & validation

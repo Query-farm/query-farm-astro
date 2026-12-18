@@ -1,0 +1,172 @@
+---
+title: "How to extract invoice data from PDFs with DuckDB"
+description: "Turn a PDF into invoice and line item tables, check each total against the printed page, and calculate spending by supplier with SQL."
+pubDate: 2026-12-18
+author: "Query Farm Team"
+tags: ["DuckDB", "PDF", "SQL", "Orchard", "VGI"]
+connectors: ["pdf-catalog"]
+extensions: ["vgi"]
+draft: false
+showLeadVisual: false
+heroImage: "/media/posts/duckdb-pdf-records/social.jpg"
+heroImageAlt: "Extract PDF invoices in DuckDB. Two pages of a produce invoice add up to $36.00."
+thumbnail: "/media/posts/duckdb-pdf-records/social.jpg"
+nextStep:
+  title: "Try PDF Catalog on your own files"
+  pitch: "Explore the connector’s tables, functions and setup options in Orchard."
+  href: "/products/orchard/connectors/pdf-catalog/"
+  cta: "Open PDF Catalog"
+  repo: "https://github.com/Query-farm/vgi-pdf-catalog"
+---
+
+import InvoicePages from '../../components/blog/pdf/InvoicePages.astro';
+
+You keep the books for a small grocery store. At the end of the week, the buyer sends you one PDF with the produce invoices. How much do you owe Hill Farm?
+
+It sounds like a quick job. Search for “Hill Farm” and add up the totals. But the first page has **two suppliers**, and the last page has **a total with no supplier name**. If you extract each page separately, it’s easy to give one farm credit for another farm’s delivery.
+
+Here’s the file we’ll use. It comes from the fictional produce orders in [PDF Catalog 0.2.2](https://github.com/Query-farm/vgi-pdf-catalog/releases/tag/v0.2.2). Select pages 2 and 3 to follow the last order. The rows come from the DuckDB join below. The yellow highlights mark the printed totals. Select a page image to open the PDF at full size.
+
+<InvoicePages />
+
+The clue is “Line items continued.” The plums belong to the same invoice as the apples on the previous page. To answer the buyer’s question, we need one row per invoice. To **check** the answer, we also need one row per purchase and a way to connect the two.
+
+## Attach the PDF to DuckDB
+
+[Download the records example](https://github.com/Query-farm/vgi-pdf-catalog/releases/download/v0.2.2/records.zip) and unzip it. Keep `invoices.pdf` and the Python wheel (the file ending in `.whl`) together. The archive also contains `records.sql` and two more examples you can try later.
+
+Install the [DuckDB CLI](https://duckdb.org/install/) (2.0.1) and [uv](https://docs.astral.sh/uv/getting-started/installation/). Open a terminal in the extracted folder, type `duckdb` and run these blocks in order in the same session.
+
+```sql
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD vgi FROM query.farm;
+
+ATTACH 'invoices.pdf' AS bills (
+  TYPE vgi,
+  LOCATION 'uvx --python 3.14 --from ./vgi_pdf_catalog_worker-0.2.2-py3-none-any.whl vgi-pdf-catalog-worker'
+);
+```
+
+[VGI](/vgi/getting-started/) lets DuckDB talk to the PDF reader. The first run needs internet access to install the extension, Python and dependencies. The reader opens the PDF locally and exposes it as a read-only catalog named `bills`. This document contains selectable text, so we can do the entire analysis without OCR or an AI model.
+
+## Find the records in the file
+
+How do you know what to query when all you have is a PDF? Ask the connector which kinds of records it recognized.
+
+```sql
+SELECT * FROM bills.record_types ORDER BY kind;
+```
+
+| kind | records | pages | starts_with | parent_kind |
+| --- | ---: | --- | --- | --- |
+| invoice | 3 | 1–3 | Invoice number | NULL |
+| line_item | 5 | 1–3 | NULL | invoice |
+
+Each “Invoice number” label starts a new invoice. The five purchases come from rows in the product grids, so they have no opening label. The last column tells us that each line item belongs to an invoice.
+
+DuckDB exposes each detected kind as a table. Try `SHOW TABLES FROM bills.records;` to see their names. Let’s look at the page boundaries first.
+
+```sql
+SELECT invoice_number, supplier, _page, _end_page, invoice_total
+FROM bills.records.invoice
+ORDER BY invoice_number;
+```
+
+| invoice_number | supplier | _page | _end_page | invoice_total |
+| --- | --- | ---: | ---: | ---: |
+| 00072 | Hill Farm | 1 | 1 | 23.50 |
+| 00073 | River Orchard | 1 | 1 | 9.00 |
+| 00074 | Hill Farm | 2 | 3 | 36.00 |
+
+Invoice 00074 starts on page 2 and ends on page 3. Now we can see why a join on page number would fail. The plums are on page 3, where no invoice starts.
+
+## Match each purchase to its invoice
+
+PDF Catalog assigns an identifier to each record in this document. A line item’s `_parent_id` points to its invoice’s `_record_id`. This is the join behind the page viewer.
+
+```sql
+SELECT l._page AS page, i.invoice_number, l.description,
+       l.quantity, l.unit_price,
+       l.quantity * l.unit_price AS amount
+FROM bills.records.line_item AS l
+JOIN bills.records.invoice AS i ON i._record_id = l._parent_id
+ORDER BY page, i.invoice_number, l.description;
+```
+
+| page | invoice_number | description | quantity | unit_price | amount |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 1 | 00072 | Apples | 3 | 4.50 | 13.50 |
+| 1 | 00072 | Pears | 2 | 5.00 | 10.00 |
+| 1 | 00073 | Peaches | 4 | 2.25 | 9.00 |
+| 2 | 00074 | Apples | 6 | 4.50 | 27.00 |
+| 3 | 00074 | Plums | 3 | 3.00 | 9.00 |
+
+The last two rows give us **$27.00 + $9.00 = $36.00**. That matches the printed total on page 3. We could do this arithmetic for every invoice by hand, but we’d have to repeat it next Friday.
+
+## Check every total before adding up the bills
+
+Use `read_records` when you want DuckDB to stop the import if a check fails. The `kind` comes straight from the first query. Save the checked rows in a temporary table so the spending report uses those same invoices.
+
+```sql
+CREATE TEMP TABLE checked_invoices AS
+SELECT invoice_number, supplier, invoice_total,
+       _computed_total, _total_status
+FROM bills.read_records(
+  kind := 'invoice',
+  validation := 'strict',
+  reconcile := true,
+  expected_rows := 3
+);
+
+SELECT * FROM checked_invoices ORDER BY invoice_number;
+```
+
+`reconcile := true` requires each printed invoice total to match the sum of quantity times unit price. All three return `matched`. **The row count is optional.** We know this batch contains three invoices. Omit `expected_rows` when you don’t have an independent count.
+
+These invoices have no tax, freight or discounts. If your supplier adds a delivery charge, the merchandise alone won’t match the bill. Review the adjustments before deciding how to reconcile that supplier’s invoices.
+
+## How much do we owe Hill Farm?
+
+There’s one last trap. If we add up `invoice_total` after joining to the purchases, both Hill Farm invoices count twice. The batch would appear to cost **$128.00**. Sum the checked invoices directly so each bill contributes once.
+
+```sql
+SELECT supplier, sum(invoice_total) AS amount_due
+FROM checked_invoices
+GROUP BY supplier
+ORDER BY supplier;
+```
+
+| supplier | amount_due |
+| --- | ---: |
+| Hill Farm | 59.50 |
+| River Orchard | 9.00 |
+
+**Hill Farm is owed $59.50.** Together the two suppliers account for $68.50, the same amount you get by adding up the five purchases.
+
+## Show the buyer where a number came from
+
+If the buyer questions that $36.00 charge, send them to the printed total. The connector keeps the page, original label and printed value for each field.
+
+```sql
+SELECT i.invoice_number, f.page, f.printed_label, f.value, f.viewer_url
+FROM bills.records.invoice AS i
+JOIN bills.record_fields AS f USING (_record_id)
+WHERE i.invoice_number = '00074'
+  AND f.field_name = 'invoice_total';
+```
+
+The viewer at the top of this article uses the same field’s `x0`, `top`, `x1` and `bottom` coordinates to highlight the amount. The result points to [page 3 of the PDF](/media/posts/duckdb-pdf-records/invoices.pdf#page=3). Paste the returned `file:` URL into a browser on the machine with the file. Depending on your viewer, it may also highlight the amount. A colleague with a different file path will need the PDF and page number.
+
+## When the next PDF looks different
+
+Start with `record_types` again. An empty result means the reader didn’t recognize a repeated pattern. If the file uses its own labels, you can [define where records start and end](https://github.com/Query-farm/vgi-pdf-catalog/blob/v0.2.2/examples/records.sql). The included shipment example does this for packages whose numbers restart in every shipment.
+
+Before accepting unfamiliar data, inspect the issues the reader found.
+
+```sql
+SELECT page, field_name, issue, viewer_url
+FROM bills.record_issues
+ORDER BY page, field_name;
+```
+
+The produce example returns no issues. For a new supplier, check a few invoices against the PDF even when that query is empty. A total can balance perfectly while the wrong supplier gets paid.
