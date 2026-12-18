@@ -1,0 +1,154 @@
+---
+title: "How to Query PDF Tables in DuckDB with SQL"
+description: "Attach a PDF as a DuckDB catalog, find a table by name, and join two months of US flight cancellations. Try the SQL in your browser or download the original reports."
+pubDate: "2026-12-16"
+author: "Query Farm Team"
+tags: ["DuckDB", "PDF", "SQL", "VGI", "Data extraction", "Airlines"]
+extensions: ["vgi"]
+draft: false
+outcome: "Build a cancellation-rate comparison from two US Department of Transportation PDFs and trace each result back to its printed row."
+prerequisites: ["Basic SELECT and JOIN", "For local extraction, DuckDB CLI 2.0.1"]
+category: "files-formats"
+technologies: ["duckdb", "pdf", "vgi"]
+estimatedMinutes: 8
+level: "Intermediate"
+runtime: "browser-and-native"
+order: 4
+showLeadVisual: false
+heroImage: "/media/posts/duckdb-query-pdf-tables/social.png"
+heroImageAlt: "An airplane passes over two PDF reports, joined by airline in DuckDB."
+thumbnail: "/media/posts/duckdb-query-pdf-tables/flight.svg"
+nextStep:
+  title: "Try another pair of reports"
+  pitch: "If you already have tabular exports, use the same key checks to find records that were added, dropped or changed."
+  href: "/tutorials/compare-parquet-duckdb/"
+  cta: "Compare two Parquet files"
+  repo: "https://github.com/Query-farm/vgi-pdf-catalog"
+---
+
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import PdfCatalogSetup from '../../components/tutorials/PdfCatalogSetup.astro';
+import FlightReportSource from '../../components/tutorials/FlightReportSource.astro';
+import FlightReportExplorer from '../../components/tutorials/FlightReportExplorer.astro';
+import TutorialExample from '../../components/tutorials/TutorialExample.astro';
+import TutorialResult from '../../components/tutorials/TutorialResult.astro';
+import TutorialChallenge from '../../components/tutorials/TutorialChallenge.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+import demo from '../../data/tutorials/duckdb-query-pdf-tables.json';
+
+Every month, a government agency publishes the table you need inside a PDF. How do you get those rows into a database without copying cells by hand or writing a custom parser?
+
+We’ll attach two PDFs to DuckDB, find a table by caption even when it moves to another page, and join the results with SQL.
+
+## A question from the newsroom
+
+You’re a data analyst at a news organization. Your editor is writing about US flight cancellations. Southwest cancelled the most flights in January 2025, but before she writes the headline, she asks, **“Which airline cancelled the largest share of its schedule? How much did that change from December?”**
+
+You open the US Department of Transportation’s monthly *Air Travel Consumer Report*. The [March 2025 issue](https://rosap.ntl.bts.gov/view/dot/84113) covers January flights.
+
+<FlightReportSource />
+
+Notice how “Flight operations” spans two columns. We’ll need both counts for each airline, and we’ll have to keep the total out of our sums.
+
+**Working in your browser?** [Start with the first editable query](#check-the-printed-total) using the 29 airline rows extracted from both PDFs. For local extraction, follow the steps below.
+
+## Attach a PDF as a DuckDB catalog
+
+[PDF Catalog](https://github.com/Query-farm/vgi-pdf-catalog) is a local worker for [VGI](/vgi/getting-started/), a DuckDB extension. It reads the PDF’s text and uses table borders to identify grids you can query. These reports need no OCR or AI model.
+
+<PdfCatalogSetup />
+
+Which tables did DuckDB find?
+
+<CodeBlock title="List the tables in the report" code="SHOW TABLES FROM flight_report.extracted;" tryable={false} />
+
+There are 84 grids. Narrow the list by searching captions for *flight cancellations*.
+
+<CodeBlock title="Find the cancellation tables" code={demo.native.find.sql} tryable={false} />
+<TutorialResult label="Caption matches in the January report" columns={demo.native.find.expectedColumns} rows={demo.native.find.expectedRows} />
+
+A regional airline can fly a route sold under a major airline’s name. Table 6 counts flights by the airline that sold the ticket. We’ll use **Table 6A** to compare the airlines that operated them.
+
+## Turn a stacked PDF heading into SQL columns
+
+The PDF stores “Flight operations” and “Scheduled” in separate cells. The `report` layout joins them into `flight_operations_scheduled` and drops empty spacer columns. The footnote on “Carrier¹” gives us the `1` in `carrier1`.
+
+<CodeBlock title="Keep the counts and their source coordinates" code={demo.native.january} tryable={false} />
+
+**`expected_rows := 14` is optional.** It stops the import if the worker returns more or fewer than 14 rows. Omit that line if you don’t know the count. Strict validation still rejects blanks and duplicates.
+
+## Check the printed total
+
+The `report` layout classifies rows by their first cell. It tags “Total” and “Grand Total” as `grand_total`. A longer label beginning with “Total” gets tagged `subtotal`. Only `detail` rows come through by default.
+
+Run this locally with `include_totals := true` to inspect the excluded row.
+
+<CodeBlock title="Inspect the excluded summary row" code={demo.native.totals.sql} tryable={false} />
+<TutorialResult label="Summary row from Table 6A" columns={demo.native.totals.expectedColumns} rows={demo.native.totals.expectedRows} />
+
+The label rule can miss unfamiliar wording. Check [page 27](#source-report) to confirm that “TOTAL AIRPORTS SERVED” covers all 14 airlines. Including it would double both counts while leaving the cancellation rate unchanged.
+
+Choose **Run example** to edit the SQL. Each browser query starts with fresh copies of the extracted tables.
+
+<TutorialExample example={demo.examples[0]} resultLabel="January totals from the 14 airline rows" hideTitle />
+
+Both counts agree. Dividing the totals gives each flight equal weight. Averaging airline percentages would give large and small airlines equal weight.
+
+## Which airline cancelled the most flights?
+
+<TutorialExample example={demo.examples[1]} resultLabel="Largest cancellation counts" hideTitle />
+
+Southwest leads with 3,016 cancellations, but it scheduled over 105,000 flights. Switch to **Cancellation rate**, then select an airline to highlight its row in the PDF.
+
+<FlightReportExplorer />
+
+Here’s how to rank airlines by the fraction of their schedule they cancelled.
+
+<TutorialExample example={demo.examples[2]} resultLabel="Largest shares of scheduled flights cancelled" hideTitle />
+
+PSA Airlines cancelled **1,899 of 21,094 flights (9.00%)**. Southwest cancelled **2.86%**. Sorting before rounding keeps small differences from turning into ties.
+
+## Trace the result back to the page
+
+Your editor wants to verify PSA’s rate. In your local session, turn `_page` into a link to the agency’s PDF.
+
+<CodeBlock title="Find the source row and link to its page" code={demo.native.source.sql} tryable={false} />
+
+PSA is the last airline on <a href={demo.native.source.url}>page 27</a>. Its grid row is 26 because the heading occupies several rows. Our caption search identified table 1 on that page.
+
+<CodeBlock title="Read the original cells before type conversion" code={demo.native.cells.sql} tryable={false} />
+<TutorialResult label="Nonempty cells from the PSA Airlines row" columns={demo.native.cells.expectedColumns} rows={demo.native.cells.expectedRows} />
+
+Columns 4 and 6 hold the counts. Column 8 confirms 9.0%. The gaps are empty spacer columns.
+
+Try sending your editor a link to [PSA’s entire row](https://rosap.ntl.bts.gov/view/dot/84113/dot_84113_DS1.pdf#page=27&search=PSA%20AIRLINES%2094%2021094%201899%209.0%2014&phrase=true&viewrect=70,330,652,13:~:text=PSA%20AIRLINES%2094%2021094%201899%209.0%2014) or [just the 1,899 cancellations](https://rosap.ntl.bts.gov/view/dot/84113/dot_84113_DS1.pdf#page=27&search=1899&phrase=true&viewrect=428,330,95,13:~:text=21094-,1899,-9.0). Both links point to the original report. If your PDF viewer skips the highlight, look at the last airline on page 27.
+
+## Join two PDFs even when the page moves
+
+The [February 2025 issue](https://rosap.ntl.bts.gov/view/dot/82026/dot_82026_DS1.pdf#page=29) covers December 2024. Table 6A is on **page 29**. Attach it as `prior_report` in the same session and reuse the caption to extract 15 airlines.
+
+<CodeBlock title="Read December’s operating carriers" code={demo.native.december} tryable={false} />
+
+December has one extra airline. Before joining by name, use a full join to find missing names and count distinct source rows to catch duplicates.
+
+<TutorialExample example={demo.examples[3]} resultLabel="Airlines without a one-to-one match" hideTitle />
+
+Endeavor Air is missing in January. We can’t assume it had zero cancellations. An inner join limits our comparison to airlines in both reports.
+
+<TutorialExample example={demo.examples[4]} resultLabel="Largest increases among the 14 matched airlines" hideTitle />
+
+Here’s what you can tell your editor.
+
+> Southwest cancelled the most flights in January. PSA Airlines cancelled the largest share of its schedule, 9.00%, up from 1.10% in December. That increase of 7.90 percentage points was the largest among the 14 airlines listed in both reports.
+
+Explaining why PSA’s rate rose would take more reporting.
+
+<TutorialChallenge post={demo.slug} />
+
+## Try a report of your own
+
+Substitute a local PDF for `january.pdf`. Run `SELECT page, label FROM flight_report.tables ORDER BY page;` and pass a caption to `read_table`. Try `layout := 'report'` for stacked headings above numeric columns.
+
+If no tables appear, check `SELECT page, has_text FROM flight_report.pages;`. Borderless tables may have selectable text. Scans may need [local OCR](https://github.com/Query-farm/vgi-pdf-catalog/tree/v0.2.3#read-a-scanned-invoice). Always check the result against a printed total.
+
+<TutorialTracking post={demo.slug} />

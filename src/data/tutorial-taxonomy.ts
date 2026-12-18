@@ -12,6 +12,7 @@ export const tutorialCategoryIds = tutorialCategories.map(category => category.i
 
 export const tutorialTechnologies = [
   { id: 'duckdb', label: 'DuckDB' }, { id: 'postgresql', label: 'PostgreSQL' },
+  { id: 'pdf', label: 'PDF' },
   { id: 'parquet', label: 'Parquet' }, { id: 'csv', label: 'CSV' },
   { id: 'json', label: 'JSON' }, { id: 'arrow', label: 'Apache Arrow' },
   { id: 'adbc', label: 'ADBC' }, { id: 'rapidfuzz', label: 'RapidFuzz' },

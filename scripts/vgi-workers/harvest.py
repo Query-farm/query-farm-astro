@@ -323,7 +323,7 @@ def build_plan_entry(g: dict[str, Any]) -> dict[str, Any]:
     }
     if g.get("sample_database"):
         entry["sample_database"] = g["sample_database"]
-    if lang in BINARY_LANGS:
+    if lang in BINARY_LANGS or (g.get("location") or "").startswith("github-auto://"):
         entry["method"] = "binary"
         # Plans are often prepared on a Mac and executed on a different host.
         entry["asset_urls"] = {a["platform"]: a["url"] for a in assets

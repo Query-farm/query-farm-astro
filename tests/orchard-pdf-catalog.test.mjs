@@ -6,7 +6,7 @@ import { createServer } from 'vite';
 test('PDF Catalog uses the two verified aviation reports and exposes record discovery', async () => {
   const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
   try {
-    const { workers } = await vite.ssrLoadModule('/src/data/vgi-workers/index.ts');
+    const { workers, pinnedInstallMethods } = await vite.ssrLoadModule('/src/data/vgi-workers/index.ts');
     const { connectorExport } = await vite.ssrLoadModule('/src/lib/orchard/agent-docs.ts');
     const worker = workers.find(w => w.slug === 'pdf-catalog');
     assert.equal(worker.name, 'PDF Catalog');
@@ -15,9 +15,16 @@ test('PDF Catalog uses the two verified aviation reports and exposes record disc
     assert.equal(worker.verification.passed, worker.verification.total);
     assert.match(worker.attachSql, /ATTACH 'january.pdf' AS flights/);
     assert.match(worker.attachSql, /ATTACH 'upsets.pdf' AS safety/);
-    assert.deepEqual(worker.installMethods.map(m => m.id), ['uvx']);
-    assert.ok(worker.verification.location.includes(worker.release.tag));
-    assert.match(worker.verification.location, /uvx --python 3\.14 .* vgi-pdf-catalog-worker$/);
+    assert.deepEqual(worker.installMethods.map(m => m.id), ['github']);
+    const location = 'github-auto://Query-farm/vgi-pdf-catalog';
+    const pinned = location + '@' + worker.release.tag;
+    assert.equal(worker.verification.location, pinned);
+    assert.equal(worker.attachSql.split("LOCATION '" + location + "'").length, 3);
+    assert.equal(pinnedInstallMethods(worker)[0].steps[0].code.split("LOCATION '" + pinned + "'").length, 3);
+    assert.doesNotMatch(worker.attachSql, /uvx|\.whl/);
+    for (const platform of ['osx_arm64', 'linux_arm64', 'linux_amd64', 'windows_amd64']) {
+      assert.ok(worker.release.assets.some(asset => asset.platform === platform));
+    }
     const main = worker.schemas.find(s => s.name === 'main');
     for (const name of ['record_types', 'record_fields', 'record_issues']) {
       assert.ok(main.tables.some(t => t.name === name));
@@ -25,6 +32,8 @@ test('PDF Catalog uses the two verified aviation reports and exposes record disc
     assert.ok(main.functions.some(f => f.name === 'read_records'));
     const doc = connectorExport(worker);
     assert.equal(doc.deployment.publicDemo, null);
+    assert.ok(doc.deployment.selfHost.guidance.includes(location));
+    assert.doesNotMatch(doc.deployment.selfHost.guidance, /uvx/);
     assert.match(doc.example.sql, /FROM flights\.document/);
     assert.match(doc.example.sql, /FROM safety\.document/);
     assert.equal(doc.example.evidence.status, 'captured_result');
@@ -39,6 +48,11 @@ test('the PDF walkthrough ships the SQL shown on both pages and the captured evi
   const demo = JSON.parse(readFileSync('src/data/pdf-aviation.generated.json', 'utf8'));
   const dir = 'public/media/posts/duckdb-pdf-records/';
   const sql = readFileSync(dir + 'aviation.sql', 'utf8');
+  const pin = "LOCATION 'github-auto://Query-farm/vgi-pdf-catalog@v" + demo.version + "'";
+  assert.equal(sql.split(pin).length, 3);
+  const tutorial = JSON.parse(readFileSync('src/data/tutorials/duckdb-query-pdf-tables.json', 'utf8'));
+  assert.ok(tutorial.native.attach.includes(pin));
+  assert.ok(tutorial.native.december.includes(pin));
   assert.ok(sql.endsWith([demo.setup, ...Object.values(demo.queries)].join('\n\n') + '\n'));
   assert.deepEqual(demo.results.check.rows, [[14, 539747, 16312]]);
   assert.deepEqual(demo.results.duplicates.rows, []);

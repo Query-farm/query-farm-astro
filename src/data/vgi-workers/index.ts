@@ -11,6 +11,7 @@ import { workerIcons } from './icons.mjs';
 import { exampleSql, isProbeExample, chooseLeadExample, type ShowcaseQuery } from './example-sql';
 import showcaseFile from './showcase.json';
 import aviation from '../pdf-aviation.generated.json';
+import { pdfSetupSql } from '../pdf-catalog';
 import descriptionOverrides from './descriptions.json';
 import { anchorFor } from '../../lib/orchard/catalog-links';
 import { ORCHARD_RUNTIME, isOrchardProtocol } from '../../lib/orchard/runtime';
@@ -570,13 +571,14 @@ export const cloudflareInventory = inventoryEntries.filter((e): e is InventoryEn
 
 function installMethods(w: WorkerRecord, pinned = false): InstallMethod[] {
   if (w.slug === 'pdf-catalog') {
+    const setup = pdfSetupSql(pinned ? w.release?.tag : undefined);
     return [{
-      id: 'uvx', label: 'uvx', icon: 'simple-icons:python',
+      id: 'github', label: 'From GitHub', icon: 'simple-icons:github',
       steps: [{
         title: 'Attach the two aviation PDFs locally',
-        description: 'Install uv and unzip https://query.farm/media/posts/duckdb-pdf-records/aviation.zip in your DuckDB working directory.',
+        description: 'Unzip https://query.farm/media/posts/duckdb-pdf-records/aviation.zip in your DuckDB working directory. VGI downloads and caches the worker automatically.',
         lang: 'sql',
-        code: aviation.setup.slice(aviation.setup.indexOf('ATTACH')),
+        code: setup.slice(setup.indexOf('ATTACH')),
       }],
     }];
   }

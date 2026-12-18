@@ -6,11 +6,11 @@ INSTALL AND LOAD vgi FROM query.farm;
 
 ATTACH 'january.pdf' AS flights (
   TYPE vgi,
-  LOCATION 'uvx --python 3.14 --from https://github.com/Query-farm/vgi-pdf-catalog/releases/download/v0.2.2/vgi_pdf_catalog_worker-0.2.2-py3-none-any.whl vgi-pdf-catalog-worker'
+  LOCATION 'github-auto://Query-farm/vgi-pdf-catalog@v0.2.3'
 );
 ATTACH 'upsets.pdf' AS safety (
   TYPE vgi,
-  LOCATION 'uvx --python 3.14 --from https://github.com/Query-farm/vgi-pdf-catalog/releases/download/v0.2.2/vgi_pdf_catalog_worker-0.2.2-py3-none-any.whl vgi-pdf-catalog-worker'
+  LOCATION 'github-auto://Query-farm/vgi-pdf-catalog@v0.2.3'
 );
 
 SELECT 'DOT' AS source, page_count, table_count, pages_without_text
