@@ -35,7 +35,7 @@ So I built a harness to run all of them. Here's the short version of this whole 
 
 That gap matters for two kinds of people. If you publish a DuckDB extension, the WASM build is the one target you probably can't test by hand, and a green badge can hide a binary that throws the instant a browser user calls a function. If you build *on* DuckDB-WASM, an extension you rely on may be quietly missing in the browser while working everywhere else. Either way, the failure surfaces at your users instead of your CI, which is the worst place to find it.
 
-<aside style="margin:2.5rem 0;padding:1rem 1.25rem;border-left:4px solid #16a34a;background:rgba(22,163,74,0.07);border-radius:0 6px 6px 0">
+<aside style="margin-block:2.5rem;padding:1rem 1.25rem;border-left:4px solid #16a34a;background:rgba(22,163,74,0.07);border-radius:0 6px 6px 0">
 <p style="margin:0 0 0.5rem"><strong>Why Query Farm cares about WASM</strong></p>
 <p style="margin:0">Running a full DuckDB engine in a browser tab — no server, no install — is one of the most useful things the project can do, and we've put real work into making it solid. Alongside the <a href="https://github.com/Query-farm-haybarn/haybarn-wasm">Haybarn WASM distribution</a>, we've worked on engine fixes like an interrupt API for long-running queries, a <code>LOAD</code> deadlock on cross-origin-isolated (threaded) builds, a rewritten HTTP layer, correct <code>TIMESTAMPTZ</code> handling over Arrow IPC, and the jump from emscripten 3.1 to 5.0. This extension testing is part of the same bet: if we're going to ship DuckDB to the browser, the extensions have to actually run there.</p>
 </aside>
