@@ -1,6 +1,6 @@
 ---
-title: "How to extract invoice data from PDFs with DuckDB"
-description: "Turn a PDF into invoice and line item tables, check each total against the printed page, and calculate spending by supplier with SQL."
+title: "How to extract tables and repeated records from PDFs with DuckDB"
+description: "Query flight cancellations in a U.S. DOT table, then use repeated labels to count NASA aviation reports. Download both PDFs and run the SQL locally."
 pubDate: 2026-12-18
 author: "Query Farm Team"
 tags: ["DuckDB", "PDF", "SQL", "Orchard", "VGI"]
@@ -9,164 +9,110 @@ extensions: ["vgi"]
 draft: false
 showLeadVisual: false
 heroImage: "/media/posts/duckdb-pdf-records/social.jpg"
-heroImageAlt: "Extract PDF invoices in DuckDB. Two pages of a produce invoice add up to $36.00."
+heroImageAlt: "Two PDF layouts in DuckDB. A table of flight cancellations and a NASA report with a date field."
 thumbnail: "/media/posts/duckdb-pdf-records/social.jpg"
 nextStep:
   title: "Try PDF Catalog on your own files"
-  pitch: "Explore the connector’s tables, functions and setup options in Orchard."
+  pitch: "Browse the available tables, record functions and PDF inspection tools in Orchard."
   href: "/products/orchard/connectors/pdf-catalog/"
   cta: "Open PDF Catalog"
   repo: "https://github.com/Query-farm/vgi-pdf-catalog"
 ---
 
-import InvoicePages from '../../components/blog/pdf/InvoicePages.astro';
+import PdfSetup from '../../components/blog/pdf/PdfSetup.astro';
+import PdfSource from '../../components/blog/pdf/PdfSource.astro';
+import PdfQuery from '../../components/blog/pdf/PdfQuery.astro';
 
-You keep the books for a small grocery store. At the end of the week, the buyer sends you one PDF with the produce invoices. How much do you owe Hill Farm?
+NASA says there are 50 reports in [this collection of aviation safety reports](/media/posts/duckdb-pdf-records/upsets.pdf). A first pass through the PDF finds **100 report headings**. Before you put a number in a story, you need to know what you’re counting.
 
-It sounds like a quick job. Search for “Hill Farm” and add up the totals. But the first page has **two suppliers**, and the last page has **a total with no supplier name**. If you extract each page separately, it’s easy to give one farm credit for another farm’s delivery.
+Imagine you’re the data analyst on a newsroom’s aviation desk. Two reporters have sent you PDFs. One wants to rank airlines by their January cancellation rate. The other wants an index of the NASA reports, with a month and page number for each one. Neither wants to retype hundreds of numbers into a spreadsheet.
 
-Here’s the file we’ll use. It comes from the fictional produce orders in [PDF Catalog 0.2.2](https://github.com/Query-farm/vgi-pdf-catalog/releases/tag/v0.2.2). Select pages 2 and 3 to follow the last order. The rows come from the DuckDB join below. The yellow highlights mark the printed totals. Select a page image to open the PDF at full size.
+The first PDF has a grid with column headings. The second has paragraphs interspersed with labels such as “ACN” and “Date”. We’ll use [PDF Catalog](/products/orchard/connectors/pdf-catalog/) to query both layouts in DuckDB. Along the way we’ll use the underlying text and cell positions to check exactly what became a row.
 
-<InvoicePages />
+## Open the two source documents
 
-The clue is “Line items continued.” The plums belong to the same invoice as the apples on the previous page. To answer the buyer’s question, we need one row per invoice. To **check** the answer, we also need one row per purchase and a way to connect the two.
+The [U.S. Department of Transportation report](/media/posts/duckdb-pdf-records/january.pdf) was published in March 2025 and covers January flight cancellations. [NASA’s Aviation Safety Reporting System collection](/media/posts/duckdb-pdf-records/upsets.pdf) is the July 2024 edition on multi-engine turbojet aircraft upsets. The download preserves those editions so the page numbers match.
 
-## Attach the PDF to DuckDB
+<PdfSetup />
 
-[Download the records example](https://github.com/Query-farm/vgi-pdf-catalog/releases/download/v0.2.2/records.zip) and unzip it. Keep `invoices.pdf` and the Python wheel (the file ending in `.whl`) together. The archive also contains `records.sql` and two more examples you can try later.
+## Look at the PDF structure first
 
-Install the [DuckDB CLI](https://duckdb.org/install/) (2.0.1) and [uv](https://docs.astral.sh/uv/getting-started/installation/). Open a terminal in the extracted folder, type `duckdb` and run these blocks in order in the same session.
+Each attachment gives you a read-only catalog. We named them `flights` and `safety`. The `document` table lets you check for text and grids before choosing an extraction method.
 
-```sql
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
-INSTALL AND LOAD vgi FROM query.farm;
+<PdfQuery step="structure" title="Inspect both PDFs" />
 
-ATTACH 'invoices.pdf' AS bills (
-  TYPE vgi,
-  LOCATION 'uvx --python 3.14 --from ./vgi_pdf_catalog_worker-0.2.2-py3-none-any.whl vgi-pdf-catalog-worker'
-);
-```
+The DOT file contains 84 detected grids. NASA’s 137 pages have text but no detected grids. **Zero tables can still mean dozens of records.** Try `SHOW TABLES FROM flights.extracted;` to browse the grids. For text arranged under repeating headings, start with `safety.record_types`.
 
-[VGI](/vgi/getting-started/) lets DuckDB talk to the PDF reader. The first run needs internet access to install the extension, Python and dependencies. The reader opens the PDF locally and exposes it as a read-only catalog named `bills`. This document contains selectable text, so we can do the entire analysis without OCR or an AI model.
+## Extract a table and rank airlines by cancellations
 
-## Find the records in the file
+The reporter wants the airline that operated each flight. A ticket might carry a different airline’s name. The DOT publishes both breakdowns on adjacent pages, so picking the first table that mentions cancellations would answer the wrong question.
 
-How do you know what to query when all you have is a PDF? Ask the connector which kinds of records it recognized.
+<PdfQuery step="find" title="Find the cancellation tables" />
 
-```sql
-SELECT * FROM bills.record_types ORDER BY kind;
-```
+Table 6 groups flights by the marketing carrier. We want **Table 6A**, the operating carrier on page 27. Follow the PSA Airlines row across the stacked headings.
 
-| kind | records | pages | starts_with | parent_kind |
-| --- | ---: | --- | --- | --- |
-| invoice | 3 | 1–3 | Invoice number | NULL |
-| line_item | 5 | 1–3 | NULL | invoice |
+<PdfSource mode="tables" />
 
-Each “Invoice number” label starts a new invoice. The five purchases come from rows in the product grids, so they have no opening label. The last column tells us that each line item belongs to an invoice.
+The report layout joins the header fragments into column names. The small footnote marker on “Carrier” becomes the `1` in `carrier1`. We’ll rename it and keep the physical row and page to help us check the result later.
 
-DuckDB exposes each detected kind as a table. Try `SHOW TABLES FROM bills.records;` to see their names. Let’s look at the page boundaries first.
+<PdfQuery step="ranking" title="Rank the operators by cancellation rate" />
 
-```sql
-SELECT invoice_number, supplier, _page, _end_page, invoice_total
-FROM bills.records.invoice
-ORDER BY invoice_number;
-```
+**PSA Airlines had the highest rate among the 14 operators.** It cancelled 1,899 of 21,094 scheduled flights, about 9%. Ranking by the raw count would give a different answer. Southwest cancelled 3,016 flights, but scheduled more than 105,000.
 
-| invoice_number | supplier | _page | _end_page | invoice_total |
-| --- | --- | ---: | ---: | ---: |
-| 00072 | Hill Farm | 1 | 1 | 23.50 |
-| 00073 | River Orchard | 1 | 1 | 9.00 |
-| 00074 | Hill Farm | 2 | 3 | 36.00 |
+### Check the summary row
 
-Invoice 00074 starts on page 2 and ends on page 3. Now we can see why a join on page number would fail. The plums are on page 3, where no invoice starts.
+The bottom of the table gives us an independent check. Accidentally including that line would double both counts and leave the overall percentage looking perfectly plausible.
 
-## Match each purchase to its invoice
+<PdfQuery step="check" title="Compare the 14 rows with the printed totals" />
 
-PDF Catalog assigns an identifier to each record in this document. A line item’s `_parent_id` points to its invoice’s `_record_id`. This is the join behind the page viewer.
+The sums match the blue row. In this layout, `read_table` recognizes the summary and leaves it out of the detail rows. To inspect how a new report was classified, add `include_totals := true` and select `_row_type`. Check each new layout against the page.
 
-```sql
-SELECT l._page AS page, i.invoice_number, l.description,
-       l.quantity, l.unit_price,
-       l.quantity * l.unit_price AS amount
-FROM bills.records.line_item AS l
-JOIN bills.records.invoice AS i ON i._record_id = l._parent_id
-ORDER BY page, i.invoice_number, l.description;
-```
+To trace PSA’s numbers to their original cells, use the physical row we kept. The two values are in columns 4 and 6 because the PDF’s underlying grid includes spacers.
 
-| page | invoice_number | description | quantity | unit_price | amount |
-| ---: | --- | --- | ---: | ---: | ---: |
-| 1 | 00072 | Apples | 3 | 4.50 | 13.50 |
-| 1 | 00072 | Pears | 2 | 5.00 | 10.00 |
-| 1 | 00073 | Peaches | 4 | 2.25 | 9.00 |
-| 2 | 00074 | Apples | 6 | 4.50 | 27.00 |
-| 3 | 00074 | Plums | 3 | 3.00 | 9.00 |
+<PdfQuery step="cells" title="Locate the scheduled and cancelled cells" />
 
-The last two rows give us **$27.00 + $9.00 = $36.00**. That matches the printed total on page 3. We could do this arithmetic for every invoice by hand, but we’d have to repeat it next Friday.
+The two `viewer_url` values point to [page 27](/media/posts/duckdb-pdf-records/january.pdf#page=27) in your local copy. Some PDF viewers also zoom to the cell. The highlighted excerpt above uses the positions stored in `flights.words`.
 
-## Check every total before adding up the bills
+## Extract repeated records from the NASA report
 
-Use `read_records` when you want DuckDB to stop the import if a check fails. The `kind` comes straight from the first query. Save the checked rows in a temporary table so the spending report uses those same invoices.
+Now for the second reporter’s assignment. Each submission has an accession number, printed as **ACN**. Before guessing a table name, ask which patterns the connector recognized.
 
-```sql
-CREATE TEMP TABLE checked_invoices AS
-SELECT invoice_number, supplier, invoice_total,
-       _computed_total, _total_status
-FROM bills.read_records(
-  kind := 'invoice',
-  validation := 'strict',
-  reconcile := true,
-  expected_rows := 3
-);
+<PdfQuery step="kinds" title="Discover repeated headings" />
 
-SELECT * FROM checked_invoices ORDER BY invoice_number;
-```
+The `kind` column tells us which table to open in the `records` schema. Here it says `entry`. The connector found 100 starts, twice the number on the cover. Let’s follow the first report number through the file.
 
-`reconcile := true` requires each printed invoice total to match the sum of quantity times unit price. All three return `matched`. **The row count is optional.** We know this batch contains three invoices. Omit `expected_rows` when you don’t have an independent count.
+<PdfQuery step="pairs" title="Look up one accession number" />
 
-These invoices have no tax, freight or discounts. If your supplier adds a delivery charge, the merchandise alone won’t match the bill. Review the adjustments before deciding how to reconcile that supplier’s invoices.
+<PdfSource mode="records" />
 
-## How much do we owe Hill Farm?
+Page 5 belongs to a section of short summaries. Page 15 starts the full report. If we had kept the first occurrence of each ACN, we’d have kept the summaries and lost the dates.
 
-There’s one last trap. If we add up `invoice_total` after joining to the purchases, both Hill Farm invoices count twice. The batch would appear to cost **$128.00**. Sum the checked invoices directly so each bill contributes once.
+### Give DuckDB an explicit stopping point
 
-```sql
-SELECT supplier, sum(invoice_total) AS amount_due
-FROM checked_invoices
-GROUP BY supplier
-ORDER BY supplier;
-```
+For our index we only need the identifier and the month. Ask the reader to start at each `ACN` label and stop at `Date`. We’ll keep the date as text because the document supplies a year and month without a day.
 
-| supplier | amount_due |
-| --- | ---: |
-| Hill Farm | 59.50 |
-| River Orchard | 9.00 |
+<PdfQuery step="extract" title="Count the headings with a usable date" />
 
-**Hill Farm is owed $59.50.** Together the two suppliers account for $68.50, the same amount you get by adding up the five purchases.
+We have 50 dated records and 50 candidates flagged for review. A missing date alone doesn’t prove a row is a synopsis. Check that **every** accession number appears twice and has exactly one dated entry.
 
-## Show the buyer where a number came from
+<PdfQuery step="duplicates" title="Find missing or duplicate dated entries" />
 
-If the buyer questions that $36.00 charge, send them to the printed total. The connector keeps the page, original label and printed value for each field.
+No exceptions came back. On a newer edition, investigate any rows here before filtering. For example, a report with two dated entries would need a closer look even if the overall count looked right.
 
-```sql
-SELECT i.invoice_number, f.page, f.printed_label, f.value, f.viewer_url
-FROM bills.records.invoice AS i
-JOIN bills.record_fields AS f USING (_record_id)
-WHERE i.invoice_number = '00074'
-  AND f.field_name = 'invoice_total';
-```
+<PdfQuery step="records" title="Return the first three entries in the index" />
 
-The viewer at the top of this article uses the same field’s `x0`, `top`, `x1` and `bottom` coordinates to highlight the amount. The result points to [page 3 of the PDF](/media/posts/duckdb-pdf-records/invoices.pdf#page=3). Paste the returned `file:` URL into a browser on the machine with the file. Depending on your viewer, it may also highlight the amount. A colleague with a different file path will need the PDF and page number.
+Remove `LIMIT 3` for the full index. We can also give the reporter a breakdown of the collection by year.
 
-## When the next PDF looks different
+<PdfQuery step="years" title="Count the dated reports by year" />
 
-Start with `record_types` again. An empty result means the reader didn’t recognize a repeated pattern. If the file uses its own labels, you can [define where records start and end](https://github.com/Query-farm/vgi-pdf-catalog/blob/v0.2.2/examples/records.sql). The included shipment example does this for packages whose numbers restart in every shipment.
+Those counts add up to 50. They describe **this collection only**. NASA explains on [pages 2 and 3](/media/posts/duckdb-pdf-records/upsets.pdf#page=2) that submissions are voluntary and unverified. These numbers can’t tell us whether aircraft upsets became more frequent.
 
-Before accepting unfamiliar data, inspect the issues the reader found.
+## When a row looks wrong, check the underlying text
 
-```sql
-SELECT page, field_name, issue, viewer_url
-FROM bills.record_issues
-ORDER BY page, field_name;
-```
+The second reporter wants to see the two headings without relying on the record detector. The `lines` table lets us find them directly.
 
-The produce example returns no issues. For a new supplier, check a few invoices against the PDF even when that query is empty. A total can balance perfectly while the wrong supplier gets paid.
+<PdfQuery step="lines" title="Find the same identifier in the page text" />
+
+That’s the check I’d keep alongside the query. A PDF can put a company total below a table or repeat a heading in an index. Counting the right thing depends on understanding why those numbers appear on the page.
+
+For your own document, replace a filename in `ATTACH` and start with `document`, `pages` and `lines`. Inspect `cells` for a grid, or `fields` for printed labels. If automatic detection misses the labels, use `read_records` with your own boundaries. For that custom read, add `output := 'issues'` to inspect warnings or `output := 'fields'` to get the source positions.

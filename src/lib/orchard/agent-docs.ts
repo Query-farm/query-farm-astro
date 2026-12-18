@@ -52,7 +52,9 @@ export function connectorExport(w: Worker) {
     deployment: {
       local: { methods: w.installMethods.filter(m => m.id !== 'hosted'), pinnedMethods: pinnedInstallMethods(w) },
       selfHost: { instructions: w.repo_url, connectionGuide: absolute('/vgi/connect-to-a-worker/'),
-        guidance: 'Deploy using the connector repository instructions and use its supported HTTP or SSH transport. Replace example URLs with your actual deployment; configure its authentication.' },
+        guidance: w.slug === 'pdf-catalog'
+          ? 'Use local stdio with uvx to read your files. HTTP and launch mode serve only the bundled PDF.'
+          : 'Deploy using the connector repository instructions and use its supported HTTP or SSH transport. Replace example URLs with your actual deployment; configure its authentication.' },
       queryFarm: { available: Boolean(hosted), console: hosted ? consoleNewHref(hosted) : null,
         organizationMonthlyMinimumUsd: hosted ? HOSTED_MONTHLY_MINIMUM_USD : null,
         pricing: absolute(`${ORCHARD_ROOT}/hosted/`) },

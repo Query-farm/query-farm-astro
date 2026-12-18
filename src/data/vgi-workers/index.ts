@@ -10,6 +10,7 @@ import { categories, categoriesFor, families, familyFor, groups, searchAliases, 
 import { workerIcons } from './icons.mjs';
 import { exampleSql, isProbeExample, chooseLeadExample, type ShowcaseQuery } from './example-sql';
 import showcaseFile from './showcase.json';
+import aviation from '../pdf-aviation.generated.json';
 import descriptionOverrides from './descriptions.json';
 import { anchorFor } from '../../lib/orchard/catalog-links';
 import { ORCHARD_RUNTIME, isOrchardProtocol } from '../../lib/orchard/runtime';
@@ -139,7 +140,16 @@ function copyFormatsFor(repo: string, catalog: string): CopyFormat[] {
   });
 }
 // Hand-picked "what you get" queries (showcase.json), keyed by slug.
-const SHOWCASE = showcaseFile as unknown as Record<string, ShowcaseQuery | string>;
+// The PDF walkthrough opens two actual files. Orchard's standard capture
+// attaches a single bundled fixture, so use the separately verified SQL here.
+const SHOWCASE: Record<string, ShowcaseQuery | string> = {
+  ...showcaseFile,
+  'pdf-catalog': {
+    title: 'Inspect the structure of the DOT and NASA reports',
+    sql: aviation.queries.structure,
+    note: 'Unzip https://query.farm/media/posts/duckdb-pdf-records/aviation.zip and start DuckDB in the extracted folder.',
+  },
+};
 
 export const generatedAt = parsed.generated_at;
 
@@ -559,6 +569,17 @@ export function hostingFor(w: Pick<WorkerRecord, 'repo' | 'cloudflare' | 'demo'>
 export const cloudflareInventory = inventoryEntries.filter((e): e is InventoryEntry & { cloudflare: string } => Boolean(e.cloudflare));
 
 function installMethods(w: WorkerRecord, pinned = false): InstallMethod[] {
+  if (w.slug === 'pdf-catalog') {
+    return [{
+      id: 'uvx', label: 'uvx', icon: 'simple-icons:python',
+      steps: [{
+        title: 'Attach the two aviation PDFs locally',
+        description: 'Install uv and unzip https://query.farm/media/posts/duckdb-pdf-records/aviation.zip in your DuckDB working directory.',
+        lang: 'sql',
+        code: aviation.setup.slice(aviation.setup.indexOf('ATTACH')),
+      }],
+    }];
+  }
   const out: InstallMethod[] = [];
   const assets = w.release?.assets ?? [];
   const tarballs = assets.filter(a => /_(amd64|arm64)$/.test(a.platform) && a.name.endsWith('.tar.gz'));
@@ -855,6 +876,10 @@ export function starterQuery(w: { repo: string; slug?: string; example_queries: 
 
 /** The captured result for one of a worker's queries, if there is one. */
 export function sampleResult(w: { repo: string }, sql: string): SampleResult | undefined {
+  if (w.repo === 'vgi-pdf-catalog' && normSql(sql) === normSql(aviation.queries.structure)) {
+    return { ...aviation.results.structure, capturedAt: aviation.capturedAt,
+      engine_version: aviation.engine, protocol_version: aviation.protocol, release_tag: `v${aviation.version}` };
+  }
   const rw = rawResults.workers[w.repo];
   const r = rw?.results[normSql(sql)];
   return r && isOrchardProtocol(r.protocol_version) && r.engine_version === ORCHARD_RUNTIME.engineVersion

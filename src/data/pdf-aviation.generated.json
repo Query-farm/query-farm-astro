@@ -1,0 +1,404 @@
+{
+  "setup": "CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;\nINSTALL AND LOAD vgi FROM query.farm;\n\nATTACH 'january.pdf' AS flights (\n  TYPE vgi,\n  LOCATION 'uvx --python 3.14 --from https://github.com/Query-farm/vgi-pdf-catalog/releases/download/v0.2.2/vgi_pdf_catalog_worker-0.2.2-py3-none-any.whl vgi-pdf-catalog-worker'\n);\nATTACH 'upsets.pdf' AS safety (\n  TYPE vgi,\n  LOCATION 'uvx --python 3.14 --from https://github.com/Query-farm/vgi-pdf-catalog/releases/download/v0.2.2/vgi_pdf_catalog_worker-0.2.2-py3-none-any.whl vgi-pdf-catalog-worker'\n);",
+  "version": "0.2.2",
+  "sources": {
+    "january.pdf": "https://rosap.ntl.bts.gov/view/dot/84113/dot_84113_DS1.pdf",
+    "upsets.pdf": "https://asrs.arc.nasa.gov/docs/rpsts/upsets.pdf"
+  },
+  "engine": "2.0.1",
+  "protocol": "3.4.0",
+  "capturedAt": "2026-12-18T15:52:18+00:00",
+  "images": {
+    "carriers": {
+      "source": "january.pdf",
+      "page": 27,
+      "width": 558,
+      "height": 260,
+      "marks": [
+        {
+          "field": "SCHEDULED",
+          "x": 296.64,
+          "y": 37.98,
+          "w": 51.75,
+          "h": 9.98
+        },
+        {
+          "field": "CANCELLED",
+          "x": 387.84,
+          "y": 42.6,
+          "w": 51.27,
+          "h": 9.98
+        },
+        {
+          "field": "PSA",
+          "x": 12.72,
+          "y": 218.34,
+          "w": 18.44,
+          "h": 9.98
+        },
+        {
+          "field": "21094",
+          "x": 303.54,
+          "y": 218.34,
+          "w": 24.18,
+          "h": 9.98
+        },
+        {
+          "field": "1899",
+          "x": 400.92,
+          "y": 218.34,
+          "w": 19.75,
+          "h": 9.98
+        },
+        {
+          "field": "539,747",
+          "x": 296.88,
+          "y": 240.78,
+          "w": 30.84,
+          "h": 9.98
+        },
+        {
+          "field": "16,312",
+          "x": 394.26,
+          "y": 240.78,
+          "w": 26.4,
+          "h": 9.98
+        }
+      ]
+    },
+    "synopsis": {
+      "source": "upsets.pdf",
+      "page": 5,
+      "width": 217,
+      "height": 55,
+      "marks": [
+        {
+          "field": "acn",
+          "x": 8.02,
+          "y": 7.93,
+          "w": 115.05,
+          "h": 16.04
+        }
+      ]
+    },
+    "detail": {
+      "source": "upsets.pdf",
+      "page": 15,
+      "width": 217,
+      "height": 89,
+      "marks": [
+        {
+          "field": "acn",
+          "x": 8.02,
+          "y": 7.93,
+          "w": 115.05,
+          "h": 16.04
+        },
+        {
+          "field": "date",
+          "x": 15.58,
+          "y": 58.8,
+          "w": 75.12,
+          "h": 11.96
+        }
+      ]
+    }
+  },
+  "queries": {
+    "structure": "SELECT 'DOT' AS source, page_count, table_count, pages_without_text\nFROM flights.document\nUNION ALL\nSELECT 'NASA', page_count, table_count, pages_without_text\nFROM safety.document\nORDER BY source;",
+    "find": "SELECT page, table_no, label\nFROM flights.find_tables('flight cancellations')\nORDER BY page;",
+    "ranking": "CREATE TEMP TABLE carriers AS\nSELECT carrier1 AS airline,\n       flight_operations_scheduled AS scheduled,\n       flight_operations_cancelled AS cancelled,\n       _page, _row\nFROM flights.read_table('Table 6A', layout := 'report');\n\nSELECT airline, scheduled, cancelled,\n       round(100.0 * cancelled / scheduled, 2) AS pct\nFROM carriers\nORDER BY cancelled / scheduled DESC, airline\nLIMIT 3;",
+    "check": "SELECT count(*) AS carriers, sum(scheduled) AS scheduled,\n       sum(cancelled) AS cancelled\nFROM carriers;",
+    "cells": "SELECT col_no, value, viewer_url\nFROM flights.cells\nWHERE page = 27 AND table_no = 1\n  AND row_no = (SELECT _row FROM carriers WHERE airline = 'PSA AIRLINES')\n  AND col_no IN (4, 6)\nORDER BY col_no;",
+    "kinds": "SELECT kind, records, starts_with\nFROM safety.record_types;",
+    "pairs": "SELECT acn, _page, date\nFROM safety.records.entry\nWHERE acn = '2081933'\nORDER BY _page;",
+    "extract": "CREATE TEMP TABLE headers AS\nSELECT acn, date AS report_month, _page, _validation\nFROM safety.read_records(\n  starts_with := 'ACN', ends_with := 'Date',\n  columns := {'ACN': 'VARCHAR', 'Date': 'VARCHAR'}\n);\n\nSELECT _validation, count(*) AS headings,\n       count(report_month) AS dated, count(DISTINCT acn) AS ids\nFROM headers\nGROUP BY _validation\nORDER BY _validation;",
+    "duplicates": "SELECT acn, count(*) AS headings, count(report_month) AS dated\nFROM headers\nGROUP BY acn\nHAVING count(*) <> 2 OR count(report_month) <> 1;",
+    "records": "SELECT acn, report_month, _page\nFROM headers\nWHERE report_month IS NOT NULL AND _validation = 'native'\nORDER BY _page\nLIMIT 3;",
+    "years": "SELECT left(report_month, 4) AS year, count(*) AS reports\nFROM headers\nWHERE report_month IS NOT NULL AND _validation = 'native'\nGROUP BY year\nORDER BY year;",
+    "lines": "SELECT page, line_no, text\nFROM safety.lines\nWHERE text LIKE 'ACN: 2081933%'\nORDER BY page;"
+  },
+  "results": {
+    "structure": {
+      "columns": [
+        "source",
+        "page_count",
+        "table_count",
+        "pages_without_text"
+      ],
+      "types": [
+        "VARCHAR",
+        "INTEGER",
+        "INTEGER",
+        "INTEGER"
+      ],
+      "rows": [
+        [
+          "DOT",
+          55,
+          84,
+          0
+        ],
+        [
+          "NASA",
+          137,
+          0,
+          0
+        ]
+      ],
+      "more": false
+    },
+    "find": {
+      "columns": [
+        "page",
+        "table_no",
+        "label"
+      ],
+      "types": [
+        "INTEGER",
+        "INTEGER",
+        "VARCHAR"
+      ],
+      "rows": [
+        [
+          26,
+          1,
+          "TABLE 6. OVERALL NUMBER AND PERCENTAGE OF FLIGHT CANCELLATIONS BY REPORTING MARKETING CARRIER"
+        ],
+        [
+          27,
+          1,
+          "TABLE 6A. OVERALL NUMBER AND PERCENTAGE OF FLIGHT CANCELLATIONS BY REPORTING OPERATING CARRIER"
+        ]
+      ],
+      "more": false
+    },
+    "ranking": {
+      "columns": [
+        "airline",
+        "scheduled",
+        "cancelled",
+        "pct"
+      ],
+      "types": [
+        "VARCHAR",
+        "BIGINT",
+        "BIGINT",
+        "DOUBLE"
+      ],
+      "rows": [
+        [
+          "PSA AIRLINES",
+          21094,
+          1899,
+          9.0
+        ],
+        [
+          "ENVOY AIR",
+          21890,
+          1030,
+          4.71
+        ],
+        [
+          "REPUBLIC AIRWAYS",
+          27833,
+          1119,
+          4.02
+        ]
+      ],
+      "more": false
+    },
+    "check": {
+      "columns": [
+        "carriers",
+        "scheduled",
+        "cancelled"
+      ],
+      "types": [
+        "BIGINT",
+        "HUGEINT",
+        "HUGEINT"
+      ],
+      "rows": [
+        [
+          14,
+          539747,
+          16312
+        ]
+      ],
+      "more": false
+    },
+    "kinds": {
+      "columns": [
+        "kind",
+        "records",
+        "starts_with"
+      ],
+      "types": [
+        "VARCHAR",
+        "INTEGER",
+        "VARCHAR"
+      ],
+      "rows": [
+        [
+          "entry",
+          100,
+          "ACN"
+        ]
+      ],
+      "more": false
+    },
+    "pairs": {
+      "columns": [
+        "acn",
+        "_page",
+        "date"
+      ],
+      "types": [
+        "VARCHAR",
+        "INTEGER",
+        "VARCHAR"
+      ],
+      "rows": [
+        [
+          "2081933",
+          5,
+          null
+        ],
+        [
+          "2081933",
+          15,
+          "202401"
+        ]
+      ],
+      "more": false
+    },
+    "extract": {
+      "columns": [
+        "_validation",
+        "headings",
+        "dated",
+        "ids"
+      ],
+      "types": [
+        "VARCHAR",
+        "BIGINT",
+        "BIGINT",
+        "BIGINT"
+      ],
+      "rows": [
+        [
+          "native",
+          50,
+          50,
+          50
+        ],
+        [
+          "review",
+          50,
+          0,
+          50
+        ]
+      ],
+      "more": false
+    },
+    "duplicates": {
+      "columns": [
+        "acn",
+        "headings",
+        "dated"
+      ],
+      "types": [
+        "VARCHAR",
+        "BIGINT",
+        "BIGINT"
+      ],
+      "rows": [],
+      "more": false
+    },
+    "records": {
+      "columns": [
+        "acn",
+        "report_month",
+        "_page"
+      ],
+      "types": [
+        "VARCHAR",
+        "VARCHAR",
+        "INTEGER"
+      ],
+      "rows": [
+        [
+          "2081933",
+          "202401",
+          15
+        ],
+        [
+          "2080775",
+          "202310",
+          17
+        ],
+        [
+          "2078141",
+          "202307",
+          19
+        ]
+      ],
+      "more": false
+    },
+    "years": {
+      "columns": [
+        "year",
+        "reports"
+      ],
+      "types": [
+        "VARCHAR",
+        "BIGINT"
+      ],
+      "rows": [
+        [
+          "2021",
+          1
+        ],
+        [
+          "2022",
+          14
+        ],
+        [
+          "2023",
+          33
+        ],
+        [
+          "2024",
+          2
+        ]
+      ],
+      "more": false
+    },
+    "lines": {
+      "columns": [
+        "page",
+        "line_no",
+        "text"
+      ],
+      "types": [
+        "INTEGER",
+        "INTEGER",
+        "VARCHAR"
+      ],
+      "rows": [
+        [
+          5,
+          1,
+          "ACN: 2081933"
+        ],
+        [
+          15,
+          1,
+          "ACN: 2081933"
+        ]
+      ],
+      "more": false
+    }
+  }
+}

@@ -187,7 +187,7 @@ export const searchAliases = {
   libpostal: ['address', 'street', 'postcode'],
   geocode: ['reverse geocode', 'city', 'timezone', 'lat lon'],
   conform: ['phone number', 'email', 'IBAN', 'VAT', 'validate'],
-  'pdf-catalog': ['invoice extraction', 'PDF records', 'line items', 'PDF tables', 'attach PDF', 'OCR'],
+  'pdf-catalog': ['invoice extraction', 'PDF records', 'repeated labels', 'line items', 'PDF tables', 'PDF structure', 'attach PDF', 'OCR'],
   'kdb-files': ['kdb+', 'kdb', 'q database', 'splayed tables', 'partitioned HDB', 'tick data'],
   yfinance: ['stocks', 'Yahoo', 'OHLCV', 'quotes', 'tickers'],
   tastytrade: ['brokerage', 'positions', 'options', 'account balances', 'option chains'],
