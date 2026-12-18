@@ -247,6 +247,10 @@ def fetch_github(row: dict[str, str]) -> dict[str, Any]:
     if rel:
         assets = []
         for a in rel.get("assets") or []:
+            # The PDF Extractor release also carries the previous filenames
+            # so older github-auto URLs resolve. List each platform once.
+            if repo == "vgi-pdf-extractor" and a["name"].startswith("vgi-pdf-catalog-"):
+                continue
             plat = classify_asset(a["name"], row["language"])
             if plat:
                 assets.append(

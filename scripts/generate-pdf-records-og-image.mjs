@@ -14,7 +14,7 @@ async function source(title, file, width, height) {
   ], { flexDirection: 'column', height: 330, backgroundColor: '#234535', borderRadius: 18, padding: 26 });
 }
 const card = box([
-  box([wordmark({ size: 'md' }), box('ORCHARD    /    PDF CATALOG', {
+  box([wordmark({ size: 'md' }), box('ORCHARD    /    PDF EXTRACTOR', {
     fontSize: 20, fontWeight: 600, letterSpacing: 2, color: COLORS.sun700,
   })], row),
   box('Query PDF tables and records in DuckDB', { fontFamily: 'Petrona', fontWeight: 600, fontSize: 56, letterSpacing: -1.5 }),

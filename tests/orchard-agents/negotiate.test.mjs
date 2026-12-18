@@ -53,3 +53,13 @@ test('other paths, methods and unknown connectors fall through to the static sit
   assert.deepEqual(calls, ['asset /products/orchard/connectors/nope/index.md', 'next /products/orchard/connectors/nope/',
     'next /products/orchard/connectors/category/weather/', 'next /products/orchard/connectors/open-meteo/']);
 });
+
+test('old PDF Catalog bookmarks redirect to PDF Extractor for browsers and agents', async () => {
+  const { run, calls } = fixture();
+  for (const accept of ['text/html', 'text/markdown']) {
+    const response = await run('/products/orchard/connectors/pdf-catalog/?source=demo', accept);
+    assert.equal(response.status, 301);
+    assert.equal(response.headers.get('location'), 'https://query.farm/products/orchard/connectors/pdf-extractor/?source=demo');
+  }
+  assert.deepEqual(calls, []);
+});

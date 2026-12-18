@@ -1,6 +1,6 @@
-# PDF Catalog walkthrough review
+# PDF Extractor walkthrough review
 
-The Orchard connector page and the DuckDB article now use the same editions of two public aviation PDFs. The examples run against PDF Catalog 0.2.3 and DuckDB 2.0.1.
+The Orchard connector page and the DuckDB article now use the same editions of two public aviation PDFs. The examples run against PDF Extractor 0.2.4 and DuckDB 2.0.1.
 
 ## SQL analyst
 
@@ -20,7 +20,7 @@ The Orchard connector page and the DuckDB article now use the same editions of t
 
 **Finding.** The original install path opened an included sales fixture. Substituting a new file left a query that assumed the same sales columns. HTTP and launch mode cannot open a reader’s local PDFs.
 
-**Recommendation and implementation.** Provide both PDFs and a complete SQL file in one download. Attach the named files with the local worker, inspect the catalog, then use the detected record kind or supply printed labels. Identify document-specific names in the technical reference. The [worker operating guide](https://github.com/Query-farm/vgi-pdf-catalog/blob/v0.2.3/OPERATIONS.md) describes the transport restrictions.
+**Recommendation and implementation.** Provide both PDFs and a complete SQL file in one download. Attach the named files with the local worker, inspect the catalog, then use the detected record kind or supply printed labels. Identify document-specific names in the technical reference. The [worker operating guide](https://github.com/Query-farm/vgi-pdf-extractor/blob/v0.2.4/OPERATIONS.md) describes the transport restrictions.
 
 ## Reproduction
 

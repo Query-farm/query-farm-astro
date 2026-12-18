@@ -147,3 +147,13 @@ test('the handler serves readable addresses only', async () => {
   for (const missing of [`${id}`, `${id}/examples`, 'table/main/contrast_ratio', 'scalar-function/main/nope', 'scalar-function/main/contrast_ratio/bogus'])
     assert.equal((await api.request(`/products/orchard/connectors/color/objects/${missing}.md`)).status, 404, missing);
 });
+
+test('PDF Extractor preserves the old object URLs for JSON and Markdown', async () => {
+  const { request, loads } = fixture();
+  for (const format of ['json', 'md']) {
+    const response = await request(path('pdf-catalog', format) + '?ref=docs');
+    assert.equal(response.status, 301);
+    assert.equal(response.headers.get('location'), 'https://query.farm' + path('pdf-extractor', format) + '?ref=docs');
+  }
+  assert.equal(loads(), 0);
+});

@@ -11,7 +11,7 @@ import { workerIcons } from './icons.mjs';
 import { exampleSql, isProbeExample, chooseLeadExample, type ShowcaseQuery } from './example-sql';
 import showcaseFile from './showcase.json';
 import aviation from '../pdf-aviation.generated.json';
-import { pdfSetupSql } from '../pdf-catalog';
+import { pdfSetupSql } from '../pdf-extractor';
 import descriptionOverrides from './descriptions.json';
 import { anchorFor } from '../../lib/orchard/catalog-links';
 import { ORCHARD_RUNTIME, isOrchardProtocol } from '../../lib/orchard/runtime';
@@ -145,7 +145,7 @@ function copyFormatsFor(repo: string, catalog: string): CopyFormat[] {
 // attaches a single bundled fixture, so use the separately verified SQL here.
 const SHOWCASE: Record<string, ShowcaseQuery | string> = {
   ...showcaseFile,
-  'pdf-catalog': {
+  'pdf-extractor': {
     title: 'Inspect the structure of the DOT and NASA reports',
     sql: aviation.queries.structure,
     note: 'Unzip https://query.farm/media/posts/duckdb-pdf-records/aviation.zip and start DuckDB in the extracted folder.',
@@ -275,7 +275,7 @@ const NAME_OVERRIDES: Record<string, string> = {
   rdap: 'RDAP', dmarc: 'DMARC', sitemap: 'XML Sitemaps',
   'overture-maps': 'Overture Maps', asn1: 'ASN.1', bgp: 'BGP', bson: 'BSON', cbor: 'CBOR', cve: 'CVE', disasm: 'Disassembler',
   'kdb-files': 'kdb+ files',
-  'pdf-catalog': 'PDF Catalog',
+  'pdf-extractor': 'PDF Extractor',
   evtx: 'Windows event logs (EVTX)', fhir: 'FHIR', fixedformat: 'Fixed-width files', hl7: 'HL7', ical: 'iCalendar',
   ioc: 'Indicators of compromise', iso20022: 'ISO 20022', libpostal: 'libpostal', llm: 'LLM', mft: 'NTFS MFT',
   netflow: 'NetFlow', nlp: 'NLP', odata: 'OData', ortools: 'OR-Tools', pdf: 'PDF', pe: 'PE executables',
@@ -570,7 +570,7 @@ export function hostingFor(w: Pick<WorkerRecord, 'repo' | 'cloudflare' | 'demo'>
 export const cloudflareInventory = inventoryEntries.filter((e): e is InventoryEntry & { cloudflare: string } => Boolean(e.cloudflare));
 
 function installMethods(w: WorkerRecord, pinned = false): InstallMethod[] {
-  if (w.slug === 'pdf-catalog') {
+  if (w.slug === 'pdf-extractor') {
     const setup = pdfSetupSql(pinned ? w.release?.tag : undefined);
     return [{
       id: 'github', label: 'From GitHub', icon: 'simple-icons:github',
@@ -878,7 +878,7 @@ export function starterQuery(w: { repo: string; slug?: string; example_queries: 
 
 /** The captured result for one of a worker's queries, if there is one. */
 export function sampleResult(w: { repo: string }, sql: string): SampleResult | undefined {
-  if (w.repo === 'vgi-pdf-catalog' && normSql(sql) === normSql(aviation.queries.structure)) {
+  if (w.repo === 'vgi-pdf-extractor' && normSql(sql) === normSql(aviation.queries.structure)) {
     return { ...aviation.results.structure, capturedAt: aviation.capturedAt,
       engine_version: aviation.engine, protocol_version: aviation.protocol, release_tag: `v${aviation.version}` };
   }

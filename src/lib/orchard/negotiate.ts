@@ -62,6 +62,10 @@ export async function onRequestConnectorPage({ request, next, env }: Context) {
   const url = new URL(request.url);
   const slug = url.pathname.match(/^\/products\/orchard\/connectors\/([a-z0-9-]+)\/$/)?.[1];
   if (!slug || !['GET', 'HEAD'].includes(request.method)) return next();
+  if (slug === 'pdf-catalog') {
+    url.pathname = '/products/orchard/connectors/pdf-extractor/';
+    return Response.redirect(url.href, 301);
+  }
   if (prefersMarkdown(request.headers.get('Accept'))) {
     const asset = await env.ASSETS.fetch(new URL(`/products/orchard/connectors/${slug}/index.md`, url));
     if (asset.ok) {

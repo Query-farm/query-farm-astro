@@ -51,6 +51,10 @@ export function createObjectHandler() {
     try { target = parseObjectResourcePath(url.pathname); } catch { target = null; }
     if (!target) return error('not_found', 404);
     const { slug, id, part } = target;
+    if (slug === 'pdf-catalog') {
+      url.pathname = url.pathname.replace('/connectors/pdf-catalog/', '/connectors/pdf-extractor/');
+      return Response.redirect(url.href, 301);
+    }
     const json = target.format === 'json';
     if (part !== undefined && !PART_PATTERN.test(part)) return error('not_found', 404);
     if (id.length > 1000) return error('not_found', 404);

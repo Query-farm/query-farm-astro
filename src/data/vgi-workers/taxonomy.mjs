@@ -128,7 +128,7 @@ export const categories = [
   {
     id: 'documents', group: 'compute', name: 'Documents & media', icon: 'ph:files', tint: 'plum',
     description: 'Extract text, tables and metadata from PDFs, Office files, images, audio and video.',
-    members: 'tika pdf pdf-catalog poi docgen chart image barcode audio media vision',
+    members: 'tika pdf pdf-extractor poi docgen chart image barcode audio media vision',
   },
   {
     id: 'quality', group: 'compute', name: 'Dates, units & validation', icon: 'ph:check-square', tint: 'field',
@@ -187,7 +187,7 @@ export const searchAliases = {
   libpostal: ['address', 'street', 'postcode'],
   geocode: ['reverse geocode', 'city', 'timezone', 'lat lon'],
   conform: ['phone number', 'email', 'IBAN', 'VAT', 'validate'],
-  'pdf-catalog': ['invoice extraction', 'PDF records', 'repeated labels', 'line items', 'PDF tables', 'PDF structure', 'attach PDF', 'OCR'],
+  'pdf-extractor': ['PDF Catalog', 'query PDF tables', 'extract PDF tables', 'invoice extraction', 'PDF records', 'repeated labels', 'line items', 'PDF tables', 'PDF structure', 'attach PDF', 'OCR'],
   'kdb-files': ['kdb+', 'kdb', 'q database', 'splayed tables', 'partitioned HDB', 'tick data'],
   yfinance: ['stocks', 'Yahoo', 'OHLCV', 'quotes', 'tickers'],
   tastytrade: ['brokerage', 'positions', 'options', 'account balances', 'option chains'],

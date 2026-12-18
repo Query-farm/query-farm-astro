@@ -18,8 +18,8 @@ import duckdb
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SLUG = "duckdb-query-pdf-tables"
-URL = "https://github.com/Query-farm/vgi-pdf-catalog/releases/download/v0.2.3/flight-cancellations.zip"
-SHA256 = "caf074de133d2e416ae7e79637a395039343444cf21e9e7c9bdf220a90e5d47d"
+URL = "https://github.com/Query-farm/vgi-pdf-extractor/releases/download/v0.2.4/flight-cancellations.zip"
+SHA256 = "3caf58aa3b5e4222cd547ddeaf849a682d6dbc42a5b8d7e936f7cb3ccea2803d"
 MEDIA = ROOT / "public/media/posts" / SLUG
 
 
@@ -33,7 +33,7 @@ def capture():
             pathlib.Path(name).write_bytes(archive.read(name))
     sql_path = pathlib.Path("flights.sql")
     sql = sql_path.read_text()
-    assert sql.count("github-auto://Query-farm/vgi-pdf-catalog@v0.2.3") == 2
+    assert sql.count("github-auto://Query-farm/vgi-pdf-extractor@v0.2.4") == 2
     sql = re.sub(
         r"read_table\('Table 6A', layout := 'report',\s+validation := 'strict', expected_rows := (\d+)\);",
         r"read_table(\n  'Table 6A', layout := 'report',\n"

@@ -36,6 +36,9 @@ export default defineConfig({
   // Keep local product reviews free of the developer overlay and its background audits.
   devToolbar: { enabled: false },
   site: 'https://query.farm',
+  redirects: {
+    '/products/orchard/connectors/pdf-catalog/': '/products/orchard/connectors/pdf-extractor/',
+  },
   output: 'static',
   // Astro's HTML compressor drops newline-only whitespace at element
   // boundaries, which silently glues prose to inline <a>/<code>/<strong>
@@ -499,6 +502,7 @@ export default defineConfig({
         if (pathname.startsWith('/concepts/')) return false;
         // The report's original preview URL redirects to its published blog post.
         if (pathname === '/research/duckdb-2-release-activity/') return false;
+        if (pathname === '/products/orchard/connectors/pdf-catalog/') return false;
         // Orchard catalog-explorer chunk fragments, fetched on demand by the worker page.
         if (/^\/products\/orchard\/connectors\/[^/]+\/chunks\//.test(pathname)) return false;
         // Match the rendered canonical rules; materially different archives
