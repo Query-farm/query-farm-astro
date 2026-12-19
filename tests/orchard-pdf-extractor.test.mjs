@@ -28,7 +28,7 @@ test('PDF Extractor uses the two verified aviation reports and exposes record di
       assert.equal(worker.release.assets.filter(asset => asset.platform === platform).length, 1);
     }
     const main = worker.schemas.find(s => s.name === 'main');
-    for (const name of ['record_types', 'record_fields', 'record_issues']) {
+    for (const name of ['documents', 'table_index', 'record_types', 'record_fields', 'record_issues']) {
       assert.ok(main.tables.some(t => t.name === name));
     }
     assert.ok(main.functions.some(f => f.name === 'read_records'));
@@ -69,5 +69,37 @@ test('the PDF walkthrough ships the SQL shown on both pages and the captured evi
       assert.ok(mark.x >= 0 && mark.y >= 0);
       assert.ok(mark.x + mark.w <= image.width && mark.y + mark.h <= image.height);
     }
+  }
+});
+
+test('the folder example uses the public release and preserves the verified DOT totals and captions', () => {
+  const folder = JSON.parse(readFileSync('src/data/pdf-folder.generated.json', 'utf8'));
+  const media = 'public/media/posts/duckdb-pdf-records/folder/';
+  assert.deepEqual(folder.rows.map(r => [r.filename, r._page, r.airlines, +r.scheduled, +r.cancelled, r.pct]), [
+    ['december-2024.pdf', 29, 15, 590581, 4151, 0.7],
+    ['january-2025.pdf', 27, 14, 539747, 16312, 3.02],
+  ]);
+  const { release } = JSON.parse(readFileSync('src/data/vgi-workers/catalog/vgi-pdf-extractor.json', 'utf8'));
+  const location = "LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@" + release.tag + "'";
+  assert.ok(folder.setup.includes(location));
+  assert.ok(folder.single.includes(location));
+  assert.match(folder.setup, /ATTACH 'reports' AS flights/);
+  assert.match(folder.setup, /SHOW TABLES FROM flights\.tables/);
+  assert.match(folder.rates, /FROM flights\.tables\.flight_cancellations_by_reporting_operating_carrier/);
+  assert.deepEqual(folder.checks.map(c => [c.filename, c.page, c.total_status, c.checked_columns]),
+    folder.rows.map(r => [r.filename, r._page, 'matched', 'flight_operations_scheduled, flight_operations_cancelled']));
+  const captions = readFileSync(media + 'pdf-extractor.vtt', 'utf8').split('\n')
+    .filter(line => line && line !== 'WEBVTT' && !line.includes('-->'));
+  const script = folder.transcript.join(' ');
+  assert.equal(captions.join(' '), script);
+  assert.match(script, /December 2024/);
+  assert.match(script, /January 2025/);
+  assert.doesNotMatch(script, /\b(?:January\b(?! 2025)|December\b(?! 2024))/i);
+  assert.match(folder.rates, /GROUP BY filename, _page/);
+  assert.ok(folder.duration > 0);
+  for (const article of ['blog/duckdb-pdf-records', 'tutorials/duckdb-query-pdf-tables']) {
+    const mdx = readFileSync('src/content/' + article + '.mdx', 'utf8');
+    assert.match(mdx, /<PdfFolderVideo \/>/);
+    assert.match(mdx, /<PdfFolderSetup \/>/);
   }
 });

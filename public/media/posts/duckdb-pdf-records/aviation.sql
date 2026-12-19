@@ -6,11 +6,11 @@ INSTALL AND LOAD vgi FROM query.farm;
 
 ATTACH 'january.pdf' AS flights (
   TYPE vgi,
-  LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v0.2.4'
+  LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v0.3.0'
 );
 ATTACH 'upsets.pdf' AS safety (
   TYPE vgi,
-  LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v0.2.4'
+  LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v0.3.0'
 );
 
 SELECT 'DOT' AS source, page_count, table_count, pages_without_text

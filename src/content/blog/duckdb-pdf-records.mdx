@@ -1,7 +1,8 @@
 ---
-title: "How to extract tables and repeated records from PDFs with DuckDB"
-description: "Query flight cancellations in a U.S. DOT table, then use repeated labels to count NASA aviation reports. Download both PDFs and run the SQL locally."
+title: "How to query tables and records across multiple PDFs in DuckDB"
+description: "Attach a folder of PDFs to DuckDB, compare flight cancellations across two months and check the printed totals. Then extract repeated NASA reports with SQL."
 pubDate: 2026-12-18
+updatedDate: 2026-12-19
 author: "Query Farm Team"
 tags: ["DuckDB", "PDF", "SQL", "Orchard", "VGI"]
 connectors: ["pdf-extractor"]
@@ -23,15 +24,63 @@ import PdfSetup from '../../components/blog/pdf/PdfSetup.astro';
 import PdfSource from '../../components/blog/pdf/PdfSource.astro';
 import PdfQuery from '../../components/blog/pdf/PdfQuery.astro';
 
-NASA says there are 50 reports in [this collection of aviation safety reports](/media/posts/duckdb-pdf-records/upsets.pdf). A first pass through the PDF finds **100 report headings**. Before you put a number in a story, you need to know what you’re counting.
+import PdfFolderVideo from '../../components/blog/pdf/PdfFolderVideo.astro';
+import PdfFolderSetup from '../../components/blog/pdf/PdfFolderSetup.astro';
+import folder from '../../data/pdf-folder.generated.json';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import PdfMonthlyRates from '../../components/blog/pdf/PdfMonthlyRates.astro';
 
-Imagine you’re the data analyst on a newsroom’s aviation desk. Two reporters have sent you PDFs. One wants to rank airlines by their January cancellation rate. The other wants an index of the NASA reports, with a month and page number for each one. Neither wants to retype hundreds of numbers into a spreadsheet.
+You’re on the data desk at a news organization. Your editor has spotted **16,312 cancelled flights** in the U.S. Department of Transportation’s January 2025 figures. She wants to know how that compares with December 2024. Were more flights cancelled because airlines scheduled more flights, or did the share of cancellations rise?
 
-The first PDF has a grid with column headings. The second has paragraphs interspersed with labels such as “ACN” and “Date”. We’ll use [PDF Extractor](/products/orchard/connectors/pdf-extractor/) to query both layouts in DuckDB. Along the way we’ll use the underlying text and cell positions to check exactly what became a row.
+The figures are in two editions of the *Air Travel Consumer Report*. The table you need moves from page 29 to page 27, and the heading for each column is split across several cells. With [PDF Extractor](/products/orchard/connectors/pdf-extractor/), you can attach the reports to DuckDB and query them with SQL. You don’t need to copy the numbers into a spreadsheet first.
 
-## Open the two source documents
+<PdfFolderVideo />
 
-The [U.S. Department of Transportation report](/media/posts/duckdb-pdf-records/january.pdf) was published in March 2025 and covers January flight cancellations. [NASA’s Aviation Safety Reporting System collection](/media/posts/duckdb-pdf-records/upsets.pdf) is the July 2024 edition on multi-engine turbojet aircraft upsets. The download preserves those editions so the page numbers match.
+We’ll start by attaching a folder in **PDF Extractor 0.3.0**. Once we’ve checked the monthly totals, we’ll [query individual PDFs](#query-individual-pdfs) to rank airlines and investigate a second newsroom puzzle. Why does a NASA collection of 50 reports contain 100 report headings?
+
+## Attach a folder of PDFs to DuckDB
+
+The U.S. Department of Transportation (DOT) publishes these reports after the month they cover. The [February 2025 issue](https://rosap.ntl.bts.gov/view/dot/82026/dot_82026_DS1.pdf#page=29) covers December 2024 flights. The [March 2025 issue](/media/posts/duckdb-pdf-records/january.pdf#page=27) covers January 2025. We named the files `december-2024.pdf` and `january-2025.pdf` for the months the flights were scheduled.
+
+Only those two files belong in the `reports` folder. The worker looks for a table it can identify and validate in **every** file. We’ll use the NASA PDF separately, so it sits one level up.
+
+<PdfFolderSetup />
+
+`SHOW TABLES` finds one shared table. Its name ends in `operating_carrier` because that’s how the DOT labels the airline responsible for operating the flight. The marketing carrier that sold the ticket may be a different company.
+
+## Compare flight cancellation rates across both PDFs
+
+The worker joins the stacked headings and records the source PDF in `filename` and its page number in `_page` for each row. Group by those two columns and divide the total cancellations by the total scheduled flights. This gives each flight equal weight. Averaging airline percentages would give a small regional airline as much weight as a major carrier.
+
+<CodeBlock title="Calculate the rate for each report" code={folder.rates} tryable={false} />
+
+<PdfMonthlyRates />
+
+**The cancellation rate more than quadrupled**, even as the number of scheduled flights fell. The list of airlines changed too. These are totals for the operators in each report. To compare only airlines that appeared in both months, [join the two reports by airline](/tutorials/duckdb-query-pdf-tables/#join-two-pdfs-even-when-the-page-moves).
+
+### Verify the printed totals
+
+An easy mistake here is to include the bottom line as if it were another airline. That doubles both counts and leaves the percentage looking perfectly plausible. Before sending the figures to your editor, check which numbers the worker compared with the printed totals.
+
+<CodeBlock title="Inspect the evidence for Table 6A" code={folder.audit} tryable={false} />
+
+For both files, `layout` is `report` and `total_status` is `matched`. The two measures in `checked_columns` are scheduled and cancelled flights. The worker excluded the printed summaries from the 29 detail rows. Open each `viewer_url` to check the blue row yourself. The DOT prints the January 2025 rate as 3.0% because it rounds to one decimal place.
+
+What happened to all the other grids? The worker withholds a shared name when a caption is ambiguous, columns differ between files, or a check fails. A high confidence label describes the evidence for the match. It can’t tell you whether every table in the PDF was detected.
+
+<CodeBlock title="Find the cancellation tables that need review" code={folder.review} tryable={false} />
+
+For example, the marketing carrier table on page 26 of the January 2025 report has incomplete or repeated headings. You can still inspect its original cells by attaching that PDF separately. If you already know the page, PDF Extractor can also infer a layout for a single table.
+
+<CodeBlock title="Check January 2025 alone with automatic layout selection" code={folder.single + '\n\n' + folder.auto} tryable={false} />
+
+That returns 14 airlines and 16,312 cancellations. For a larger report, specifying the page lets the worker read that page without first scanning the full document.
+
+## Query individual PDFs
+
+Now the editor wants to know which airline cancelled the biggest share of its schedule in January 2025. A second reporter wants a dated index of [NASA’s aviation safety reports](/media/posts/duckdb-pdf-records/upsets.pdf). That collection has repeated labels and paragraphs instead of a grid.
+
+If you followed the folder example, close DuckDB with `.quit` and start a fresh session in the folder from the download below. This time `flights` refers to the January 2025 PDF alone.
 
 <PdfSetup />
 
@@ -45,7 +94,7 @@ The DOT file contains 84 detected grids. NASA’s 137 pages have text but no det
 
 ## Extract a table and rank airlines by cancellations
 
-The reporter wants the airline that operated each flight. A ticket might carry a different airline’s name. The DOT publishes both breakdowns on adjacent pages, so picking the first table that mentions cancellations would answer the wrong question.
+This time we’ll choose the layout explicitly. Search the January 2025 report for both cancellation tables so we can verify which one counts flights by operator.
 
 <PdfQuery step="find" title="Find the cancellation tables" />
 
@@ -61,7 +110,7 @@ The report layout joins the header fragments into column names. The small footno
 
 ### Check the summary row
 
-The bottom of the table gives us an independent check. Accidentally including that line would double both counts and leave the overall percentage looking perfectly plausible.
+We can reproduce the January 2025 total from our folder query by adding up the individual airline rows and comparing the two counts with the printed summary.
 
 <PdfQuery step="check" title="Compare the 14 rows with the printed totals" />
 
@@ -75,7 +124,7 @@ The two `viewer_url` values point to [page 27](/media/posts/duckdb-pdf-records/j
 
 ## Extract repeated records from the NASA report
 
-Now for the second reporter’s assignment. Each submission has an accession number, printed as **ACN**. Before guessing a table name, ask which patterns the connector recognized.
+The July 2024 edition of NASA’s Aviation Safety Reporting System collection covers multi-engine turbojet aircraft upsets. Its cover lists 50 reports. Each submission has an accession number, printed as **ACN**. Before guessing a table name, ask which patterns the connector recognized.
 
 <PdfQuery step="kinds" title="Discover repeated headings" />
 

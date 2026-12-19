@@ -22,7 +22,7 @@ SOURCES = {
     "upsets.pdf": ("https://asrs.arc.nasa.gov/docs/rpsts/upsets.pdf",
                    "f9fb8340d71e4237f03843956e800be728b7a7f623b8b6cc9bb0a7b6890a78a6"),
 }
-VERSION = "0.2.4"
+VERSION = "0.3.0"
 LOCATION = f"github-auto://Query-farm/vgi-pdf-extractor@v{VERSION}"
 SETUP = f"""CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
 INSTALL AND LOAD vgi FROM query.farm;
