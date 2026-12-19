@@ -1,5 +1,17 @@
 import { test, expect } from '@playwright/test';
 
+test('the skill installer is visible on arrival on desktop and mobile', async ({ page }) => {
+  await page.goto('/vgi/build-with-an-agent/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Build a VGI worker');
+  for (const [width, height] of [[1280, 800], [390, 844], [320, 740]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.getByRole('heading', { name: 'Install the vgi-worker skill' })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Copy skill installation command' })).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('[data-install-command]')).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test('requests are ready immediately and agent choice only changes installation', async ({ page }) => {
   await page.goto('/vgi/build-with-an-agent/');
   const quickstart = page.locator('[data-agent-quickstart]');
@@ -74,7 +86,6 @@ test('mobile layout keeps installation, language guidance, and requests usable',
 
 test('newcomers and extension developers get distinct introductions', async ({ page }) => {
   await page.goto('/vgi/build-with-an-agent/');
-  await expect(page.getByRole('heading', { level:1 })).toContainText('Connect anything');
   const newcomer = page.getByRole('tab', { name:'New to database extensions?' });
   await expect(newcomer).toHaveAttribute('aria-selected','true');
   await expect(page.locator('#intro-new')).toContainText('An extension adds capabilities');
