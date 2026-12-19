@@ -1,0 +1,121 @@
+---
+title: "Build a DuckDB extension without writing C++"
+description: "Check campaign links with Node’s URL parser from a DuckDB query. Use an agent to build a TypeScript scalar function, then catch a bad port and a misleading URL."
+pubDate: "2026-12-19"
+author: "Query Farm Team"
+tags: ["DuckDB", "Agent skills", "TypeScript", "VGI", "URLs", "SQL"]
+extensions: ["vgi"]
+outcome: "Build a TypeScript worker for the VGI extension and flag three campaign links for review."
+prerequisites: ["DuckDB CLI 2.0.1", "Node.js 24+ with npm", "For the build prompt, a coding agent with skill support"]
+category: "clean-match"
+technologies: ["duckdb", "vgi", "agent-skills"]
+estimatedMinutes: 5
+level: "Intermediate"
+runtime: "native"
+showLeadVisual: false
+heroImage: "/media/agent-tutorials/duckdb-without-cpp.jpg"
+heroImageAlt: "Build a DuckDB extension without writing C++ — Which ad links actually reach the shop?"
+nextStep:
+  title: "Turn one file into many rows"
+  pitch: "A scalar function returns one answer per input. Use a Rust table function to inspect every file in a design ZIP."
+  href: "/tutorials/duckdb-rust-table-function/"
+  cta: "Inspect the ZIP"
+---
+
+import AgentDemo from '../../components/tutorials/AgentDemo.astro';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import TutorialResult from '../../components/tutorials/TutorialResult.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+
+Five ads go live tomorrow. The campaign page sits at `https://shop.example/offers/`. Every link on it should lead directly to the same shop. Would you approve `/sale`? What about `https://ads.example/?to=shop.example`?
+
+Searching for the text `shop.example` gets **both decisions wrong**. The first link goes to the shop. The second goes to a different site that happens to mention the shop.
+
+## Give DuckDB a browser’s URL parser
+
+Node’s `URL` class can resolve the first link against the campaign page. Its `origin` property gives us the scheme, host and any nondefault port. We can use that same parser in a DuckDB query, with no requests to the advertised sites.
+
+DuckDB loads the [VGI extension](/vgi/getting-started/) once per session. The file you write is `worker.ts`. It runs in a separate Node process, receives a batch of links and sends back one origin per row. When the campaign moves to a different shop, edit that file and restart the worker. The installed extension stays the same.
+
+## Ask your agent to build the function
+
+Start in an empty project. The two decisions above give the agent a test for its implementation.
+
+<AgentDemo slug="duckdb-without-cpp" prompt={`Use the vgi-worker skill to build a local TypeScript worker for Node.js 24+ and stock DuckDB 2.0.1. Expose links.main.web_origin(link VARCHAR) returning VARCHAR. Resolve links with new URL(link, "https://shop.example/offers/") and return the origin for HTTP or HTTPS. Return SQL NULL for missing, blank, malformed and non-web links. Make no network requests to the links.
+
+Verify in DuckDB that /sale and https://SHOP.example:443/cart both return https://shop.example. Keep port 8443 in //shop.example:8443/deals. For https://ads.example/?to=shop.example return https://ads.example. Test NULL, whitespace, mailto and https://[bad too. Give me the local launch and ATTACH commands, a repeatable SQL test and the actual results. Do not deploy.`} />
+
+## Run the reference worker
+
+If you built your own, use the agent’s setup and `ATTACH` statements and continue with the five ads. To reproduce our run, <a href="/tutorials/duckdb-without-cpp/link-audit.zip" download="link-audit.zip" data-tutorial-download="reference">download the TypeScript example</a> and run these commands from the download directory. The archive includes the source, dependency lock and a `run.sql` file with nine checks.
+
+<CodeBlock title="Terminal · macOS or Linux" lang="bash" tryable={false} code={`unzip link-audit.zip
+cd link-audit
+npm ci --ignore-scripts
+duckdb`} />
+
+Here’s the decision inside `worker.ts`. A blank string would otherwise resolve to the campaign page itself and look like a valid ad.
+
+<CodeBlock title="TypeScript · inside the worker" lang="typescript" tryable={false} code={`function webOrigin(value: string | null): string | null {
+  if (!value?.trim()) return null;
+  try {
+    const url = new URL(value, "https://shop.example/offers/");
+    if (url.protocol === "https:" || url.protocol === "http:") return url.origin;
+  } catch {
+    // A malformed link should not abort the whole import.
+  }
+  return null;
+}`} />
+
+In DuckDB, attach the worker from the directory containing `worker.ts`. The install needs internet access. The link audit runs locally.
+
+<CodeBlock title="DuckDB · start Node" tryable={false} code={`CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD vgi FROM query.farm;
+ATTACH 'links' (TYPE vgi, LOCATION 'launch:node worker.ts');`} />
+
+## Check the five ads
+
+Use the same DuckDB session for each query. These fictional placements all appear on the campaign page.
+
+<CodeBlock title="DuckDB · sample placements" tryable={false} code={`CREATE OR REPLACE TEMP TABLE ads AS
+FROM (VALUES
+  ('banner',  '/sale'),
+  ('email',   'https://SHOP.example:443/cart'),
+  ('flyer',   '//shop.example:8443/deals'),
+  ('partner', 'https://ads.example/?to=shop.example'),
+  ('poster',  'https://[bad')
+) AS t(ad, link);`} />
+
+<CodeBlock title="DuckDB · resolve each link" tryable={false} code={`SELECT ad, links.main.web_origin(link) AS origin
+FROM ads
+ORDER BY ad;`} />
+
+<TutorialResult label="DuckDB · parsed origins" columns={["ad", "origin"]} rows={[
+  ["banner", "https://shop.example"],
+  ["email", "https://shop.example"],
+  ["flyer", "https://shop.example:8443"],
+  ["partner", "https://ads.example"],
+  ["poster", null]
+]} />
+
+The email link passes. The parser lowercases the host and drops the default HTTPS port, 443. The flyer keeps port 8443, so it points to a different origin. The partner URL may redirect later, but its first destination is `ads.example`. The poster URL failed to parse.
+
+## Keep the broken link in the review queue
+
+A filter like `origin <> 'https://shop.example'` would quietly drop the poster. Comparing a missing value this way produces `NULL`, and a `WHERE` clause keeps only true results. Use `IS DISTINCT FROM` to include that row.
+
+<CodeBlock title="DuckDB · links to review" tryable={false} code={`SELECT ad, link
+FROM ads
+WHERE links.main.web_origin(link)
+      IS DISTINCT FROM 'https://shop.example'
+ORDER BY ad;`} />
+
+<TutorialResult label="Send these three back to the campaign team" columns={["ad", "link"]} rows={[
+  ["flyer", "//shop.example:8443/deals"],
+  ["partner", "https://ads.example/?to=shop.example"],
+  ["poster", "https://[bad"]
+]} />
+
+Try changing the flyer’s port to `443`. It should leave the queue. To use this check for your own campaign, change the worker’s base URL and the expected SQL origin together, then restart the worker. A matching origin tells you where a link points. Checking whether the page exists or follows a redirect takes a separate request.
+
+<TutorialTracking post="duckdb-without-cpp" />

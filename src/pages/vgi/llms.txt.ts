@@ -1,4 +1,5 @@
 import { getCollection } from 'astro:content';
+import agentTutorials from '../../data/agent-tutorials.json';
 import { CONCEPTS, LANGUAGES } from '../../lib/vgi-docs';
 import { queryFarmSetupSql } from '../../data/query-farm-repository';
 import { ORCHARD_RUNTIME } from '../../lib/orchard/runtime';
@@ -22,6 +23,7 @@ export async function GET() {
     '## Build with a coding agent', '',
     'For a new worker, ask the developer to choose Python, TypeScript, Go, Rust, Java, or C# unless they already specified a language. Preserve the language of existing projects.', '',
     `- [Agent quickstart](${origin}/vgi/build-with-an-agent/): Install the portable skill, choose a language, and build and test a worker locally.`,
+    ...Object.entries(agentTutorials).map(([slug, lesson]) => `- [${lesson.title}](${origin}/tutorials/${slug}/) — ${lesson.question}`),
     `- [Worked photo-catalog example](${origin}/vgi/photo-catalog-with-an-agent/): Follow a tested two-turn conversation, download the sample inputs or generated worker, and reproduce the SQL results.`,
     '- [VGI skills](https://github.com/Query-farm/vgi-skills): Versioned language recipes, SQL verification helpers, packaging, and fresh-session evaluations.',
     `- [Test a Python worker](${origin}/vgi/docs/python/how-to/testing/)`,

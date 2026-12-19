@@ -1,0 +1,124 @@
+---
+title: "Make your existing Python library callable from SQL"
+description: "Wrap Python’s phonenumbers library in a DuckDB SQL function with a coding agent. Find duplicate numbers across countries and keep extensions out of the match."
+pubDate: "2026-12-19"
+tags: ["DuckDB", "SQL", "Python", "VGI", "Agent skills", "Data cleaning", "Deduplication"]
+extensions: ["vgi"]
+outcome: "Find two pairs of matching phone numbers and separate three contacts that need a closer look."
+prerequisites: ["Basic SQL", "uv with Python 3.14 available", "Node.js with npx and a coding agent for the optional build"]
+category: "clean-match"
+technologies: ["duckdb", "vgi", "agent-skills"]
+estimatedMinutes: 7
+level: "Intermediate"
+runtime: "native"
+showLeadVisual: false
+heroImage: "/media/agent-tutorials/duckdb-python-library.jpg"
+heroImageAlt: "Make your existing Python library callable from SQL — Do these numbers ring the same phone?"
+nextStep:
+  title: "Bring your own rule into DuckDB"
+  pitch: "Use a TypeScript shipping function from the checkout app to find orders that lose money."
+  href: "/tutorials/duckdb-business-rules/"
+  cta: "Check the shipping margins"
+---
+
+import AgentDemo from '../../components/tutorials/AgentDemo.astro';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import TutorialResult from '../../components/tutorials/TutorialResult.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+
+A London office appears twice in your contacts. The local team entered `020 7946 0123`. A colleague in Chicago saved `+44 20 7946 0123`. Removing the punctuation still leaves two different strings.
+
+Then you spot a third entry, `020 7946 0123 ext. 21`. You want to catch the duplicate without burying a direct line in a switchboard record.
+
+## Give the agent a matching rule
+
+Python’s [phonenumbers library](https://github.com/daviddrysdale/python-phonenumbers) understands local dialing conventions. We’ll use it to turn a valid phone number into a matching key in **E.164** format, a plus sign followed by a country calling code and the national number. An extension won’t fit in that key, so we’ll send those rows for review.
+
+A [VGI worker](/vgi/building-a-worker/) is a separate program DuckDB can call from SQL. Here it takes two text columns and returns one. Ask your agent to build it in an empty folder, or skip to the [working Python file](#attach-the-python-file) to follow along without an agent.
+
+<AgentDemo slug="duckdb-python-library" prompt={`Use the vgi-worker skill to build a local Python 3.14 worker. Expose phones.main.e164(raw VARCHAR, region VARCHAR) in DuckDB. Use phonenumbers 9.0.45 to parse the number with its default two-letter region. Return E.164 text for valid numbers only. Return SQL NULL for missing or invalid numbers and extensions. Accept + international numbers even when the region is NULL.
+
+Test that '020 7946 0123' with GB and '+44 20 7946 0123' with US both give '+442079460123'. The local form with US must give NULL.
+
+Test a number with ext. 21 and a batch of 10,000 rows. Run the SQL in stock DuckDB 2.0.1 and give me the exact ATTACH. Keep all processing local.`} />
+
+## Attach the Python file
+
+If you built your own worker, use the agent’s startup and `ATTACH` instructions, then go to [the seven contacts](#check-the-seven-contacts).
+
+For the reference version, <a href="/tutorials/duckdb-python-library/phones.py" download="phones.py" data-tutorial-download="reference">download phones.py</a> into an empty folder. You can inspect the whole worker in that file. Its `match_key` function checks `number.extension` before formatting, when the extension is still available.
+
+<CodeBlock title="Python · inside phones.py" lang="python" tryable={false} code={`def match_key(raw: str | None, region: str | None) -> str | None:
+    if not raw:
+        return None
+    try:
+        number = phone.parse(raw, region)
+    except phone.NumberParseException:
+        return None
+    # Formatting as E.164 would silently discard the extension.
+    if number.extension or not phone.is_valid_number(number):
+        return None
+    return phone.format_number(number, phone.PhoneNumberFormat.E164)`} />
+
+Open a terminal in that folder. [uv](https://docs.astral.sh/uv/getting-started/installation/) runs the DuckDB CLI and resolves the worker’s Python dependencies on first use.
+
+<CodeBlock title="Terminal" lang="bash" tryable={false} code={`uvx duckdb-cli==2.0.1`} />
+
+<CodeBlock title="DuckDB · start the local worker" tryable={false} code={`CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD vgi FROM query.farm;
+ATTACH 'phones' AS phones
+  (TYPE vgi, LOCATION 'uv run phones.py');`} />
+
+Leave this DuckDB session open for the rest of the tutorial. The query sends batches of values to the local Python process. You can now run new queries against the same function with the agent closed.
+
+## Check the seven contacts
+
+Each row carries the region that the person entering the number assumed. Keep the raw number as text so the initial zero survives.
+
+<CodeBlock title="DuckDB · sample contacts" tryable={false} code={`CREATE TEMP TABLE contacts AS
+SELECT * FROM (VALUES
+  (11, '020 7946 0123',         'GB'),
+  (12, '+44 20 7946 0123',      'US'),
+  (13, '020 7946 0123 ext. 21', 'GB'),
+  (14, '020 7946 0123',         'US'),
+  (15, NULL,                    'US'),
+  (16, '(202) 555-0142',        'US'),
+  (17, '+1 202 555 0142',       NULL)
+) AS t(id, raw, region);
+
+SELECT id, raw, region,
+       phones.main.e164(raw, region) AS dial_key
+FROM contacts
+ORDER BY id;`} />
+
+<TutorialResult columns={['id', 'raw', 'region', 'dial_key']} rows={[[11, '020 7946 0123', 'GB', '+442079460123'], [12, '+44 20 7946 0123', 'US', '+442079460123'], [13, '020 7946 0123 ext. 21', 'GB', null], [14, '020 7946 0123', 'US', null], [15, null, 'US', null], [16, '(202) 555-0142', 'US', '+12025550142'], [17, '+1 202 555 0142', null, '+12025550142']]} />
+
+Look at **11 and 14**. The same digits parse as a London number under `GB` and fail validation under `US`. Row 12 carries its own country calling code, so the US default doesn’t change the result. Row 17 needs no default at all.
+
+## Find the matching pairs
+
+Only group rows with a usable key. Otherwise `GROUP BY` puts all three missing keys in one group, and `HAVING count(*) > 1` lets that spurious match through.
+
+<CodeBlock title="DuckDB · duplicate candidates" tryable={false} code={`WITH keyed AS (
+  SELECT id, phones.main.e164(raw, region) AS dial_key
+  FROM contacts
+)
+SELECT dial_key,
+       string_agg(id::VARCHAR, ', ' ORDER BY id) AS ids
+FROM keyed
+WHERE dial_key IS NOT NULL
+GROUP BY dial_key
+HAVING count(*) > 1
+ORDER BY dial_key;`} />
+
+<TutorialResult columns={['dial_key', 'ids']} rows={[['+12025550142', '16, 17'], ['+442079460123', '11, 12']]} />
+
+A shared number is a reason to compare records. Two people may still share a desk phone, and the library can’t tell you who answers it.
+
+## Try the change that breaks the match
+
+Remove `WHERE dial_key IS NOT NULL` and run the query again. The extra group contains **13, 14 and 15**. One contact has an extension, one has a questionable region, and one has no number at all. Those three rows need three different fixes.
+
+For a real import, retain the original values alongside the matching key. If a reviewer needs an explanation for every missing key, ask the agent to add a second function that reports the reason and test it against these three rows.
+
+<TutorialTracking post="duckdb-python-library" />

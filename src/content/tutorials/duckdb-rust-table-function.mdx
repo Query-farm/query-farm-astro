@@ -1,0 +1,132 @@
+---
+title: "Build a Rust-powered DuckDB table function with one prompt"
+description: "Inspect a ZIP from DuckDB without extracting its files. Build a Rust table function with your coding agent and find the design file that made the archive too large."
+pubDate: "2026-12-19"
+author: "Query Farm Team"
+tags: ["DuckDB", "Rust", "VGI", "Agent skills", "ZIP", "Table functions"]
+extensions: ["vgi"]
+outcome: "Read a ZIP directory into DuckDB, rank the files by compressed size and test a Rust worker across multiple batches."
+prerequisites: ["DuckDB CLI 2.0.1", "Rust 1.97+ with Cargo", "For the build prompt, a coding agent with skill support and npx"]
+category: "files-formats"
+technologies: ["duckdb", "vgi", "agent-skills", "arrow"]
+estimatedMinutes: 6
+level: "Intermediate"
+runtime: "native"
+showLeadVisual: false
+heroImage: "/media/agent-tutorials/duckdb-rust-table-function.jpg"
+heroImageAlt: "Build a Rust-powered DuckDB table function with one prompt — What made this design ZIP so big?"
+nextStep:
+  title: "Read the design documents"
+  pitch: "Once you know which files to keep, try querying the tables inside two real PDF reports."
+  href: "/tutorials/duckdb-query-pdf-tables/"
+  cta: "Query PDF tables"
+---
+
+import AgentDemo from '../../components/tutorials/AgentDemo.astro';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import TutorialResult from '../../components/tutorials/TutorialResult.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+
+Your print shop needs a poster PDF and a CSV of product details. Somehow the designer’s ZIP also contains the editable artwork. The CSV is the biggest file by far. Would dropping it make much difference to the upload?
+
+We can answer that with one query and leave the archive intact. Each ZIP keeps a **central directory** with an entry’s name, original size and compressed size. Rust can read those records. DuckDB can sort them and add them up.
+
+## Ask for one row per file
+
+A scalar function gives you a value per input. Here a single input, `handoff.zip`, has several files to report, so we want a **table function** we can call in `FROM`. The [VGI extension](/vgi/getting-started/) lets DuckDB launch the Rust program as a local worker.
+
+<a href="/tutorials/duckdb-rust-table-function/zip-audit.zip" download="zip-audit.zip" data-tutorial-download="reference">Download the compact Rust project and test archives</a>. Unzip the outer project only. Leave the three ZIPs inside it intact. The design files contain placeholder bytes so everyone gets exactly the same sizes.
+
+For the agent build, copy `handoff.zip`, `empty.zip` and `many.zip` from the download into an otherwise empty directory. Start there with this prompt. To try the finished worker directly, skip to the build commands below.
+
+<AgentDemo slug="duckdb-rust-table-function" prompt={`Use the vgi-worker skill to build one local Rust table function for stock DuckDB 2.0.1. Expose parcel.main.entries(path VARCHAR) with entry VARCHAR, raw_bytes UBIGINT and packed_bytes UBIGINT. Use the zip crate to read central directory metadata only. Skip directory entries and never extract any files. Run as a local subprocess, emitting at most 1,024 rows per Arrow batch. Report unreadable or invalid archives as SQL errors.
+
+Use the three ZIPs in this folder. Verify in DuckDB that handoff.zip has three files, empty.zip has zero rows and many.zip has exactly 2,049 distinct file names with no repeats. Rank the handoff files by packed_bytes and show how many packed bytes would remain without source/poster.psd. Leave the build command, ATTACH statement, repeatable SQL checks and their results. Do not deploy.`} />
+
+## What the prompt produced
+
+We gave Codex the three ZIPs and the worker skill in a fresh directory. The prompt above asks for one function. Codex built it in `parcel-worker/src/entries.rs` and wrote `check.sql` to exercise it in DuckDB. The key decision is where to keep the cursor. If the worker resets it on each batch, the first 1,024 files can look right and the rest of the report can be wrong.
+
+<a href="/tutorials/duckdb-rust-table-function/parcel-run.zip" download="parcel-run.zip" data-tutorial-download="agent_run">Download the Codex run</a> to inspect the prompt, Rust source, dependency lock, SQL and saved results. The full build uses the Rust starter. The smaller `zip-audit` project above isolates the same idea in one source file.
+
+<details>
+  <summary>Replay the Codex build and check its six results</summary>
+
+  Unzip `parcel-run.zip` and run these commands from the folder containing `parcel-run`. Keep the three archives one level above the worker.
+
+  <CodeBlock title="Terminal · replay the full build" lang="bash" tryable={false} code={`cd parcel-run/parcel-worker
+cargo build --locked --release --bin vgi-parcel-worker
+duckdb -batch -bail < check.sql`} />
+
+  Compare your output with `results.txt`. In `verification.json`, DuckDB 2.0.1 checked the column types, total size, ranking, remaining bytes, empty archive and batch boundary. The last check returned 2,049 files, 2,049 distinct names and zero repeats. See `error-results.txt` for the separate tests of invalid inputs.
+</details>
+
+## Start the local worker
+
+If you built your own worker, use your agent’s build and `ATTACH` commands, then skip to [ranking the entries](#rank-the-entries-by-their-cost-inside-the-zip). For the compact version, begin in the unpacked `zip-audit` directory. The first Cargo build downloads and compiles dependencies including Apache Arrow, so allow extra time.
+
+<CodeBlock title="Terminal · macOS or Linux" lang="bash" tryable={false} code={`cargo build --locked
+duckdb`} />
+
+Run the following in the DuckDB CLI. The relative paths in this example assume you started the CLI in the directory that holds `Cargo.toml` and the three test archives.
+
+<CodeBlock title="DuckDB · attach the reference build" tryable={false} code={`CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD vgi FROM query.farm;
+ATTACH 'parcel' (TYPE vgi, LOCATION './target/debug/zip-audit');`} />
+
+## Rank the entries by their cost inside the ZIP
+
+<CodeBlock title="DuckDB · file sizes in bytes" tryable={false} code={`SELECT entry, raw_bytes, packed_bytes
+FROM parcel.main.entries('handoff.zip')
+ORDER BY packed_bytes DESC;`} />
+
+<TutorialResult label="DuckDB · handoff.zip" columns={["entry", "raw_bytes", "packed_bytes"]} rows={[
+  ["source/poster.psd", 248832, 248832],
+  ["print/poster.pdf", 24576, 24576],
+  ["details.csv", 660011, 1318]
+]} />
+
+The CSV has 60,000 identical product rows. They compress to just **1,318 bytes**, including the header. The archive stores the two design files uncompressed. The source artwork alone takes up about 91% of the packed file data.
+
+What would we send if we kept only the files the printer requested?
+
+<CodeBlock title="DuckDB · estimate the new payload" tryable={false} code={`SELECT sum(packed_bytes) AS remaining_bytes
+FROM parcel.main.entries('handoff.zip')
+WHERE entry <> 'source/poster.psd';`} />
+
+<TutorialResult label="Packed file data for the printer" columns={["remaining_bytes"]} rows={[[25894]]} />
+
+The PDF and CSV together take up 25,894 bytes at their current compression settings. A rebuilt ZIP also needs space for file headers and the central directory. The query estimates the payload and leaves your original archive untouched.
+
+## Check where Rust hands rows to DuckDB
+
+In the compact project, open `src/main.rs`. The `on_bind` method declares the three output columns so DuckDB can plan the query. The `producer` method opens the archive once per scan. Inside `next_batch`, the cursor remembers which entry to visit next.
+
+<CodeBlock title="Rust · inside next_batch" lang="rust" tryable={false} code={`while self.next < self.archive.len() && names.len() < 1024 {
+    let entry = self.archive.by_index_data(self.next).map_err(fail)?;
+    self.next += 1;
+    if entry.is_dir() {
+        continue;
+    }
+    names.push(entry.name().map_err(fail)?.into_owned());
+    raw.push(entry.size());
+    packed.push(entry.compressed_size());
+}`} />
+
+The position advances even when the entry is a directory. That matters here because `source/` has its own record. The worker turns the three vectors into one Arrow batch and returns `None` when it has no more rows.
+
+## Catch an early stop
+
+Three rows can’t tell you whether the worker stops after its first batch. The second test archive has enough entries to fill two batches and put **one last file** in a third.
+
+<CodeBlock title="DuckDB · test the boundaries" tryable={false} code={`SELECT count(*) AS files, count(DISTINCT entry) AS distinct_files
+FROM parcel.main.entries('many.zip');
+
+SELECT count(*) AS files
+FROM parcel.main.entries('empty.zip');`} />
+
+Both counts for `many.zip` should be 2,049. If you see 2,048, the final partial batch went missing. The empty archive should produce zero rows. Try passing `'Cargo.toml'` instead of `'empty.zip'`. An invalid ZIP should produce an error so it can’t be mistaken for an empty one.
+
+To repeat the checks after changing the worker, rebuild it and run `duckdb -bail :memory: < run.sql` from the reference project directory.
+
+<TutorialTracking post="duckdb-rust-table-function" />

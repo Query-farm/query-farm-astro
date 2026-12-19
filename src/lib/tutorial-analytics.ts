@@ -12,7 +12,15 @@ export function installTutorialTracking(article: HTMLElement, post: string): () 
     const example = copy?.closest<HTMLElement>('[data-article-example]');
     if (example) emit('tutorial_copy', { example_id: example.dataset.articleExample ?? '' });
   };
+  const copied = (event: Event) => {
+    if (!(event.target instanceof HTMLElement)) return;
+    const action = event.target.dataset.agentCopy;
+    if (action === 'install' || action === 'prompt') {
+      emit('tutorial_copy', { example_id: `agent_${action}` });
+    }
+  };
   article.addEventListener('click', click);
+  article.addEventListener('agent-copied', copied);
 
   // Read progress is qualified by visible time. Reaching the end quickly
   // does not imply completion, and a hidden tab does not accrue time.
@@ -44,6 +52,7 @@ export function installTutorialTracking(article: HTMLElement, post: string): () 
   const dispose = () => {
     clearInterval(timer);
     article.removeEventListener('click', click);
+    article.removeEventListener('agent-copied', copied);
     document.removeEventListener('visibilitychange', tick);
     window.removeEventListener('pagehide', dispose);
   };

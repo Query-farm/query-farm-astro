@@ -1,0 +1,116 @@
+---
+title: "Give Codex access to hundreds of SQL connectors"
+description: "Use the Orchard skill to find a local OR-Tools solver. Assign three photographers to three stages with SQL and cut their total walk from 24 minutes to 11."
+pubDate: "2026-12-19"
+author: "Query Farm Team"
+tags: ["DuckDB", "Codex", "Agent skills", "Orchard", "VGI", "OR-Tools", "Optimization"]
+extensions: ["vgi"]
+connectors: ["ortools"]
+outcome: "Ask Codex to find a released connector, run it locally and verify the best one-to-one assignment by hand."
+prerequisites: ["Codex and npx for the skill", "DuckDB CLI 2.0.1", "Git and uv on your PATH"]
+category: "connect-sources"
+technologies: ["duckdb", "vgi", "agent-skills"]
+estimatedMinutes: 6
+level: "Beginner"
+runtime: "native"
+showLeadVisual: false
+heroImage: "/media/agent-tutorials/duckdb-connectors-codex.jpg"
+heroImageAlt: "Give Codex access to hundreds of SQL connectors — Can the festival crew spend less time walking?"
+nextStep:
+  title: "Bring your own data source"
+  pitch: "If your team needs a custom integration, give Claude Code the API contract and a test case. Join the results to a local CSV."
+  href: "/tutorials/duckdb-api-claude-code/"
+  cta: "Build a REST API worker"
+---
+
+import AgentDemo from '../../components/tutorials/AgentDemo.astro';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import TutorialResult from '../../components/tutorials/TutorialResult.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+
+Three bands start at the same time. You’ve got one photographer per stage, and two of them are heading to the Pier. Who should change course?
+
+<TutorialResult label="Minutes on foot from each photographer’s current location" columns={["Photographer", "Pier", "Hall", "Park"]} rows={[
+  ["Ada", 3, 4, 24],
+  ["Bea", 5, 19, 18],
+  ["Cam", 9, 14, 2]
+]} />
+
+Take the shortest walk available each time. Cam gets Park in two minutes, Ada gets Pier in three, and Bea is left with a 19-minute walk to Hall. That’s **24 minutes** of walking. Can the crew do better?
+
+## Give Codex the problem
+
+[Orchard](/products/orchard/) lists hundreds of connectors. Some fetch data, while others run calculations on data you supply. The Orchard skill lets Codex search those listings, check the actual SQL arguments and run a released connector. Give it the table above and the rule that each photographer must cover a different stage.
+
+<AgentDemo slug="duckdb-connectors-codex" skill="orchard" prompt={`Use the orchard skill to search for a released DuckDB connector that solves a minimum-cost one-to-one assignment. Run it locally in DuckDB 2.0.1. No API keys or hosted services. Use an existing connector and check its published SQL signature and VGI protocol before running it.
+
+Assign Ada, Bea and Cam to Pier, Hall and Park. Each stage needs one photographer. Walking times in minutes to Pier, Hall, Park respectively are Ada (3, 4, 24), Bea (5, 19, 18) and Cam (9, 14, 2). Minimize the sum of walking times.
+
+Show the connector name and release, install and ATTACH statements, SQL and actual result with names, minutes and solver status. Check that everyone appears once and all three stages are covered. Compare the total with choosing the shortest available walk first.`} />
+
+## Check the connector Codex found
+
+Look for a function that accepts a cost for each possible pairing and returns one assignment per person. An independent minimum for each photographer would put both Ada and Bea at Pier.
+
+This run uses [OR-Tools Optimization](/products/orchard/connectors/ortools/), release `v0.5.0`. Its `solve_assignment` table function returns the chosen pairs as rows. The solver runs locally. Initial setup downloads the extension, worker and dependencies.
+
+To reproduce the run, <a href="/tutorials/duckdb-connectors-codex/festival.sql" download="festival.sql" data-tutorial-download="reference">download the festival SQL</a> and run `duckdb -bail < festival.sql` in the download directory with Git and [uv](https://docs.astral.sh/uv/getting-started/installation/) installed. To try the gate closure at the end, start `duckdb` and run the blocks below in one session instead.
+
+<CodeBlock title="DuckDB · verify the engine and worker protocol" tryable={false} code={`SELECT version();
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD vgi FROM query.farm;
+
+SELECT protocol_name, protocol_version
+FROM vgi_protocols(
+  'uvx --from git+https://github.com/Query-farm/vgi-ortools@v0.5.0 vgi-ortools'
+)
+WHERE protocol_name = 'vgi.v3';`} />
+
+We got DuckDB `v2.0.1` and `vgi.v3` version `3.4.0`. If your protocol check returns no row or a different version, check the [connector setup](/products/orchard/connectors/ortools/#quick-start) before continuing.
+
+<CodeBlock title="DuckDB · attach the local solver" tryable={false} code={`ATTACH 'ortools' AS ortools (
+  TYPE vgi,
+  LOCATION 'uvx --from git+https://github.com/Query-farm/vgi-ortools@v0.5.0 vgi-ortools'
+);`} />
+
+## Turn nine walks into three assignments
+
+Each entry in `cost` holds a photographer ID, stage ID and travel time. The IDs start at zero in the same order as the table. For example, `[1,0,5]` means Bea can reach Pier in five minutes.
+
+The solver calls the photographer a `worker` and the stage a `task`. DuckDB lists start at one, so adding one to each ID gives you the right name.
+
+<CodeBlock title="DuckDB · minimize total walking time" tryable={false} code={`SELECT ['Ada', 'Bea', 'Cam'][worker+1] AS photographer,
+       ['Pier', 'Hall', 'Park'][task+1] AS stage,
+       cost AS minutes, status
+FROM ortools.main.solve_assignment(
+  cost := [[0,0,3],[0,1,4],[0,2,24],
+           [1,0,5],[1,1,19],[1,2,18],
+           [2,0,9],[2,1,14],[2,2,2]]::BIGINT[][],
+  maximize := false
+)
+ORDER BY worker;`} />
+
+<TutorialResult label="OR-Tools · minimum total walk" columns={["photographer", "stage", "minutes", "status"]} rows={[
+  ["Ada", "Hall", 4, "OPTIMAL"],
+  ["Bea", "Pier", 5, "OPTIMAL"],
+  ["Cam", "Park", 2, "OPTIMAL"]
+]} />
+
+**Send Ada to Hall.** That extra minute for Ada saves Bea 14 minutes. Cam still gets Park. The crew walks for 11 minutes in total, saving 13.
+
+## Check the answer without a solver
+
+Look down the Park column. Sending anyone except Cam there costs at least 18 minutes, already more than the entire winning plan. That leaves only two ways to cover the other stages. Ada and Bea can walk for either `3 + 19` or `4 + 5` minutes. Add Cam’s two minutes and you’ve proved that 11 is the minimum.
+
+One more check matters to a festival editor. A small total can hide one long walk. Here the longest trip takes five minutes, so the assignment also works if the music starts in six.
+
+## Close the shortcut
+
+A gate closes between Ada and Hall. Change `[0,1,4]` to `[0,1,20]` and rerun the last query. Which photographer has a problem now?
+
+<details>
+  <summary>See the new assignment</summary>
+  <p>Ada goes to Pier in 3 minutes, Bea goes to Hall in 19 and Cam goes to Park in 2. The minimum total is back to 24. With six minutes left, nobody can reach Hall in time. Even the fastest route there takes Cam 14 minutes. You need a photographer already near Hall.</p>
+</details>
+
+<TutorialTracking post="duckdb-connectors-codex" />

@@ -17,6 +17,7 @@ export const tutorialTechnologies = [
   { id: 'json', label: 'JSON' }, { id: 'arrow', label: 'Apache Arrow' },
   { id: 'adbc', label: 'ADBC' }, { id: 'rapidfuzz', label: 'RapidFuzz' },
   { id: 'wasm', label: 'WebAssembly' }, { id: 'vgi', label: 'VGI' },
+  { id: 'agent-skills', label: 'Agent skills' },
   { id: 'json-schema', label: 'JSON Schema' }, { id: 'datasketches', label: 'DataSketches' },
   { id: 'jsonata', label: 'JSONata' }, { id: 'hashfuncs', label: 'Hashfuncs' },
 ] as const;

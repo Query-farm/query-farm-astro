@@ -1,0 +1,127 @@
+---
+title: "Query your own application’s business logic from DuckDB"
+description: "Call a checkout app’s shipping function from SQL with a coding agent and VGI. Find orders that lose money, preserve missing rates and test a packaging change."
+pubDate: "2026-12-19"
+tags: ["DuckDB", "SQL", "TypeScript", "VGI", "Agent skills", "Business logic", "Shipping"]
+extensions: ["vgi"]
+outcome: "Find two loss-making orders and a missing quote, then test how one gram changes the result."
+prerequisites: ["Basic SQL", "Node.js 22.15+ with npm and uv", "A coding agent for the optional build"]
+category: "analyze-data"
+technologies: ["duckdb", "vgi", "agent-skills"]
+estimatedMinutes: 8
+level: "Intermediate"
+runtime: "native"
+showLeadVisual: false
+heroImage: "/media/agent-tutorials/duckdb-business-rules.jpg"
+heroImageAlt: "Query your own application’s business logic from DuckDB — Which orders lose money on shipping?"
+nextStep:
+  title: "Check the links in a campaign"
+  pitch: "Use the URL parser from TypeScript to see where a customer will land after clicking an ad."
+  href: "/tutorials/duckdb-without-cpp/"
+  cta: "Audit the links"
+---
+
+import AgentDemo from '../../components/tutorials/AgentDemo.astro';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import TutorialResult from '../../components/tutorials/TutorialResult.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+
+A shop sells an item for $24. It cost $16. Can the shop afford to offer free shipping? With the packaging in the warehouse today, **this order loses $2**.
+
+The checkout app quotes shipping with a TypeScript function called `quoteCents`. We’ll ask it to price five orders, then see whether a lighter box can save this sale.
+
+## Get the checkout code and five orders
+
+The [sample project](https://github.com/Query-farm/vgi-skills/tree/03096c7a8fbcd24f4bb406379c3b2255bcfce72d/examples/shipping-margin) includes a fictional rate card, five orders and a finished VGI worker. A worker is a program DuckDB can start to run code outside the database. We’ll use a local Node.js process.
+
+<a href="/tutorials/duckdb-business-rules/shipping-margin.zip" download="shipping-margin.zip" data-tutorial-download="reference">Download the shipping project and SQL verifier</a> into a fresh folder. Open a terminal there.
+
+<CodeBlock title="Terminal · macOS or Linux" lang="bash" tryable={false} code={`unzip shipping-margin.zip
+cd vgi-skills/examples/shipping-margin`} />
+
+Open [src/rates.ts](https://github.com/Query-farm/vgi-skills/blob/03096c7a8fbcd24f4bb406379c3b2255bcfce72d/examples/shipping-margin/src/rates.ts). The app charges a base rate plus a fee for each **started** 500 grams. All amounts are integer US cents. A destination missing from the rate card returns `null`.
+
+## Ask an agent to wrap the rule
+
+To try building the worker yourself, copy just the library and orders into a separate project. This keeps the finished answer out of the agent’s working directory. To use the reference worker instead, skip ahead to [the finished project](#run-the-finished-project).
+
+<CodeBlock title="Terminal · from examples/shipping-margin" lang="bash" tryable={false} code={`mkdir -p ../../../audit/src
+cp src/rates.ts ../../../audit/src/
+cp orders.sql ../../../audit/
+cd ../../../audit`} />
+
+<AgentDemo slug="duckdb-business-rules" prompt={`Use the vgi-worker skill to build a local TypeScript worker for DuckDB 2.0.1. Import quoteCents from src/rates.ts unchanged. Expose shipping.main.quote_cents(VARCHAR, BIGINT) returning BIGINT cents. Preserve nulls. Keep all pricing logic in rates.ts.
+
+Test US parcels at 500 g and 501 g, an unsupported destination and a missing weight. Load orders.sql. Find orders whose revenue minus product cost minus shipping is negative. Include missing quotes for review. Run the SQL on DuckDB, show the actual rows and leave the exact ATTACH and tests. Run locally without any carrier API or deployment.`} />
+
+Inspect the generated worker. Look for an import of `quoteCents` and a call for each pair of destination and weight values in the incoming batch. The [reference worker](https://github.com/Query-farm/vgi-skills/blob/03096c7a8fbcd24f4bb406379c3b2255bcfce72d/examples/shipping-margin/worker.ts) does this in its `compute` function. A second set of rates in the worker or the SQL would defeat the purpose.
+
+If you built your own version, run `uvx duckdb-cli==2.0.1` in `audit`, follow your agent’s startup and `ATTACH` instructions and continue at [the weight boundary](#test-the-weight-boundary).
+
+## Run the finished project
+
+From `vgi-skills/examples/shipping-margin`, install the locked dependencies and run the tests. The last command opens a fresh DuckDB session.
+
+<CodeBlock title="Terminal · reference implementation" lang="bash" tryable={false} code={`npm ci
+npm test
+npm run verify:sql
+uvx duckdb-cli==2.0.1`} />
+
+The project has 15 tests of the TypeScript rule and seven SQL checks, including a 10,000-row run. The verifier uses its own database, so attach the worker again in the CLI.
+
+<CodeBlock title="DuckDB · start the checkout worker" tryable={false} code={`CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD vgi FROM query.farm;
+ATTACH 'shipping' AS shipping
+  (TYPE vgi, LOCATION 'node --import tsx worker.ts');`} />
+
+## Test the weight boundary
+
+Start with two parcels one gram apart. This catches a common mistake in a spreadsheet version of the rule, rounding down to the nearest half kilogram.
+
+<CodeBlock title="DuckDB · two US parcels" tryable={false} code={`SELECT grams, shipping.main.quote_cents('US', grams) AS quote_cents
+FROM (VALUES (500::BIGINT), (501::BIGINT)) AS parcel(grams)
+ORDER BY grams;`} />
+
+<TutorialResult columns={['grams', 'quote_cents']} rows={[[500, 550], [501, 700]]} />
+
+One extra gram costs $1.50 here. Now let the app price all five orders.
+
+## Find the orders that need a decision
+
+In the same CLI session, read the sample data. The leading dot is a DuckDB CLI command. Put it on a line of its own.
+
+<CodeBlock title="DuckDB CLI" lang="text" tryable={false} code=".read orders.sql" />
+
+DuckDB lets us use the `shipping_cents` alias in the next calculation and both aliases in the filter. A missing rate makes the margin unknown. A filter on negative margins alone would quietly drop that order. Include it explicitly so someone can get a quote before accepting the sale.
+
+<CodeBlock title="DuckDB · shipping review" tryable={false} code={`SELECT order_id, destination,
+       shipping.main.quote_cents(
+         destination, weight_g
+       ) AS shipping_cents,
+       revenue_cents - product_cost_cents
+         - shipping_cents AS margin_cents
+FROM orders
+WHERE margin_cents < 0 OR shipping_cents IS NULL
+ORDER BY margin_cents NULLS LAST, order_id;`} />
+
+<TutorialResult columns={['order_id', 'destination', 'shipping_cents', 'margin_cents']} rows={[['A-103', 'CA', 1650, -250], ['A-102', 'US', 1000, -200], ['A-105', 'AU', null, null]]} />
+
+The Canadian and US orders lose **$4.50 combined**. A-102 is our $24 sale. The $8 left after product cost can’t cover a $10 shipment. A-105 is going to Australia, which has no rate in this sample. Treating its shipping as free would overstate the margin by the entire cost of delivery.
+
+## Can a lighter box save A-102?
+
+The original parcel weighs 1,800 g. Two proposed packaging options would bring the packed weight down to 1,001 g or 1,000 g. Predict which one turns a profit before you run the query.
+
+<CodeBlock title="DuckDB · try two new packed weights" tryable={false} code={`SELECT grams,
+       revenue_cents - product_cost_cents
+         - shipping.main.quote_cents(destination, grams) AS margin_cents
+FROM orders
+CROSS JOIN (VALUES (1001::BIGINT), (1000::BIGINT)) AS box(grams)
+WHERE order_id = 'A-102'
+ORDER BY grams DESC;`} />
+
+<TutorialResult columns={['grams', 'margin_cents']} rows={[[1001, -50], [1000, 100]]} />
+
+At 1,001 g the shop still loses 50 cents. At 1,000 g it earns $1 before any change in packaging cost. That gives the buyer a concrete limit. If the lighter box costs an extra dollar, the order just breaks even.
+
+<TutorialTracking post="duckdb-business-rules" />

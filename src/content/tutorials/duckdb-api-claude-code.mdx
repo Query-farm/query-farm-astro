@@ -1,0 +1,149 @@
+---
+title: "Turn any REST API into a DuckDB table with Claude Code"
+description: "Build a Python table function for the GitHub releases API, join it to a local CSV and catch a release candidate that would fool a version check."
+pubDate: "2026-12-19"
+author: "Query Farm Team"
+tags: ["DuckDB", "Claude Code", "Agent skills", "VGI", "GitHub", "REST API", "Python"]
+extensions: ["vgi"]
+outcome: "Find projects whose installed tag differs from the latest stable publication in a bounded GitHub release scan."
+prerequisites: ["Claude Code and npx for the build", "uv for Python and DuckDB CLI 2.0.1 on macOS or Linux"]
+category: "connect-sources"
+technologies: ["duckdb", "vgi", "agent-skills", "csv", "json"]
+estimatedMinutes: 7
+level: "Intermediate"
+runtime: "native"
+showLeadVisual: false
+heroImage: "/media/agent-tutorials/duckdb-api-claude-code.jpg"
+heroImageAlt: "Turn any REST API into a DuckDB table with Claude Code — Which projects need a release review?"
+nextStep:
+  title: "When a connector already exists"
+  pitch: "Have Codex find a released solver in Orchard and use it to get a crew of photographers to three festival stages."
+  href: "/tutorials/duckdb-connectors-codex/"
+  cta: "Try the Orchard skill"
+---
+
+import AgentDemo from '../../components/tutorials/AgentDemo.astro';
+import CodeBlock from '../../components/ui/CodeBlock.astro';
+import TutorialResult from '../../components/tutorials/TutorialResult.astro';
+import TutorialTracking from '../../components/tutorials/TutorialTracking.astro';
+
+You own two projects that ship DuckDB. Your release checklist asks which ones need a version review. The installed tags live in a CSV on your laptop. The release dates live behind GitHub’s REST API.
+
+A quick `max(tag_name)` looks tempting. Try it on the test data below and you’ll pick `v9.0.0`. Sort by publication time and you’ll get `v3.0.0-rc1`. **The answer you want is `v2.0.0`.**
+
+## Give Claude Code a test it can fail
+
+A [VGI worker](/vgi/building-a-worker/) is a program DuckDB can call from SQL. Start in an empty project. Ask Claude to build a worker with an explicit limit on API requests and a test for the version trap.
+
+<AgentDemo slug="duckdb-api-claude-code" prompt={`Use the vgi-worker skill to build a standalone Python worker for stock DuckDB 2.0.1. Make it runnable with uv from the project directory. Expose github.main.releases(owner, repo) over the public GitHub releases API. Return tag_name, name, published_at and html_url as VARCHAR, plus prerelease as BOOLEAN. Follow the next links for at most three pages of five releases. Use no credentials. Propagate HTTP errors to SQL.
+
+Create inventory.csv with columns project,owner,repo,installed_tag and two rows for duckdb/duckdb. Analytics demo uses v1.0.0 and Reporting demo uses v1.1.0. Fetch releases once and flag projects with a different tag from the most recently published dated, non-prerelease row. Keep the CSV local.
+
+Test via real DuckDB with a local HTTP fixture where v9.0.0 predates v2.0.0 and v3.0.0-rc1 is newest. Prove the query picks v2.0.0. Then run it live. Leave the ATTACH, SQL, test commands and actual results. Do not deploy.`} />
+
+If you only need to analyze public releases, [Orchard’s GitHub connector](/products/orchard/connectors/github/) already covers that task. Building this small version gives you control over pagination, errors and the exact rows you’ll use to test a new API.
+
+## What Claude built
+
+We tested the task in a fresh project using T3 Code’s Claude Agent integration with the worker skill installed. Claude wrote `github_releases.py`, a local test server and the inventory query. The worker turns each page of JSON into a batch of rows. Its stopping rule fits in four lines.
+
+<CodeBlock title="Python · inside Releases.process" lang="python" tryable={false} code={`if not state.next_url or state.pages >= MAX_PAGES:
+    out.finish()
+    return
+releases, next_url = _get_page(state.next_url)`} />
+
+<details>
+  <summary>Read three updates from Claude’s session</summary>
+
+  > Worker, fixture server and SQL are written. Now running them through stock DuckDB 2.0.1 against the fixture.
+
+  > Port 8765 belongs to an unrelated process, which I'll leave running. I'm switching the fixture to 18765.
+
+  > All 12 fixture checks pass through DuckDB 2.0.1. Now running the skill's bundled verifier, saving the CLI fixture output, then the live run.
+
+  The automated test now chooses a free port each time it runs.
+</details>
+
+Claude ran the worker through DuckDB 2.0.1. All 12 fixture checks passed. The most revealing test hides a newer stable release on page four. If the worker ignores the three-page limit, it picks the wrong tag.
+
+<CodeBlock title="Claude run · selected lines from results/test_fixture.txt" lang="text" tryable={false} code={`PASS  3 pages x 5 = 15 rows
+PASS  page 4 (v10.0.0) never read
+PASS  releases fetched once for both inventory rows (3 page requests)
+PASS  octo/flaky raises in SQL (page=2 failed: HTTP 500)`} />
+
+## Reproduce the example
+
+With your own build, use Claude’s setup and `ATTACH` commands, then skip to [the release scan](#fetch-once-and-inspect-the-release-scan). To replay our run, <a href="/tutorials/duckdb-api-claude-code/github-releases-worker.zip" download="github-releases-worker.zip" data-tutorial-download="reference">download Claude’s worker, fixture and recorded results</a>. Run these commands in the download directory.
+
+<CodeBlock lang="bash" title="Terminal · run the local fixture and open DuckDB" tryable={false} code={`unzip github-releases-worker.zip
+cd github-releases-worker
+uv run test_fixture.py
+uvx duckdb-cli==2.0.1`} />
+
+The first run downloads dependencies and the VGI extension. The fixture uses a local HTTP server. You can compare your output with `results/test_fixture.txt` before making a single call to GitHub. Keep the DuckDB session open.
+
+<CodeBlock title="DuckDB · attach the live worker" tryable={false} code={`CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL AND LOAD vgi FROM query.farm;
+ATTACH 'github' AS github (
+  TYPE vgi,
+  LOCATION 'uv run --quiet github_releases.py'
+);`} />
+
+## Fetch once and inspect the release scan
+
+The download’s `sql/live.sql` scans GitHub once to print the releases and again to run the inventory query. Here we’ll do both with one scan. The download includes these steps in `sql/tutorial.sql`. Save the rows in a temporary table, then keep using that DuckDB session. You can change the definition of “latest” without making another request.
+
+<CodeBlock title="DuckDB · one scan of the public API" tryable={false} code={`CREATE TEMP TABLE releases AS
+SELECT * FROM github.main.releases('duckdb', 'duckdb');
+
+SELECT tag_name, published_at::DATE AS day, prerelease
+FROM releases
+WHERE published_at IS NOT NULL
+ORDER BY published_at::TIMESTAMPTZ DESC
+LIMIT 4;`} />
+
+The live rows will change. To see why the test matters, compare them with the four selected rows from the **fictional** HTTP fixture, sorted by publication time. The undated draft is excluded.
+
+<TutorialResult label="Local test fixture · selected dated rows" columns={["tag_name", "day", "prerelease"]} rows={[
+  ["v3.0.0-rc1", "2026-12-10", true],
+  ["v2.0.0", "2026-11-01", false],
+  ["v2.0.0-beta", "2026-10-01", true],
+  ["v9.0.0", "2025-06-01", false]
+]} />
+
+The first and third rows are previews. The fourth has a large version number but an older publication date. Filter out previews and undated rows first, then sort the remaining timestamps.
+
+## Join the release to the inventory
+
+The `latest` subquery produces at most one row. A `CROSS JOIN` puts that row beside each matching project. The last condition removes projects already on the published tag.
+
+<CodeBlock title="DuckDB · build the review list" tryable={false} code={`WITH latest AS (
+  SELECT tag_name FROM releases
+  WHERE NOT prerelease AND published_at IS NOT NULL
+  ORDER BY published_at::TIMESTAMPTZ DESC
+  LIMIT 1
+)
+SELECT project, installed_tag, tag_name AS published_tag
+FROM read_csv('inventory.csv') CROSS JOIN latest
+WHERE owner = 'duckdb' AND repo = 'duckdb'
+  AND installed_tag <> tag_name
+ORDER BY project;`} />
+
+<TutorialResult label="Live GitHub scan · December 19, 2026 · fictional inventory" columns={["project", "installed_tag", "published_tag"]} rows={[
+  ["Analytics demo", "v1.0.0", "v2.0.1"],
+  ["Reporting demo", "v1.1.0", "v2.0.1"]
+]} />
+
+Both projects go on the review list. An unequal tag tells you to check a project’s release policy. A team may deliberately stay on a maintenance branch.
+
+## Make one project disappear
+
+Edit `inventory.csv` and give Analytics demo the published tag from **your** result. Rerun just the join. Reporting demo should now be the only row. You changed the local file and reused the same snapshot of GitHub.
+
+If both projects disappear unexpectedly, run `SELECT count(*) FROM releases WHERE NOT prerelease AND published_at IS NOT NULL;`. A zero means the scan found no eligible release in its first 15 rows. The join then has nothing to compare. If GitHub returns a rate-limit error instead, wait for the reset before fetching again.
+
+## Try a different REST API
+
+Keep the inventory join and replace the source in stages. Give Claude one sample response with sensitive values removed, tell it which array becomes rows, and name the fields and SQL types you need. Replace GitHub’s next link with the API’s own pagination rule. Test a last page, a missing field and a failed request locally before you connect to the service.
+
+<TutorialTracking post="duckdb-api-claude-code" />
