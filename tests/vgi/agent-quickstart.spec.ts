@@ -130,15 +130,20 @@ test('VGI animation advances once, pauses, and replays without moving focus', as
   await page.clock.install();
   await page.goto('/vgi/build-with-an-agent/');
   const explanation = page.locator('[data-vgi-explainer]');
-  await explanation.scrollIntoViewIfNeeded();
+  // Keep the control clear of the sticky navigation and the animation in view
+  // while the test advances the clock. Playback pauses when scrolled away.
+  const pause = explanation.getByRole('button', { name: 'Pause animation' });
+  await pause.evaluate(button => button.scrollIntoView({ block: 'center', behavior: 'instant' }));
   await expect(explanation).toHaveAttribute('data-playing', 'true');
   await page.clock.fastForward(6000);
   await expect(explanation.getByRole('heading', { name: 'Bring a database into your session.' })).toBeVisible();
-  await explanation.getByRole('button', { name: 'Pause animation' }).click();
+  await pause.click();
+  await expect(explanation).toHaveAttribute('data-playing', 'false');
   await page.clock.fastForward(20000);
   await expect(explanation.locator('[data-step-caption="1"]')).toBeVisible();
   await explanation.getByRole('button', { name: 'Play animation' }).focus();
   await page.keyboard.press('Enter');
+  await expect(explanation).toHaveAttribute('data-playing', 'true');
   await page.clock.fastForward(6000);
   await expect(explanation.locator('[data-step-caption="2"]')).toBeVisible();
   await page.clock.fastForward(6000);
