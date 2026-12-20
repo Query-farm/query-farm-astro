@@ -15,15 +15,18 @@ assert.equal(sql, read('story.sql'));
 const { version } = JSON.parse(readFileSync('src/data/pdf-aviation.generated.json', 'utf8'));
 const location = "LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v" + version + "'";
 assert.equal(sql.split(location).length, 4);
-assert.ok(read('render.mjs').includes(location), 'The film must show the same pinned ATTACH as the download.');
+assert.equal(sql.split("ATTACH 'pdf_extractor' AS ").length, 4);
+assert.equal(sql.split('PDF_PATH ').length, 4);
 for (const file of ['reports/december-2024.pdf', 'reports/january-2025.pdf', 'upsets.pdf']) {
   const pdf = execFileSync('unzip', ['-p', archive, file], { maxBuffer: 8 * 1024 * 1024 });
   assert.ok(pdf.equals(readFileSync(resolve(root, 'assets', file))), file);
 }
 const statements = sql.replace(/^--.*$/gm, '').split(';').filter(s => s.trim()).map(s => s.trim() + ';');
-const setup = statements.slice(0, 4).join('\n');
-const [, , , , , rates, audit, operator, review, single, auto] = statements;
-assert.match(setup, /SHOW TABLES FROM flights.tables;/);
+const [repository, install, attach, showTables, listFiles, rates, audit, operator, review, single, auto] = statements;
+assert.ok(attach.includes("PDF_PATH './reports'"));
+assert.match(showTables, /SHOW TABLES FROM flights\.tables;/);
+assert.match(listFiles, /SELECT filename, page_count FROM flights\.documents ORDER BY filename;/);
+const setup = [repository, install, '', attach, '', listFiles].join('\n');
 assert.match(rates, /GROUP BY filename, _page/);
 assert.match(audit, /checked_columns/);
 assert.match(operator, /PSA AIRLINES/);
@@ -32,6 +35,14 @@ assert.match(auto, /layout := 'auto'/);
 const rows = json('assets/monthly.json');
 const checks = json('assets/checks.json');
 const log = read('tmp/verified.log').split(/\r?\n/);
+const header = log.indexOf('filename|page_count');
+assert.ok(header > 0, 'Missing document inventory in DuckDB output');
+const documents = log.slice(header + 1, log.indexOf('filename|_page|airlines|scheduled|cancelled|pct', header))
+  .map(line => {
+    const [filename, pages] = line.split('|');
+    return { filename, page_count: Number(pages) };
+  });
+assert.deepEqual(documents.map(doc => doc.filename), rows.map(row => row.filename));
 for (const row of rows) {
   assert.ok(log.includes(Object.values(row).join('|')));
   assert.equal(Number((100 * row.cancelled / row.scheduled).toFixed(2)), row.pct);
@@ -53,5 +64,5 @@ for (const file of ['poster.jpg', 'pdf-extractor.vtt', 'pdf-extractor-examples.z
   copyFileSync(resolve(root, 'out', file), resolve(media, file));
 }
 writeFileSync('src/data/pdf-folder.generated.json', JSON.stringify({
-  duration: Math.round(duration), setup, rates, audit, operator, review, single, auto, rows, checks, transcript,
+  duration: Math.round(duration), setup, documents, showTables, rates, audit, operator, review, single, auto, rows, checks, transcript,
 }, null, 2) + '\n');

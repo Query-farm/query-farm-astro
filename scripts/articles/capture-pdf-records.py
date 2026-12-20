@@ -27,13 +27,15 @@ LOCATION = f"github-auto://Query-farm/vgi-pdf-extractor@v{VERSION}"
 SETUP = f"""CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
 INSTALL AND LOAD vgi FROM query.farm;
 
-ATTACH 'january.pdf' AS flights (
+ATTACH 'pdf_extractor' AS flights (
   TYPE vgi,
-  LOCATION '{LOCATION}'
+  LOCATION '{LOCATION}',
+  PDF_PATH 'january.pdf'
 );
-ATTACH 'upsets.pdf' AS safety (
+ATTACH 'pdf_extractor' AS safety (
   TYPE vgi,
-  LOCATION '{LOCATION}'
+  LOCATION '{LOCATION}',
+  PDF_PATH 'upsets.pdf'
 );"""
 BOUNDARIES = """  starts_with := 'ACN', ends_with := 'Date',
   columns := {'ACN': 'VARCHAR', 'Date': 'VARCHAR'}"""

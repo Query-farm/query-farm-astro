@@ -15,8 +15,9 @@ test('PDF Extractor uses the two verified aviation reports and exposes record di
     assert.equal(worker.verification.status, 'passed');
     assert.ok(worker.verification.passed > 0);
     assert.equal(worker.verification.passed, worker.verification.total);
-    assert.match(worker.attachSql, /ATTACH 'january.pdf' AS flights/);
-    assert.match(worker.attachSql, /ATTACH 'upsets.pdf' AS safety/);
+    assert.match(worker.attachSql, /ATTACH 'pdf_extractor' AS flights \([^;]*PDF_PATH 'january\.pdf'/);
+    assert.match(worker.attachSql, /ATTACH 'pdf_extractor' AS safety \([^;]*PDF_PATH 'upsets\.pdf'/);
+    assert.match(worker.attach_options.find(o => o.name === 'pdf_path').description, /folder of PDFs/);
     assert.deepEqual(worker.installMethods.map(m => m.id), ['github']);
     const location = 'github-auto://Query-farm/vgi-pdf-extractor';
     const pinned = location + '@' + worker.release.tag;
@@ -55,6 +56,8 @@ test('the PDF walkthrough ships the SQL shown on both pages and the captured evi
   const tutorial = JSON.parse(readFileSync('src/data/tutorials/duckdb-query-pdf-tables.json', 'utf8'));
   assert.ok(tutorial.native.attach.includes(pin));
   assert.ok(tutorial.native.december.includes(pin));
+  assert.match(tutorial.native.attach, /ATTACH 'pdf_extractor' AS flight_report \([^;]*PDF_PATH 'january\.pdf'/);
+  assert.match(tutorial.native.december, /ATTACH 'pdf_extractor' AS prior_report \([^;]*PDF_PATH 'december\.pdf'/);
   assert.ok(sql.endsWith([demo.setup, ...Object.values(demo.queries)].join('\n\n') + '\n'));
   assert.deepEqual(demo.results.check.rows, [[14, 539747, 16312]]);
   assert.deepEqual(demo.results.duplicates.rows, []);
@@ -83,8 +86,14 @@ test('the folder example uses the public release and preserves the verified DOT 
   const location = "LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@" + release.tag + "'";
   assert.ok(folder.setup.includes(location));
   assert.ok(folder.single.includes(location));
-  assert.match(folder.setup, /ATTACH 'reports' AS flights/);
-  assert.match(folder.setup, /SHOW TABLES FROM flights\.tables/);
+  assert.match(folder.setup, /ATTACH 'pdf_extractor' AS flights \([^;]*PDF_PATH '\.\/reports'/);
+  assert.match(folder.single, /ATTACH 'pdf_extractor' AS jan \([^;]*PDF_PATH 'reports\/january-2025\.pdf'/);
+  assert.match(folder.setup, /SELECT filename, page_count FROM flights\.documents ORDER BY filename/);
+  assert.deepEqual(folder.documents, [
+    { filename: 'december-2024.pdf', page_count: 58 },
+    { filename: 'january-2025.pdf', page_count: 55 },
+  ]);
+  assert.match(folder.showTables, /SHOW TABLES FROM flights\.tables/);
   assert.match(folder.rates, /FROM flights\.tables\.flight_cancellations_by_reporting_operating_carrier/);
   assert.deepEqual(folder.checks.map(c => [c.filename, c.page, c.total_status, c.checked_columns]),
     folder.rows.map(r => [r.filename, r._page, 'matched', 'flight_operations_scheduled, flight_operations_cancelled']));

@@ -4,13 +4,15 @@
 CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
 INSTALL AND LOAD vgi FROM query.farm;
 
-ATTACH 'january.pdf' AS flights (
+ATTACH 'pdf_extractor' AS flights (
   TYPE vgi,
-  LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v0.3.0'
+  LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v0.3.0',
+  PDF_PATH 'january.pdf'
 );
-ATTACH 'upsets.pdf' AS safety (
+ATTACH 'pdf_extractor' AS safety (
   TYPE vgi,
-  LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v0.3.0'
+  LOCATION 'github-auto://Query-farm/vgi-pdf-extractor@v0.3.0',
+  PDF_PATH 'upsets.pdf'
 );
 
 SELECT 'DOT' AS source, page_count, table_count, pages_without_text

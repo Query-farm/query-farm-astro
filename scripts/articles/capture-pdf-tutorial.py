@@ -34,6 +34,14 @@ def capture():
     sql_path = pathlib.Path("flights.sql")
     sql = sql_path.read_text()
     assert sql.count("github-auto://Query-farm/vgi-pdf-extractor@v0.3.0") == 2
+    # The immutable v0.3.0 archive uses the path shorthand. Make the input
+    # explicit in both the tutorial and its runnable SQL before capturing results.
+    sql, count = re.subn(
+        r"ATTACH '(january\.pdf|december\.pdf)' AS (\w+) \(\s*TYPE vgi,\s*LOCATION ('[^']+')\s*\);",
+        r"ATTACH 'pdf_extractor' AS \2 (\n  TYPE vgi,\n  LOCATION \3,\n  PDF_PATH '\1'\n);",
+        sql,
+    )
+    assert count == 2
     sql = re.sub(
         r"read_table\('Table 6A', layout := 'report',\s+validation := 'strict', expected_rows := (\d+)\);",
         r"read_table(\n  'Table 6A', layout := 'report',\n"
