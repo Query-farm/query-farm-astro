@@ -37,6 +37,28 @@ const HAYBARN = '#c08e2f';
 const REFERENCE = '#446f22';
 
 export const BLOG_FIGURES: Record<string, BlogFigure> = {
+  'diva-plus-plus-parquet-range-filters': {
+    title: 'The same narrow URL query on four Parquet layouts',
+    subtitle: 'Median local time in milliseconds, including index lookup. Lower is faster.',
+    rowHeader: 'Layout',
+    series: [
+      { label: 'DuckDB', color: REFERENCE, unit: ' ms' },
+      { label: 'Diva++', color: HAYBARN, unit: ' ms' },
+    ],
+    layout: 'grouped',
+    valueHeader: 'Query time',
+    precision: 1,
+    rows: [
+      { label: 'Two originals', values: [64.9, 70.8] },
+      { label: 'Source order', values: [113.9, 58.1] },
+      { label: 'Sorted by URL', values: [3.4, 5.7] },
+      { label: 'Sorted, smaller groups', values: [10.7, 16.0] },
+    ],
+    source: 'ClickBench, two million rows. DuckDB 2.0.0, one thread, 15 timings per method per layout.',
+    sparkLabel: 'Narrow URL range queries in milliseconds',
+    sparkRows: 4,
+  },
+
   'bitfilters-filter-research': {
     title: 'BuRR and Binary Fuse at one million keys',
     subtitle:

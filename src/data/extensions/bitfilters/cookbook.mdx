@@ -7,6 +7,7 @@
 | Add to it over time, merge per-partition filters, read alongside Parquet Bloom filters | **`bloom_filter`** |
 | Mergeable, sized to its input without guessing | **`quotient_filter(r, value)`** |
 | Plug into DuckDB's join optimizer | **`bitfilters_duckdb_bloom_filter_*`** |
+| Check whether any key falls in an interval | **`diva_filter`** (experimental) |
 
 In short: **Bloom** is incremental, mergeable and Parquet-compatible; **XOR / Binary Fuse** are the smallest but build-once; **Quotient** is mergeable and can size itself.
 
@@ -25,7 +26,7 @@ FROM allowed_ids
 GROUP BY bucket;
 ```
 
-The filter is self-contained: its header records the filter type, how values were hashed and the value type. At probe time just call the matching `*_contains` function (or `bitfilter_contains`) with the value — it is cast to the type the filter was built from, so `42` and `'42'` both work against a `BIGINT` filter.
+The XOR filter is self-contained. Its header records the filter type, how values were hashed and the value type. At probe time just call the matching `*_contains` function (or `bitfilter_contains`) with the value — it is cast to the type the filter was built from, so `42` and `'42'` both work against a `BIGINT` filter.
 
 ## Pre-Filter an Expensive Join
 
@@ -69,6 +70,50 @@ GROUP BY day;
 ```
 
 For large fact tables this can skip 99%+ of partitions when looking for a specific user/key.
+
+## Skip Empty Ranges
+
+Use the experimental Diva filter when many partitions overlap the requested interval but few contain a match. This example needs a DuckDB 2.0.1 build of bitfilters that includes `diva_filter`. Check your installation with `SELECT function_name FROM duckdb_functions() WHERE function_name LIKE 'diva_%'`.
+
+Both partitions below have paths from `/a` to `/z`. Only the second contains a path between `/m` and `/n`. Build one filter per partition, select possible matches and keep the exact predicate on the source rows.
+
+```sql
+-- browser-unavailable: Run this example with the new bitfilters build in native DuckDB 2.0.1.
+WITH paths(part, path) AS (
+  VALUES (1, '/a'), (1, '/z'), (2, '/a'), (2, '/m'), (2, '/z')
+), summaries AS (
+  SELECT part, diva_filter(path, 16, 'diva++') AS f
+  FROM paths GROUP BY part
+), candidates AS (
+  SELECT part FROM summaries
+  WHERE diva_filter_may_contain_range(f, '/m', '/n')
+)
+SELECT part, path FROM paths
+SEMI JOIN candidates USING (part)
+WHERE path BETWEEN '/m' AND '/n';
+```
+
+The result is one row, partition 2 and path `/m`. Both endpoints are inclusive. The CTE builds the summaries on demand to illustrate the probe. For repeated queries, materialize the summaries once and refresh them whenever the source changes.
+
+### Reuse a Parquet index
+
+The [Python helper](https://github.com/Query-farm/bitfilters/blob/v2.0/scripts/diva_parquet.py) stores filters and min/max values in a dedicated DuckDB schema. Run this from the bitfilters checkout with a persistent DuckDB connection `con` and the extension loaded. The example assumes a BLOB column named URL. Use Python strings for VARCHAR.
+
+```python
+from scripts.diva_parquet import DivaParquetIndex
+
+files = ["hits_0.parquet", "hits_1.parquet"]
+DivaParquetIndex.create(con, "url_index", files, "URL", precision=24)
+
+# Reopen the index in a later session against the same database.
+index = DivaParquetIndex(con, "url_index")
+sql, args = index.scan_sql(b"http://a", b"http://b")
+count = con.execute(f"SELECT count(*) FROM ({sql})", args).fetchone()[0]
+```
+
+The helper generates explicit row-group restrictions and an exact `BETWEEN` predicate. Installing bitfilters leaves ordinary Parquet scans unchanged. Use distinct local files with identical schemas. Keep them unchanged from planning through execution. The helper checks file identity, size and timestamps. Call `index.refresh()` after replacing files, or `index.refresh(files)` with the full new list to add or remove files.
+
+Compare `method="bounds"` with the default `method="diva"` and a direct scan. Read the [ClickBench results](/blog/diva-plus-plus-parquet-range-filters/) for examples where the extra probe helped and where sorting worked better.
 
 ## Verify the False-Positive Rate
 

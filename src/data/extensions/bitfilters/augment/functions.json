@@ -309,7 +309,7 @@
         "description": "The value to test."
       }
     ],
-    "description": "Test whether any bitfilters filter may contain a value. The filter's header says what kind of filter it is and how its values were hashed, so one function probes Quotient, XOR, Binary Fuse and Bloom filters alike. Requires a BLOB with a header \u2014 filters written by older versions of the extension must be probed with their type-specific `*_contains` function. The probe value is cast to the type the filter was built from, so `42` and `'42'` both work against a `BIGINT` filter; a value that cannot be cast (e.g. `'abc'` against an integer filter) returns false, and a NULL probe returns NULL.",
+    "description": "Probe a point in a filter with a bitfilters header. The header identifies the family and key encoding. Diva accepts integer probes across widths and otherwise requires a matching type. Use the type-specific probe for legacy BLOBs without a header.",
     "examples": [
       {
         "description": "Probe a column holding mixed filter types",
@@ -337,8 +337,8 @@
         "description": "A filter BLOB with a bitfilters header."
       }
     ],
-    "returns": "A STRUCT with `filter_type`, `format_version`, `key_hash` (`'none'` or `'xxhash64'`), `key_type`, `size_bytes`, `entries`, `capacity`, `load_factor`, `fingerprint_bits`, `bits_per_entry`, `expected_fpr`, `q`, `r` and `seed`. Fields a filter type doesn't have are NULL.",
-    "description": "Describe any bitfilters filter BLOB: what kind of filter it is, how its values became keys, its size and its expected false positive rate. Requires a header; use the type-specific `*_info` function for BLOBs written by older versions.",
+    "returns": "A STRUCT with `filter_type`, `format_version`, `key_hash` (`'none'`, `'xxhash64'` or `'ordered'`), `key_type`, `size_bytes`, `entries`, `capacity`, `load_factor`, `fingerprint_bits`, `bits_per_entry`, `expected_fpr`, `q`, `r` and `seed`. Fields a filter type doesn't have are NULL.",
+    "description": "Describe a filter with a bitfilters header. For Diva, `expected_fpr` is NULL. Use `diva_filter_info` for encoding details.",
     "examples": [
       {
         "description": "Inspect a filter",
@@ -777,6 +777,94 @@
         "description": "Hash two columns together",
         "code": "SELECT col1, col2,\n       bitfilters_duckdb_hash('v2.0', col1, col2) AS hash\nFROM (VALUES (1::BIGINT, 'k1'), (2, 'k2')) t(col1, col2);"
       }
+    ]
+  },
+  {
+    "name": "diva_filter",
+    "categories": [
+      "Range Filters"
+    ],
+    "description": "Build an experimental, immutable ordered filter. The aggregate ignores NULLs, removes duplicates and returns NULL for an empty group. Use integers, DATE, TIMESTAMP variants, binary-ordered VARCHAR or BLOB. Window frames are unsupported.\n\n`diva_filter(value [, precision [, mode]])` takes a constant precision from 4 to 24 (default 8). The default `'auto'` mode considers Diva++ for VARCHAR with at least 256 distinct values. Choose `'raw'` for the base encoding or `'diva++'` to force compression for VARCHAR or BLOB. Higher precision keeps more bits. Measure the effect on the size and number of surviving groups.",
+    "examples": [
+      {
+        "description": "Build a filter and check its stored mode",
+        "code": "-- browser-unavailable: Run this example with the new bitfilters build in native DuckDB 2.0.1.\nSELECT diva_filter_info(diva_filter(path, 16, 'diva++')).mode AS mode\nFROM (VALUES ('/a'), ('/m'), ('/z')) t(path);"
+      }
+    ],
+    "relatedFunctions": [
+      "diva_filter_may_contain_range",
+      "diva_filter_contains",
+      "diva_filter_info"
+    ]
+  },
+  {
+    "name": "diva_filter_may_contain_range",
+    "categories": [
+      "Range Filters"
+    ],
+    "description": "Test the closed interval from `lower` through `upper`. A false result rules out the range. Apply an exact `BETWEEN` to candidate rows. Reversed bounds return false and NULL inputs return NULL. Integer widths can differ. Other bounds must match the original type and use binary ordering.",
+    "examples": [
+      {
+        "description": "Find a gap inside the stored bounds",
+        "code": "-- browser-unavailable: Run this example with the new bitfilters build in native DuckDB 2.0.1.\nSELECT diva_filter_may_contain_range(\n  diva_filter(path, 16, 'diva++'), '/m', '/n'\n) AS candidate\nFROM (VALUES ('/a'), ('/z')) t(path);"
+      }
+    ],
+    "relatedFunctions": [
+      "diva_filter",
+      "diva_filter_contains"
+    ]
+  },
+  {
+    "name": "diva_filter_contains",
+    "categories": [
+      "Range Filters"
+    ],
+    "description": "Test a single value against a Diva filter. False proves absence, true means a possible match and a NULL argument returns NULL. Integer probes may use any width. Other probes must match the stored type.",
+    "examples": [
+      {
+        "description": "Probe a known date",
+        "code": "-- browser-unavailable: Run this example with the new bitfilters build in native DuckDB 2.0.1.\nSELECT diva_filter_contains(diva_filter(d), DATE '2026-03-01') AS candidate\nFROM (VALUES (DATE '2026-03-01'), (DATE '2026-05-01')) t(d);"
+      }
+    ],
+    "relatedFunctions": [
+      "diva_filter",
+      "diva_filter_may_contain_range",
+      "bitfilter_contains"
+    ]
+  },
+  {
+    "name": "diva_filter_info",
+    "categories": [
+      "Range Filters"
+    ],
+    "description": "Read the stored `mode`, number of `code_tables` and count of `refined_runs` alongside the standard fields. `entries` counts distinct keys. `fingerprint_bits` reports precision, `key_hash` is ordered and `expected_fpr` is NULL.",
+    "examples": [
+      {
+        "description": "Inspect the stored representation",
+        "code": "-- browser-unavailable: Run this example with the new bitfilters build in native DuckDB 2.0.1.\nWITH s AS (SELECT diva_filter_info(diva_filter(i, 12)) AS info\n           FROM range(100) t(i))\nSELECT info.mode, info.entries, info.fingerprint_bits FROM s;"
+      }
+    ],
+    "relatedFunctions": [
+      "diva_filter",
+      "diva_filter_is_valid",
+      "bitfilter_info"
+    ]
+  },
+  {
+    "name": "diva_filter_is_valid",
+    "categories": [
+      "Range Filters"
+    ],
+    "description": "Check the structure of a Diva or Diva++ BLOB. A valid encoding alone cannot establish whether the index is current. A NULL argument returns NULL.",
+    "examples": [
+      {
+        "description": "Check a filter before probing it",
+        "code": "-- browser-unavailable: Run this example with the new bitfilters build in native DuckDB 2.0.1.\nSELECT diva_filter_is_valid(diva_filter(i)) AS valid FROM range(10) t(i);"
+      }
+    ],
+    "relatedFunctions": [
+      "diva_filter",
+      "diva_filter_info"
     ]
   }
 ]

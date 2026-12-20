@@ -1,12 +1,12 @@
 {
   "eyebrow": "Technical Overview",
-  "title": "A set-membership answer that fits in a BLOB",
-  "description": "Build a probabilistic set-membership filter from a column, ship it as a small `BLOB`, and probe it from anywhere DuckDB runs. Answer **\"is this maybe in the set?\"** in O(1) using a fraction of the memory of the source set — with **no false negatives** and a tunable false-positive rate. The classic use is *skipping work when the answer is definitely no*: pre-filter joins, skip partitions, dodge cache misses.",
+  "title": "Point and range queries with a compact summary",
+  "description": "Build a summary from a column and store it as a DuckDB BLOB. A negative result rules out a key or, with Diva, a whole interval. Check possible matches against the original data.",
   "sections": [
     {
       "icon": "🎯",
       "title": "What this extension is for",
-      "description": "Bitfilters materializes five families of [approximate-membership-query (AMQ) data structures](https://en.wikipedia.org/wiki/Approximate_membership_query_filter) as DuckDB aggregate functions. Build the filter once, store the BLOB as an ordinary column, probe it later — locally, in another DuckDB instance, or shipped over the network.",
+      "description": "Each aggregate builds a filter over a group of rows. Store it alongside a partition identifier and reuse it across queries.",
       "bulletPoints": [
         {
           "label": "Skip a join when the answer is definitely no",
@@ -14,7 +14,7 @@
         },
         {
           "label": "Per-partition data skipping",
-          "description": "Materialize one filter per logical partition, store alongside metadata, and probe at query time to skip whole partitions that can't possibly contain the key. For high-cardinality lookups against fact tables this routinely skips 99%+ of partitions."
+          "description": "Keep one filter per partition. For range queries, measure how many partitions survive DuckDB’s min/max checks before paying for an additional index."
         },
         {
           "label": "Compact set artifacts",
@@ -33,7 +33,7 @@
     {
       "icon": "🧪",
       "title": "Filter families",
-      "description": "Five families, each with its own design point. Pick on **how the filter is built and combined**, **memory**, and **false-positive rate** in that order — not the other way around.",
+      "description": "Choose a family based on the query, whether the data changes and how much memory the filter can use.",
       "bulletPoints": [
         {
           "label": "Quotient — mergeable, self-sizing option",
@@ -54,33 +54,37 @@
         {
           "label": "DuckDB Bloom — native compatibility",
           "description": "The `bitfilters_duckdb_*` functions speak DuckDB's internal Bloom filter format and hash layout, so a persisted filter slots into the engine's own data-skipping path."
+        },
+        {
+          "label": "Diva and Diva++ for ordered ranges",
+          "description": "Build a static filter with `diva_filter`. Ask whether an inclusive interval could contain a stored key with `diva_filter_may_contain_range`. Precision controls how much key information survives truncation. Measure false positives on your own ranges."
         }
       ]
     },
     {
       "icon": "⚙️",
       "title": "How it works",
-      "description": "Every filter constructor is a DuckDB **aggregate function** that returns a single `BLOB`. XOR, Binary Fuse, Quotient and split block Bloom accept supported scalar values directly; DuckDB-internal Bloom takes precomputed hashes. The result is dense, self-contained, and storable like any other column.",
+      "description": "Filter constructors are SQL aggregates. Diva preserves order, the point filters use fixed encodings or hashes, and DuckDB’s internal Bloom constructor takes precomputed hashes.",
       "bulletPoints": [
         {
           "label": "Values go in, BLOBs come out",
-          "description": "Pass the column itself — `xor8_filter(email)`, no `hash()` needed. Values are hashed with XXH64 of a fixed byte encoding (the Parquet plain encoding where Parquet defines one, otherwise DuckDB's on-disk representation), which is deliberately stable across DuckDB versions — unlike DuckDB's `hash()`, which may change. XOR, Binary Fuse and Quotient use `UBIGINT` values as keys exactly as given (e.g. from [`hashfuncs`](/products/extensions/hashfuncs/)); split block Bloom hashes them too. DuckDB-internal Bloom instead takes hashes from `bitfilters_duckdb_hash` and probes the original values. LIST, STRUCT, MAP, ARRAY, UNION and ENUM values are rejected — cast them to VARCHAR or compute a `UBIGINT` key."
+          "description": "Pass the column itself — `xor8_filter(email)`, no `hash()` needed. For these point filters, values are hashed with XXH64 of a fixed byte encoding (the Parquet plain encoding where Parquet defines one, otherwise DuckDB's on-disk representation), which is deliberately stable across DuckDB versions — unlike DuckDB's `hash()`, which may change. XOR, Binary Fuse and Quotient use `UBIGINT` values as keys exactly as given (e.g. from [`hashfuncs`](/products/extensions/hashfuncs/)); split block Bloom hashes them too. DuckDB-internal Bloom instead takes hashes from `bitfilters_duckdb_hash` and probes the original values. LIST, STRUCT, MAP, ARRAY, UNION and ENUM values are rejected — cast them to VARCHAR or compute a `UBIGINT` key."
         },
         {
           "label": "Filters as columns",
-          "description": "XOR, Binary Fuse, Quotient and split block Bloom filters are `BLOB`s that start with a 16-byte header recording the filter type, how values were hashed and the value type. Store it in a regular column, persist to Parquet, send over the wire, hold in a CTE, partition by anything — probe it with its `*_contains` function or the generic `bitfilter_contains`, and inspect it with `bitfilter_info`. DuckDB-internal Bloom has a separate format and probe function."
+          "description": "Diva, XOR, Binary Fuse, Quotient and split block Bloom filters are `BLOB`s that start with a 16-byte header recording the filter type, how values were encoded and the value type. Store it in a regular column, persist to Parquet, send over the wire, hold in a CTE, partition by anything — probe it with its `*_contains` function or the generic `bitfilter_contains`, and inspect it with `bitfilter_info`. DuckDB-internal Bloom has a separate format and probe function."
         },
         {
           "label": "Building is charged to memory_limit",
           "description": "Filter construction counts against DuckDB's `memory_limit` — you get an Out of Memory error rather than unbounded memory use, and grouped xor, binary fuse and self-sizing quotient filter builds spill to disk when they don't fit in memory."
         },
         {
-          "label": "No false negatives, ever",
-          "description": "The filter never lies about absence: a `false` from a probe means the key is definitively not in the source set. False positives are bounded — measure them by probing known non-members and confirm the rate matches the family."
+          "label": "A negative result rules out a match",
+          "description": "Use a filter for the same snapshot and ordering it was built from. Rebuild a partition’s filter when its data changes. Diva has no universal false-positive rate."
         },
         {
-          "label": "Set-membership only — not cardinality",
-          "description": "Bitfilters answers **\"is X in the set?\"**. For cardinality estimation (\"how many distinct items?\") and set intersection sizes, use the sibling [`datasketches`](/products/extensions/datasketches/) extension — it has Theta sketches and HyperLogLog for that workload. The two extensions cover complementary problems."
+          "label": "Counting distinct values",
+          "description": "For cardinality estimates and set intersection sizes, use [datasketches](/products/extensions/datasketches/)."
         }
       ]
     },
@@ -98,8 +102,8 @@
           "description": "There's no way to list the members from a filter — it's set-membership only. If you need the elements themselves, store them; if you need cardinality, use [`datasketches`](/products/extensions/datasketches/)."
         },
         {
-          "label": "XOR and Binary Fuse filters are build-once",
-          "description": "XOR and Binary Fuse filters are built once and immutable — adding a key requires a full rebuild, and they can't be merged. When the set grows over time, use `bloom_filter` (merge with `bloom_filter_merge`) or `quotient_filter` (merge with `quotient_filter(q, r, filter)`), or rebuild on a cadence that matches your write throughput."
+          "label": "Static filters need rebuilding",
+          "description": "Adding keys requires rebuilding Diva, XOR and Binary Fuse filters. For mergeable summaries, use Bloom or Quotient filters."
         },
         {
           "label": "Tiny sets don't earn the filter",

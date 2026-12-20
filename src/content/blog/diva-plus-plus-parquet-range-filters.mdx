@@ -1,0 +1,88 @@
+---
+title: "When Diva++ helps DuckDB skip Parquet row groups"
+description: "We tested a persistent Diva++ range filter on two million ClickBench rows. A narrow URL query went from 114 ms to 58 ms. Sorting the rows got it down to 3.4 ms."
+pubDate: 2026-12-19
+author: "Query Farm Team"
+tags: ["DuckDB", "Extensions", "Parquet", "Performance"]
+extensions: ["bitfilters"]
+draft: false
+heroImage: "/media/posts/diva-plus-plus-parquet-range-filters/social.png"
+heroImageAlt: "When Diva++ helps DuckDB skip Parquet row groups"
+showDescription: false
+showLeadVisual: false
+nextStep:
+  title: "Bitfilters"
+  pitch: "Build a range filter in SQL and check the partitions that might contain a match."
+  href: "/products/extensions/bitfilters/#skip-empty-ranges"
+  cta: "Try the range filter"
+  extension: "bitfilters"
+  repo: "https://github.com/Query-farm/bitfilters"
+---
+
+import BarTable from '../../components/charts/BarTable.astro';
+import { BLOG_FIGURES } from '../../data/blog-figures';
+
+Two Parquet row groups have the same smallest and largest paths, `/a` and `/z`. Only one contains `/m`. If you ask DuckDB for paths between `/m` and `/n`, the min/max statistics leave both groups in play. How much would you pay to skip the first one?
+
+We added an experimental range filter to [bitfilters](/products/extensions/bitfilters/) and tried it on two million rows from [ClickBench](https://github.com/ClickHouse/ClickBench). In a file with 122 row groups, the filter cut a narrow URL query from **113.9 ms to 58.1 ms** at the median. On the two original files, the same approach made that query slower. The difference came down to how much work each filter let us skip.
+
+## Asking about a gap
+
+An XOR filter can tell you whether a particular path might be present. To use it for a whole interval, you'd need to know which paths to ask about. A range filter lets you ask about both endpoints and everything in between in one call.
+
+Here's the two-group example. Run it with the new DuckDB 2.0.1 build of bitfilters from the [Query.Farm repository](/products/extensions/bitfilters/). The third argument selects the Diva++ string encoding.
+
+```sql
+WITH shards(shard, path) AS (
+  VALUES (1, '/a'), (1, '/z'), (2, '/a'), (2, '/m'), (2, '/z')
+), summaries AS (
+  SELECT shard, min(path) AS lo, max(path) AS hi,
+         diva_filter(path, 16, 'diva++') AS f
+  FROM shards GROUP BY shard
+)
+SELECT shard, lo, hi,
+       diva_filter_may_contain_range(f, '/m', '/n') AS candidate
+FROM summaries ORDER BY shard;
+```
+
+| Shard | Minimum | Maximum | Candidate |
+| --- | --- | --- | --- |
+| 1 | /a | /z | false |
+| 2 | /a | /z | true |
+
+We can skip the first shard. We still need to apply `path BETWEEN '/m' AND '/n'` to the second one. A positive result can be a false alarm. Both endpoints count, so the path `/m` qualifies.
+
+In [November's filter experiments](/blog/bitfilters-filter-research/), our prototype struggled with strings that shared long prefixes. URLs are a good way to run into that problem. Spending most of a short fingerprint on the same bytes in every URL leaves little room to distinguish neighboring paths.
+
+Our new implementation borrows two ideas from [Diva++](https://arxiv.org/abs/2608.27616). It learns a code that gives frequent bytes shorter representations while preserving sort order. When several keys still look alike after truncation, it can use a small compressed trie to record where they differ. We wrote a static implementation for DuckDB aggregates. It stores the model and the filter together in a BLOB. The [implementation notes](https://github.com/Query-farm/bitfilters/blob/v2.0/docs/README.md#design-and-memory) cover the differences from the research design.
+
+## What the extra check costs
+
+We built one filter per Parquet row group at precision 24, saved the filters and exact bounds in a DuckDB database, then closed and reopened it. The [Python helper](https://github.com/Query-farm/bitfilters/blob/v2.0/scripts/diva_parquet.py) checks the bounds first, probes the filters that survive, and gives DuckDB a list of candidate `file_row_group_number` values for each file. DuckDB applies the exact URL predicate during the scan.
+
+That extra step is explicit. Installing the extension alone leaves ordinary Parquet scans unchanged.
+
+<BarTable {...BLOG_FIGURES['diva-plus-plus-parquet-range-filters']} class="qf-chart-compact-labels" />
+
+| Layout | Groups in files | Native ms | Stored min/max ms | Diva++ ms | Median groups read, native → Diva++ |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two originals | 5 | 64.9 | 67.1 | 70.8 | 5 → 3 |
+| Source order | 122 | 113.9 | 116.0 | 58.1 | 116 → 38 |
+| Sorted by URL | 123 | 3.4 | 4.4 | 5.7 | 1 → 1 |
+| Sorted, smaller groups | 977 | 10.7 | 13.0 | 16.0 | 1 → 1 |
+
+The original files contain all the ClickBench columns. The three rewrites keep just URL and UserID. We asked for 16,384 rows per group in both the source-order and sorted rewrites, and 2,048 in the last one. Comparing the middle two rows shows what sorting bought us at the same target group size.
+
+On the originals, the helper spent **13.6 ms** checking the files, consulting the index and assembling the query. Skipping two groups didn't recover that cost. On the source-order rewrite, the same step cost **17.9 ms**, but we skipped 78 groups at the median. On sorted data, DuckDB's own statistics already found the one group we needed.
+
+## Would you build the index?
+
+For the source-order rewrite, building and checkpointing the index took 2.22 seconds. The database occupied 2.63 MB alongside a 34.64 MB Parquet file. Saving 55.8 ms per query would recover the build time after about **40 similar queries**. A wider interval spanning 1% of distinct URLs saved only 24.8 ms per query, so the same index would take about twice as long to pay for itself.
+
+If you control the write path and usually search by URL, try sorting by URL first. If you need the rows in another order, look at how many row groups survive a typical narrow query. A large number of survivors and few matching rows make a good case for testing a second filter. Include the cost of refreshing the index when files change.
+
+## Reproducing the measurements
+
+The [benchmark and raw results](https://github.com/Query-farm/bitfilters/blob/v2.0/test/diva_parquet.md) use DuckDB 2.0.0 on one thread. We took five starting points across 693,261 distinct URLs. Each narrow query spans five consecutive distinct URLs. We shuffled the methods, ran each query three times, and checked the row count and sum of UserIDs against a direct scan. The table shows local medians, including index lookup and SQL execution. Building the index and rewriting the files were separate steps.
+
+We also served the files over loopback HTTP. For narrow queries on the source-order rewrite, response bodies fell from 28.8 MB to 12.4 MB. The index stayed local, so those figures tell us about bytes read. They leave open how a particular object store's latency, request costs and caching would affect the result.

@@ -3,9 +3,9 @@
 A probabilistic set-membership filter answers **"Is X in this set?"** with two carefully chosen guarantees:
 
 - **No false negatives.** If the filter says NO, the element is definitely not in the set.
-- **Bounded false positives.** If the filter says YES, the element is *probably* in the set — with a measurable probability of being wrong.
+- **Possible false positives.** Verify positive answers against the original data. For ordered ranges, the observed rate depends on key distribution and the intervals you ask about.
 
-That's a powerful tradeoff. You give up exactness in one direction in exchange for:
+Point filters often offer two advantages.
 
 - **Memory** — typically 1–2 *bytes* per element instead of storing the whole element.
 - **Speed** — O(1) probe, often a single cache line read.
@@ -23,6 +23,7 @@ Use cases include join pre-filtering, data skipping, dedupe pre-checks, cache hi
 | **Binary Fuse-16** | ~18 bits | ~0.0015% | Static | Smallest very-low-FPR filter |
 | **Bloom** (split block) | tunable (ndv, fpp) | tunable | **Mergeable**, never "full" | Incremental sets, Parquet compat |
 | **DuckDB Bloom** | tunable | tunable | Static | DuckDB-native compat |
+| **Diva / Diva++** | depends on key distribution and precision | measure on your ranges | Static | Reject empty intervals |
 
 For most read-heavy workloads, **Binary Fuse 8** is the right default — the smallest filter, but build-once. Switch to **Bloom** when you need to merge filters built separately, want to add to a set over time, or want filters compatible with Parquet Bloom filters; switch to **Quotient** for a mergeable filter that can size itself to its input; switch to a 16-bit variant when even 0.4% false positives are too many.
 
@@ -38,7 +39,23 @@ The encoding is deliberately stable across DuckDB versions. These filters do **n
 
 The separate `bitfilters_duckdb_*` family uses DuckDB-version-specific hashes and its internal Bloom format. Create those filters from `bitfilters_duckdb_hash` results, then probe with the original values, the same value types and the same version string.
 
-When you probe, the value is cast to the type the filter was built from: `xor8_filter_contains(f, 42)` and `xor8_filter_contains(f, '42')` both work on a `BIGINT` filter. A value that can't be cast (`'abc'` against an integer filter) returns false, and a NULL probe returns NULL. Filters built from `UBIGINT` keys accept other integer probes but reject non-integer probes with an error.
+When you probe a hash-based point filter, the value is cast to the type the filter was built from: `xor8_filter_contains(f, 42)` and `xor8_filter_contains(f, '42')` both work on a `BIGINT` filter. A value that can't be cast (`'abc'` against an integer filter) returns false, and a NULL probe returns NULL. Filters built from `UBIGINT` keys accept other integer probes but reject non-integer probes with an error.
+
+## Ordered range filters
+
+Diva keeps keys in order. Hashing a path first would destroy the order needed for range comparisons. The aggregate accepts signed and unsigned integers through 128 bits, DATE, TIMESTAMP variants, binary-ordered VARCHAR and BLOB. Integer widths may differ between construction and lookup. For other types, match the original type exactly. Collated strings, floating point, DECIMAL, UUID and nested values are unsupported.
+
+The builder sorts and deduplicates non-NULL keys. Empty and all-NULL groups return NULL. A NULL argument to a probe returns NULL. Reversed bounds return false. Use grouped aggregates for construction. Window frames are unsupported.
+
+| Mode | Behavior |
+| --- | --- |
+| `'auto'` | Default. Considers Diva++ for VARCHAR groups with at least 256 distinct keys and uses it when estimated sample savings cover the code table. Other types use raw. |
+| `'raw'` | Forces the base Diva payload for any supported type. |
+| `'diva++'` | Forces the string encoding for binary VARCHAR or BLOB, including small groups. |
+
+Precision is a constant from 4 through 24, default 8. It controls how much of the distinguishing part of a key the filter keeps. Diva++ learns an order-preserving code from a sample. For groups of keys with identical truncated representations, it can store extra distinguishing bits in a compressed trie.
+
+Use `diva_filter_info(f)` to see the actual mode, code table count and number of refined runs. The generic `bitfilter_info(f)` reports `key_hash = 'ordered'` and a NULL `expected_fpr`. Its format version describes the outer header. Raw uses payload version 1 and Diva++ uses version 2. These formats are experimental. Keep the source data available to rebuild indexes after upgrades.
 
 ## Filters as columns
 
@@ -53,14 +70,16 @@ There's no special filter type — just a BLOB plus the matching `*_contains` fu
 
 ### The filter header
 
-XOR, Binary Fuse, Quotient and split block Bloom filter BLOBs start with a 16-byte header: the magic bytes `BFLT`, a format version, the filter type, the key hash (none or XXH64) and the value type. That's what lets `bitfilter_contains`, `bitfilter_info` and `bitfilter_is_valid` work across these families, and why passing one filter type to another's function gives a clear error (*the filter BLOB is a xor8_filter, not a quotient_filter*). DuckDB-internal Bloom filters have a separate format and must be probed with `bitfilters_duckdb_bloom_filter_probe`.
+XOR, Binary Fuse, Quotient, split block Bloom and Diva BLOBs start with a 16-byte header. It records the magic bytes `BFLT`, a format version, the filter type, the key encoding (none, XXH64 or ordered) and the value type. That's what lets `bitfilter_contains`, `bitfilter_info` and `bitfilter_is_valid` work across these families, and why passing one filter type to another's function gives a clear error (*the filter BLOB is a xor8_filter, not a quotient_filter*). DuckDB-internal Bloom filters have a separate format and must be probed with `bitfilters_duckdb_bloom_filter_probe`.
 
 - Filters are 16 bytes larger than before, and older versions of the extension can't read them.
 - BLOBs written by older versions (no header) are still read by the type-specific functions such as `xor8_filter_contains` and `xor8_filter_info` (which reports `format_version` 0), but not by the generic `bitfilter_*` functions.
 
 ## Memory
 
-Building a filter is charged against DuckDB's `memory_limit`: a build that doesn't fit raises an Out of Memory error instead of growing without bound. Grouped `xor*`, `binary_fuse*` and self-sizing `quotient_filter(r, value)` builds spill to disk when they don't fit in memory.
+DuckDB charges construction against `memory_limit`. Grouped builds can spill to disk, depending on the physical plan. A single large group can still exhaust memory during collection.
+
+For Diva on DuckDB 2.0.1, check `EXPLAIN` if a small number of integer groups runs out of memory. In our [eight-million-row test](https://github.com/Query-farm/bitfilters/blob/v2.0/test/sql/diva_memory.test), Perfect Hash Group By exhausted 64 MB. Setting `perfect_ht_threshold = 0` for the test selected Hash Group By, which spilled to disk and completed under the same limit. Use `RESET perfect_ht_threshold` afterward.
 
 ## When *not* to use a filter
 

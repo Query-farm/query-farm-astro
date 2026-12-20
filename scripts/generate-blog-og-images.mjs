@@ -11,6 +11,7 @@ const articles = [
   { slug: 'duckdb-variant-arrow-support-tracker', topic: 'DuckDB · Arrow · Interoperability' },
   { slug: 'duckdb-wasm-startup-time', topic: 'DuckDB-Wasm · WebAssembly · Haybarn' },
   { slug: 'duckdb-2-upstream-contributions', topic: 'DuckDB · Extensions · Engineering' },
+  { slug: 'diva-plus-plus-parquet-range-filters', topic: 'DuckDB · Parquet · Performance', extension: 'mdx' },
   { slug: 'bitfilters-filter-research', topic: 'DuckDB · Filters · Performance', extension: 'mdx' },
 ];
 // Pass slugs to regenerate only those cards.
