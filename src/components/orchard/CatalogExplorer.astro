@@ -15,13 +15,14 @@
 // LAZY_OVER objects each row's body is a placeholder. Bodies are rendered into
 // per-schema chunk fragments of up to CHUNK_SIZE rows (see lazy.ts); the first
 // open of any row fetches its chunk once and every row in it fills from that.
+// Past DEFER_ROWS_OVER objects even the closed rows are too much (vgi-aws was a
+// 15 MB page with ~156,000 elements), so each schema's rows arrive when the
+// schema first opens, and the filter matches against a small JSON name index.
 import { marked } from 'marked';
 import { Icon } from 'astro-icon/components';
-import { groupOverloads, objectExamples, type Worker } from '../../data/vgi-workers';
-import ObjectExamples from './ObjectExamples.astro';
-import CatalogObjectBody from './CatalogObjectBody.astro';
-import { lazyCatalog, objectAnchor as anchor, objectChunkUrl, schemaAnchor } from '../../data/vgi-workers/lazy';
-import { typeLabel } from '../../data/vgi-workers/types';
+import { groupOverloads, type Worker } from '../../data/vgi-workers';
+import CatalogSchemaRows from './CatalogSchemaRows.astro';
+import { catalogIndexUrl, deferredRows, lazyCatalog, schemaAnchor, schemaRowsUrl } from '../../data/vgi-workers/lazy';
 import type { WorkerSchema } from '../../data/vgi-workers/schema';
 
 interface Props {
@@ -40,19 +41,7 @@ const catalogs: CatalogView[] = ((w as unknown as { catalogs?: CatalogView[] }).
   { name: w.catalog, comment: null, schemas: w.schemas },
 ]).map(c => ({ ...c, schemas: c.schemas.filter(s => s.tables.length || s.functions.length) }));
 
-const qualify = (cat: string, schema: string, name: string) => (schema === 'main' ? `${cat}.${name}` : `${cat}.${schema}.${name}`);
 const md = (s?: string | null) => (s ? (marked.parse(s) as string) : '');
-
-// Kind groups in the landing page's order, with its icon and colour class.
-const FN_GROUPS: { kinds: string[]; label: string; icon: string; cls: string }[] = [
-  { kinds: ['scalar'], label: 'Scalar functions', icon: 'ph:function-duotone', cls: 'k-scalar' },
-  { kinds: ['table'], label: 'Table functions', icon: 'ph:function-duotone', cls: 'k-tablefn' },
-  { kinds: ['aggregate'], label: 'Aggregate functions', icon: 'ph:sigma-duotone', cls: 'k-agg' },
-  { kinds: ['table_in_out'], label: 'Table in-out functions', icon: 'ph:funnel-duotone', cls: 'k-tio' },
-  { kinds: ['macro'], label: 'Scalar macros', icon: 'ph:brackets-curly-duotone', cls: 'k-macro' },
-  { kinds: ['table_macro'], label: 'Table macros', icon: 'ph:brackets-curly-duotone', cls: 'k-macro' },
-  { kinds: ['other'], label: 'Other functions', icon: 'ph:function-duotone', cls: 'k-scalar' },
-];
 
 const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
 function schemaSummary(s: WorkerSchema) {
@@ -67,6 +56,8 @@ function schemaSummary(s: WorkerSchema) {
 const total = catalogs.reduce((n, c) => n + c.schemas.reduce((m, s) => m + s.tables.length + groupOverloads(s.functions).size, 0), 0);
 const singleSchema = catalogs.length === 1 && catalogs[0].schemas.length === 1;
 const lazy = lazyCatalog(w);
+const defer = deferredRows(w);
+const schemaCount = catalogs.reduce((n, c) => n + c.schemas.length, 0);
 ---
 
 {total === 0 ? (
@@ -75,7 +66,7 @@ const lazy = lazyCatalog(w);
     <code class="font-mono">SELECT * FROM duckdb_functions() WHERE database_name = '{w.catalog}'</code> to explore it locally.
   </div>
 ) : (
-  <div class="vtree" data-vtree data-lazy={lazy ? '1' : undefined}>
+  <div class="vtree" data-vtree data-lazy={lazy ? '1' : undefined} data-index={defer ? catalogIndexUrl(w) : undefined}>
     <div class="vtree-head">
       <label class="vtree-filter">
         <Icon name="ph:magnifying-glass" class="vtree-filter-ic" aria-hidden="true" />
@@ -83,7 +74,7 @@ const lazy = lazyCatalog(w);
         <input type="search" data-vtree-filter placeholder={`Filter ${total} objects…`} autocomplete="off" />
         <span class="vtree-count" data-vtree-count></span>
       </label>
-      <button type="button" class="vtree-bulk" data-vtree-expand>Expand all</button>
+      {!(defer && schemaCount > 50) && <button type="button" class="vtree-bulk" data-vtree-expand>Expand all</button>}
       <button type="button" class="vtree-bulk" data-vtree-collapse>Collapse all</button>
     </div>
 
@@ -96,83 +87,23 @@ const lazy = lazyCatalog(w);
         </div>
 
         {c.schemas.map(s => {
-          // Alphabetical within each kind group, so a catalog reads the same way
-          // whatever order the worker happens to declare its objects in.
-          const byName = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
-          const tables = s.tables.filter(t => t.kind !== 'view').sort((a, b) => byName(a.name, b.name));
-          const views = s.tables.filter(t => t.kind === 'view').sort((a, b) => byName(a.name, b.name));
-          const fnGroups = [...groupOverloads(s.functions)].sort(([a], [b]) => byName(a, b));
           return (
-            <details class="vschema" id={schemaAnchor(s.name)} data-name={s.name.toLowerCase()} open={singleSchema || undefined}>
+            <details class="vschema" id={schemaAnchor(s.name)} data-name={s.name.toLowerCase()} data-rows-url={defer ? schemaRowsUrl(w, s.name) : undefined} open={singleSchema || undefined}>
               <summary>
                 <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
                 <Icon name="ph:folder-duotone" class="vschema-ic" aria-hidden="true" />
                 <span class="vschema-name">{s.name}</span>
-                <span class="vschema-sub">{schemaSummary(s)}</span>
+                <span class="vschema-sub">{defer && <span data-schema-hits></span>}{schemaSummary(s)}</span>
               </summary>
               {s.comment && <div class="vdesc vschema-desc prose-vgi" set:html={md(s.comment)} />}
-              {objectExamples([s], { requireMention: false }).length > 0 && (
-                <details class="vschema-ex">
-                  <summary><Icon name="ph:caret-right" class="tri" aria-hidden="true" />Schema examples ({objectExamples([s], { requireMention: false }).length})</summary>
-                  <div class="vschema-ex-body"><ObjectExamples examples={objectExamples([s], { requireMention: false })} limit={4} repo={w.repo} /></div>
-                </details>
-              )}
-
-              {[
-                { list: tables, label: 'Tables', icon: 'ph:table-duotone', cls: 'k-table' },
-                { list: views, label: 'Views', icon: 'ph:eye-duotone', cls: 'k-view' },
-              ].filter(g => g.list.length).map(g => (
-                <div class={`vgrp ${g.cls}`}>
-                  <div class="vglabel"><Icon name={g.icon} aria-hidden="true" />{g.label}</div>
-                  {g.list.map(t => (
-                    <details class="vrow" id={anchor(s.name, t.name)} data-name={`${t.name} ${t.columns.map(col => col.name).join(' ')}`.toLowerCase()}>
-                      <summary>
-                        <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
-                        <Icon name={g.icon} class="vrow-ic" aria-hidden="true" />
-                        <span class="vrow-name">{t.name}</span>
-                        <span class="vrow-meta">{objectExamples([t]).length > 0 && <span class="vexn">{plural(objectExamples([t]).length, 'example')}</span>}{plural(t.columns.length, 'col')}</span>
-                      </summary>
-                      {lazy ? (
-                        <div class="vbody vbody-lazy" data-src={objectChunkUrl(w, anchor(s.name, t.name))} data-obj={anchor(s.name, t.name)}>Loading…</div>
-                      ) : (
-                        <CatalogObjectBody repo={w.repo} catalog={c.name} schema={s.name} anchor={anchor(s.name, t.name)} table={t} />
-                      )}
-                    </details>
-                  ))}
+              {defer ? (
+                <div class="vrows-lazy" data-rows={schemaRowsUrl(w, s.name)}>
+                  <span data-rows-status>Loading…</span>
+                  <noscript><a href={`/products/orchard/connectors/${w.slug}/index.md`}>Read this catalog as Markdown</a></noscript>
                 </div>
-              ))}
-
-              {FN_GROUPS.map(g => {
-                const rows = fnGroups.filter(([, grp]) => g.kinds.includes(grp[0].kind));
-                if (!rows.length) return null;
-                return (
-                  <div class={`vgrp ${g.cls}`}>
-                    <div class="vglabel"><Icon name={g.icon} aria-hidden="true" />{g.label}</div>
-                    {rows.map(([fname, group]) => {
-                      const rich = group.reduce((a, b) => (b.arguments.length > a.arguments.length ? b : a));
-                      const pos = rich.arguments.filter(a => !a.named);
-                      const named = rich.arguments.filter(a => a.named);
-                      const exs = objectExamples(group);
-                      return (
-                        <details class="vrow vfn" id={anchor(s.name, fname)} data-name={`${fname} ${rich.arguments.map(a => a.name).join(' ')}`.toLowerCase()}>
-                          <summary>
-                            <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
-                            <Icon name={g.icon} class="vrow-ic" aria-hidden="true" />
-                            <span class="vrow-name">{fname}</span>
-                            <span class="vsig">({[...pos, ...named].map((a, i) => (<>{i > 0 && ', '}{a.name}{a.named && ' :='}{a.type && <> <span class="vsig-type">{typeLabel(a.type)}</span></>}</>))}){group.length > 1 && <span class="vover"> +{group.length - 1} overload{group.length > 2 ? 's' : ''}</span>}</span>
-                            {exs.length > 0 && <span class="vrow-meta"><span class="vexn">{plural(exs.length, 'example')}</span></span>}
-                          </summary>
-                          {lazy ? (
-                            <div class="vbody vbody-lazy" data-src={objectChunkUrl(w, anchor(s.name, fname))} data-obj={anchor(s.name, fname)}>Loading…</div>
-                          ) : (
-                            <CatalogObjectBody repo={w.repo} catalog={c.name} schema={s.name} anchor={anchor(s.name, fname)} group={group} />
-                          )}
-                        </details>
-                      );
-                    })}
-                  </div>
-                );
-              })}
+              ) : (
+                <CatalogSchemaRows worker={w} catalog={c.name} schema={s} />
+              )}
             </details>
           );
         })}
@@ -190,9 +121,6 @@ const lazy = lazyCatalog(w);
     --tint: 6%; --tint-hover: 11%; --tint-open: 15%; --edge: 24%; --edge-hover: 46%; --edge-open: 56%;
     --line: var(--color-soil-300); --panel: #fffdf7; --muted: var(--color-soil-600); --ink: var(--color-soil-900);
   }
-  .k-table { --kc: var(--k-table); } .k-view { --kc: var(--k-view); } .k-scalar { --kc: var(--k-scalar); }
-  .k-tablefn { --kc: var(--k-tablefn); } .k-agg { --kc: var(--k-agg); } .k-tio { --kc: var(--k-tio); } .k-macro { --kc: var(--k-macro); }
-
   .vtree-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .vtree-filter { position: relative; flex: 1; min-width: 180px; display: flex; align-items: center; }
   .vtree-filter :global(.vtree-filter-ic) { position: absolute; left: 10px; width: 15px; height: 15px; color: var(--muted); }
@@ -222,41 +150,7 @@ const lazy = lazyCatalog(w);
   .vschema-sub { margin-left: auto; color: var(--muted); font-size: 12px; font-family: var(--font-mono); text-align: right; }
   .vdesc.vschema-desc { margin: 12px 14px 4px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 8px; background: white; }
 
-  /* level 2: kind group */
-  .vgrp { margin: 4px 8px 8px 14px; padding: 2px 10px 6px 13px; border-left: 2px solid color-mix(in srgb, var(--kc) 40%, transparent); }
-  .vglabel { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--kc); font-weight: 700; margin: 12px 0 7px; }
-  .vglabel :global(svg) { width: 15px; height: 15px; }
-
-  /* level 3: object rows as tinted cards */
-  .vrow { border: 1px solid color-mix(in srgb, var(--kc) var(--edge), var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--kc) var(--tint), white); margin: 5px 0; scroll-margin-top: 8rem; }
-  .vrow:hover { border-color: color-mix(in srgb, var(--kc) var(--edge-hover), var(--line)); background: color-mix(in srgb, var(--kc) var(--tint-hover), white); }
-  .vrow[open] { border-color: color-mix(in srgb, var(--kc) var(--edge-open), var(--line)); background: color-mix(in srgb, var(--kc) var(--tint-open), white); }
-  .vrow:target { box-shadow: 0 0 0 3px color-mix(in srgb, var(--kc) 35%, transparent); }
-  .vrow > summary { display: flex; align-items: center; gap: 8px; padding: 7px 11px; line-height: 1.3; }
-  .vfn > summary { align-items: flex-start; }
-  .vrow[open] > summary { border-bottom: 1px solid color-mix(in srgb, var(--kc) 25%, var(--line)); }
-  .vrow :global(.vrow-ic) { width: 16px; height: 16px; flex: none; color: var(--kc); }
-  .vrow-name { font-family: var(--font-mono); font-size: 12.8px; font-weight: 600; color: var(--ink); flex: none; }
-  .vexn { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--color-sun-400) 22%, transparent); color: var(--color-sun-700); font-family: var(--font-sans, inherit); font-size: 11px; }
-  .vschema-ex { margin: 4px 0 8px 26px; }
-  .vschema-ex > summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--color-soil-700); }
-  .vschema-ex > summary::-webkit-details-marker { display: none; }
-  .vschema-ex[open] > summary :global(.tri) { transform: rotate(90deg); }
-  .vschema-ex-body { margin-top: 6px; }
-  .vschema-ex-body :global(.vlabel) { display: none; }
   .vdesc :global(code), .vschema-desc :global(code) { overflow-wrap: anywhere; }
-  .vrow-meta { margin-left: auto; color: var(--muted); font-size: 11.5px; font-family: var(--font-mono); }
-  /* Phones: let long names, signatures and the meta badge wrap instead of widening the page. */
-  @media (max-width: 639px) {
-    .vrow > summary { flex-wrap: wrap; row-gap: 3px; }
-    .vrow-name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
-    .vsig { flex-basis: 100%; }
-    .vrow-meta { white-space: normal; }
-  }
-  .vsig { color: var(--muted); font-size: 12px; font-family: var(--font-mono); flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-  .vsig-type { color: color-mix(in srgb, var(--kc) 60%, var(--muted)); }
-  .vover { color: var(--muted); font-style: italic; }
-
   /* level 4: body — styled by CatalogObjectBody; .vdesc/.prose-vgi also serve schema descriptions */
   .vdesc { color: var(--ink); font-size: 13px; line-height: 1.55; margin: 0 0 10px; }
   .prose-vgi :global(p) { margin: 4px 0; }
@@ -265,13 +159,28 @@ const lazy = lazyCatalog(w);
   .prose-vgi :global(a) { color: var(--color-link); text-decoration: underline; }
   .vtree :global(.vbody-lazy) { padding: 9px 13px 11px; color: var(--muted); font-size: 12.5px; font-style: italic; }
   .vnoresults { color: var(--muted); font-size: 13.5px; padding: 14px 4px; }
-  .hidden { display: none !important; }
+  .vtree :global(.hidden) { display: none !important; }
+  .vrows-lazy { padding: 11px 14px 13px; color: var(--muted); font-size: 12.5px; }
+  .vrows-lazy a { color: var(--color-link); text-decoration: underline; }
 </style>
 
 <script>
-  function openTo(id: string) {
-    const el = id && document.getElementById(id);
+  async function openTo(id: string) {
+    if (!id) return;
+    let el = document.getElementById(id);
+    // The row may sit in a schema whose rows haven't been fetched. Its id starts
+    // with the schema's own; try the longest matching name first.
+    if (!el && id.startsWith('obj-')) {
+      const owners = [...document.querySelectorAll<HTMLDetailsElement>('details.vschema')]
+        .filter(sc => sc.querySelector(':scope > .vrows-lazy') && id.startsWith(`obj-${sc.id.slice('schema-'.length)}-`))
+        .sort((a, b) => b.id.length - a.id.length);
+      for (const sc of owners) {
+        await loadRows(sc);
+        if ((el = document.getElementById(id))) break;
+      }
+    }
     if (!(el instanceof HTMLDetailsElement)) return;
+    if (el.classList.contains('vschema')) await loadRows(el);
     for (let p: Element | null = el; p; p = p.parentElement) if (p instanceof HTMLDetailsElement) p.open = true;
     el.scrollIntoView({ block: 'start' });
   }
@@ -303,38 +212,104 @@ const lazy = lazyCatalog(w);
       delete slot.dataset.loading;
     }
   }
-  function wireTree() {
+  // Rows of a deferred schema: fetched once, on first open or when a link or
+  // filter needs them. A failure leaves the slot in place so reopening retries.
+  const rowLoads = new WeakMap<Element, Promise<void>>();
+  function loadRows(sc: HTMLDetailsElement): Promise<void> {
+    const slot = sc.querySelector<HTMLElement>(':scope > .vrows-lazy');
+    if (!slot) return Promise.resolve();
+    let p = rowLoads.get(sc);
+    if (!p) {
+      const status = slot.querySelector<HTMLElement>('[data-rows-status]')!;
+      status.textContent = 'Loading…';
+      p = chunk(slot.dataset.rows!).then(doc => {
+        const src = doc.querySelector('[data-schema-rows]');
+        if (!src) throw new Error('no rows');
+        const rows = document.createDocumentFragment();
+        for (const n of src.childNodes) rows.append(document.importNode(n, true));
+        slot.replaceWith(rows);
+        const root = sc.closest<HTMLElement>('[data-vtree]');
+        filterRows(sc, root?.querySelector<HTMLInputElement>('[data-vtree-filter]')?.value.trim().toLowerCase() ?? '');
+      }).catch(() => {
+        rowLoads.delete(sc);
+        status.textContent = 'Could not load these objects. Close and reopen the schema to try again.';
+      });
+      rowLoads.set(sc, p);
+    }
+    return p;
+  }
+  /** Show only the rows that match; returns how many do. */
+  function filterRows(sc: HTMLDetailsElement, q: string) {
+    let hits = 0;
+    sc.querySelectorAll<HTMLDetailsElement>('details.vrow').forEach(r => {
+      const m = !q || (r.dataset.name ?? '').includes(q);
+      r.classList.toggle('hidden', !m);
+      if (m) hits++;
+    });
+    sc.querySelectorAll<HTMLElement>('.vgrp').forEach(g => g.classList.toggle('hidden', Boolean(q) && !g.querySelector('details.vrow:not(.hidden)')));
+    return hits;
+  }
+  // A deferred catalog's searchable names, keyed by each schema's rows URL.
+  const indexes = new Map<string, Promise<Record<string, string[]>>>();
+  function nameIndex(root: HTMLElement) {
+    const url = root.dataset.index;
+    if (!url) return Promise.resolve(null);
+    let p = indexes.get(url);
+    if (!p) {
+      p = fetch(url).then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+      p.catch(() => indexes.delete(url));
+      indexes.set(url, p);
+    }
+    return p;
+  }
+  // Opening a schema fetches its rows, so a broad filter on a deferred catalog
+  // reports matches per schema and opens them only when there are a few.
+  const AUTO_OPEN = 3;
+  const filterRuns = new WeakMap<HTMLElement, number>();
+  async function applyFilter(root: HTMLElement) {
+    const input = root.querySelector<HTMLInputElement>('[data-vtree-filter]')!;
+    const count = root.querySelector<HTMLElement>('[data-vtree-count]')!;
+    const empty = root.querySelector<HTMLElement>('[data-vtree-empty]')!;
+    const q = input.value.trim().toLowerCase();
+    const run = (filterRuns.get(root) ?? 0) + 1;
+    filterRuns.set(root, run);
+    let index: Record<string, string[]> | null = null;
+    if (q) {
+      try { index = await nameIndex(root); } catch { count.textContent = 'Unavailable'; return; }
+      if (filterRuns.get(root) !== run) return;
+    }
+    let shown = 0;
+    let total = 0;
+    const matched: HTMLDetailsElement[] = [];
+    root.querySelectorAll<HTMLDetailsElement>('details.vschema').forEach(sc => {
+      const loaded = filterRows(sc, q);
+      const names = index?.[sc.dataset.rowsUrl ?? ''];
+      const hits = names ? names.filter(n => n.includes(q)).length : loaded;
+      total += names ? names.length : sc.querySelectorAll('details.vrow').length;
+      shown += hits;
+      sc.classList.toggle('hidden', Boolean(q) && !hits && !(sc.dataset.name ?? '').includes(q));
+      const badge = sc.querySelector<HTMLElement>(':scope > summary [data-schema-hits]');
+      if (badge) badge.textContent = q && hits ? `${hits} match${hits === 1 ? '' : 'es'} · ` : '';
+      if (hits) matched.push(sc);
+    });
+    if (q && (!index || matched.length <= AUTO_OPEN)) matched.forEach(sc => (sc.open = true));
+    count.textContent = q ? `${shown} of ${total}` : '';
+    empty.classList.toggle('hidden', !(q && shown === 0));
+  }
+  async function wireTree() {
     document.querySelectorAll<HTMLElement>('[data-vtree]').forEach(root => {
       if (root.dataset.wired) return;
       root.dataset.wired = '1';
-      const input = root.querySelector<HTMLInputElement>('[data-vtree-filter]')!;
-      const count = root.querySelector<HTMLElement>('[data-vtree-count]')!;
-      const empty = root.querySelector<HTMLElement>('[data-vtree-empty]')!;
-      const rows = Array.from(root.querySelectorAll<HTMLDetailsElement>('details.vrow'));
-      input.addEventListener('input', () => {
-        const q = input.value.trim().toLowerCase();
-        let shown = 0;
-        root.querySelectorAll<HTMLDetailsElement>('details.vschema').forEach(sc => {
-          let hit = false;
-          sc.querySelectorAll<HTMLDetailsElement>('details.vrow').forEach(r => {
-            const m = !q || (r.dataset.name ?? '').includes(q);
-            r.classList.toggle('hidden', !m);
-            if (m) { shown++; hit = true; }
-          });
-          sc.querySelectorAll<HTMLElement>('.vgrp').forEach(g => g.classList.toggle('hidden', Boolean(q) && !g.querySelector('details.vrow:not(.hidden)')));
-          const nameHit = !q || (sc.dataset.name ?? '').includes(q);
-          sc.classList.toggle('hidden', !hit && !nameHit);
-          if (q && hit) sc.open = true;
-        });
-        count.textContent = q ? `${shown} of ${rows.length}` : '';
-        empty.classList.toggle('hidden', !(q && shown === 0));
-      });
+      root.querySelector('[data-vtree-filter]')!.addEventListener('input', () => void applyFilter(root));
       // Lazy rows fetch their body the first time they open ('toggle' doesn't
       // bubble, so listen in the capture phase).
       root.addEventListener('toggle', e => {
         const d = e.target;
-        if (d instanceof HTMLDetailsElement && d.open) void loadBody(d);
+        if (!(d instanceof HTMLDetailsElement) || !d.open) return;
+        if (d.classList.contains('vschema')) void loadRows(d);
+        else void loadBody(d);
       }, true);
+      root.querySelectorAll<HTMLDetailsElement>('details.vschema[open]').forEach(sc => void loadRows(sc));
       // Expand all on a lazy tree opens schemas only — not hundreds of fetches.
       root.querySelector('[data-vtree-expand]')?.addEventListener('click', () =>
         root.querySelectorAll<HTMLDetailsElement>(root.dataset.lazy ? 'details.vschema' : 'details').forEach(d => (d.open = true)));
@@ -361,20 +336,27 @@ const lazy = lazyCatalog(w);
       const input = root.querySelector<HTMLInputElement>('[data-vtree-filter]');
       if (input) {
         input.value = filter;
-        input.dispatchEvent(new Event('input'));
+        await applyFilter(root);
         const hash = decodeURIComponent(location.hash.slice(1));
         const scope = (hash && document.getElementById(hash)) || root;
         const q = filter.toLowerCase();
         // The landing schema first, then the whole catalog: site search ranks
         // grouped schema records loosely, so the hit may be a sibling schema.
         const exactIn = (el: ParentNode) => [...el.querySelectorAll<HTMLDetailsElement>('details.vrow')].filter(r => (r.dataset.name ?? '').split(' ')[0] === q);
+        // Fetch the schemas that hold the exact name, the landing schema first.
+        const index = await nameIndex(root).catch(() => null);
+        if (index) {
+          const holders = [...root.querySelectorAll<HTMLDetailsElement>('details.vschema')]
+            .filter(sc => index[sc.dataset.rowsUrl ?? '']?.some(n => n.split(' ')[0] === q));
+          await Promise.all((holders.includes(scope as HTMLDetailsElement) ? [scope as HTMLDetailsElement] : holders.slice(0, AUTO_OPEN)).map(loadRows));
+        }
         const exact = exactIn(scope).length ? exactIn(scope) : exactIn(root);
-        if (exact.length === 1) { openTo(exact[0].id); return; }
+        if (exact.length === 1) { await openTo(exact[0].id); return; }
       }
     }
-    openTo(decodeURIComponent(location.hash.slice(1)));
+    await openTo(decodeURIComponent(location.hash.slice(1)));
   }
-  wireTree();
-  window.addEventListener('hashchange', () => openTo(decodeURIComponent(location.hash.slice(1))));
-  document.addEventListener('astro:after-swap', wireTree);
+  void wireTree();
+  window.addEventListener('hashchange', () => void openTo(decodeURIComponent(location.hash.slice(1))));
+  document.addEventListener('astro:after-swap', () => void wireTree());
 </script>

@@ -1,7 +1,7 @@
 /**
  * Starlight route middleware — scope the sidebar to one SDK at a time.
  *
- * astro.config.mjs declares every section (Concepts + five languages) in a
+ * astro.config.mjs declares every section (Concepts + every language) in a
  * single `sidebar` tree, because that is the only place Starlight accepts one.
  * Shipping all of it on every page is both unreadable — 179 links, five
  * languages deep, when a reader wants one — and expensive: it was ~53 KB, about

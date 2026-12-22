@@ -179,6 +179,16 @@ def code_block(code: str, lang: str = "rust") -> str:
     return f'<Code lang="{lang}" code={{`{esc}`}} />'
 
 
+# Intra-doc links name a Rust path, which means nothing to a browser.
+RUST_LINK = re.compile(r"\[([^\[\]]+)\]\((?!https?:|mailto:|/|#|\.)[^()\s]*\)")
+
+
+def rustdoc_prose(s: str) -> str:
+    """Drop links to Rust paths and demote headings below the page's own."""
+    s = RUST_LINK.sub(r"\1", s)
+    return re.sub(r"^#{1,6} +(.+)$", r"#### \1", s, flags=re.M)
+
+
 def render_docs(text: str) -> str:
     """Render a rustdoc comment to MDX.
 
@@ -215,7 +225,7 @@ def render_docs(text: str) -> str:
                 out.append(code_block(body, lang))
                 out.append("")
         else:
-            prose = chunk.strip()
+            prose = rustdoc_prose(chunk.strip())
             if prose:
                 out.append(esc_md(prose))
                 out.append("")

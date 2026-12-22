@@ -42,7 +42,8 @@ test('browser examples run DuckDB 2.0.1 docs, and each engine gets its own insta
   await expect(native.getByRole('button', { name: 'Run example in your browser' })).toBeVisible();
   await example.getByRole('tab', { name: 'Haybarn', exact: true }).click();
   await expect(haybarn).toBeVisible();
-  await expect(haybarn).toContainText("WITH PREFIX 'https://haybarn-extensions.query.farm'");
+  await expect(haybarn).toContainText('INSTALL rapidfuzz FROM community;');
+  await expect(haybarn).not.toContainText('CREATE EXTENSION REPOSITORY');
   await expect(haybarn).not.toContainText('duckdb-extensions.query.farm');
   await example.getByRole('tab', { name: 'DuckDB 1.5', exact: true }).click();
   await expect(legacy).toBeVisible();

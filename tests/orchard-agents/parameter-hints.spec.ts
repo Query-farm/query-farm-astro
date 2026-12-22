@@ -40,3 +40,19 @@ test('large catalogs load styled constraints with their object fragment', async 
   await expect(choices.locator('code')).toHaveText(["'DELETE'", "'PATCH'", "'POST'", "'PUT'", "''"]);
   await expect(choices.locator('.vchoices')).toHaveCSS('display', 'flex');
 });
+
+test('the largest catalogs fetch a schema\'s rows when a link or filter needs them', async ({ page }) => {
+  await page.goto('/products/orchard/connectors/aws/');
+  const tree = page.locator('[data-vtree]');
+  await expect(tree.locator('details.vrow')).toHaveCount(0);
+
+  await page.goto('/products/orchard/connectors/aws/#obj-ec2-describe_instances');
+  const row = page.locator('#obj-ec2-describe_instances');
+  await expect(row).toHaveAttribute('open', '');
+  await expect(row.locator('.vactions')).toBeVisible();
+
+  await tree.locator('[data-vtree-filter]').fill('describe_instances_health');
+  await expect(tree.locator('[data-vtree-count]')).toHaveText(/^1 of \d+$/);
+  await expect(page.locator('#obj-elasticbeanstalk-describe_instances_health')).toBeVisible();
+  await expect(row).toBeHidden();
+});

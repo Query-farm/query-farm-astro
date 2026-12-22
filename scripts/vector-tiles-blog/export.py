@@ -47,7 +47,7 @@ HALF = 20037508.342789244  # Web Mercator half circumference
 
 def connect() -> duckdb.DuckDBPyConnection:
     c = duckdb.connect(config={"allow_extension_repositories": "allowed"})
-    c.sql("LOAD vgi FROM query_farm")
+    c.sql("LOAD vgi FROM query.farm")
     c.sql("LOAD spatial")
     worker = f"uvx --from git+https://github.com/Query-farm/vgi-mvt@{WORKER_TAG} vgi-mvt-worker"
     c.sql(f"ATTACH 'mvt' (TYPE vgi, LOCATION '{worker}')")

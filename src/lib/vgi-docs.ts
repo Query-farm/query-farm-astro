@@ -193,3 +193,12 @@ const COUNT_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven'
 export function countWord(n: number): string {
   return COUNT_WORDS[n] ?? String(n);
 }
+
+/**
+ * The SDK languages as prose: "C#, Go, Java, Python, Rust, or TypeScript".
+ * Copy that names the languages calls this, so a new SDK reaches every page.
+ */
+export function languageList(conjunction: 'and' | 'or' = 'or'): string {
+  const names = LANGUAGES.map(l => l.name);
+  return `${names.slice(0, -1).join(', ')}, ${conjunction} ${names.at(-1)}`;
+}

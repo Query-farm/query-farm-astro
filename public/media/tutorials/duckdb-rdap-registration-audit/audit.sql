@@ -1,8 +1,6 @@
-SET allow_extension_repositories = 'allowed';
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-WITH PREFIX 'https://duckdb-extensions.query.farm';
-INSTALL vgi FROM query_farm;
-LOAD vgi FROM query_farm;
+CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL vgi FROM query.farm;
+LOAD vgi FROM query.farm;
 INSTALL httpfs;
 LOAD httpfs;
 ATTACH 'rdap' (TYPE vgi, LOCATION 'github-auto://Query-farm/vgi-rdap@v0.1.0');

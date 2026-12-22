@@ -159,9 +159,8 @@ def run_chunk(job: dict[str, Any], sqls: list[str], out_path: str) -> None:
         extension_dir = job.get("extension_dir")
         if extension_dir:
             con.sql(f"SET extension_directory = '{extension_dir}'")
-        con.sql("SET allow_extension_repositories = 'allowed'")
-        con.sql("CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm'")
-        con.sql("INSTALL vgi FROM query_farm; LOAD vgi FROM query_farm")
+        con.sql("CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm")
+        con.sql("INSTALL vgi FROM query.farm; LOAD vgi FROM query.farm")
         if any(re.search(r"\bst_\w+\s*\(", sql, re.I) for sql in sqls):
             con.sql("INSTALL spatial; LOAD spatial")
         con.sql("SET TimeZone = 'UTC'")  # captured timestamps read the same wherever this runs

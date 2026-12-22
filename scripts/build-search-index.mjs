@@ -43,7 +43,7 @@ function functionContent(fn) {
 }
 
 
-// Keep in step with LAZY_OVER / schemaAnchor in src/data/vgi-workers/lazy.ts.
+// Keep schemaAnchor in step with src/data/vgi-workers/lazy.ts.
 const SCHEMA_RECORDS_OVER = 200;
 const schemaAnchor = (schema) => `schema-${schema}`.toLowerCase().replace(/[^a-z0-9_-]+/g, '-');
 

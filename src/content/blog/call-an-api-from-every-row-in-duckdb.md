@@ -14,7 +14,7 @@ leadVisual:
   height: 156
 nextStep:
   title: "VGI"
-  pitch: "Turn any API into SQL tables and functions that DuckDB can call from every row, with workers in Python, TypeScript, Go, Rust, or Java."
+  pitch: "Turn any API into SQL tables and functions that DuckDB can call from every row, with workers in C#, Go, Java, Python, Rust, or TypeScript."
   href: "/vgi/"
   cta: "Learn about VGI"
   repo: "https://github.com/Query-farm/vgi"

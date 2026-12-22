@@ -14,7 +14,7 @@ leadVisual:
   height: 228
 nextStep:
   title: "VGI"
-  pitch: "Write a VGI worker that tells DuckDB how long its results stay good, in Python, TypeScript, Go, Rust, or Java."
+  pitch: "Write a VGI worker that tells DuckDB how long its results stay good, in C#, Go, Java, Python, Rust, or TypeScript."
   href: "/vgi/"
   cta: "Learn about VGI"
   repo: "https://github.com/Query-farm/vgi"

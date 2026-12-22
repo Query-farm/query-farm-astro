@@ -2,6 +2,8 @@
 // card grid) and Header.astro (the top-nav "Products" dropdown), so the two
 // never drift the way VGI's per-page nav lists did before they got
 // consolidated. Add a new product here once, and it shows up in both places.
+import { languageList } from '../lib/vgi-docs';
+
 export interface ProductTile {
   title: string;
   eyebrow: string;
@@ -40,7 +42,7 @@ export const platformComponents: ProductTile[] = [
     title: 'VGI',
     eyebrow: 'Vector Gateway Interface',
     outcome: 'Run custom or reusable workers from SQL.',
-    description: 'Make APIs, services, models, and business logic available as SQL-accessible tables and functions through Apache Arrow–based workers — in Python, TypeScript, Go, Rust, or Java.',
+    description: `Make APIs, services, models, and business logic available as SQL-accessible tables and functions through Apache Arrow–based workers — in ${languageList()}.`,
     href: '/vgi/',
     cta: 'Learn about VGI',
     status: 'available',

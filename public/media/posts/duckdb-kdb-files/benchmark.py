@@ -21,11 +21,9 @@ from pathlib import Path
 import duckdb
 
 LOCATION = "github-auto://Query-farm/vgi-kdb-files@v0.4.1"
-INSTALL = """SET allow_extension_repositories = 'allowed';
-CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm
-    WITH PREFIX 'https://duckdb-extensions.query.farm';
-INSTALL vgi FROM query_farm;
-LOAD vgi FROM query_farm;"""
+INSTALL = """CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;
+INSTALL vgi FROM query.farm;
+LOAD vgi FROM query.farm;"""
 
 # An update pair per symbol per four seconds. S000 is first in each round.
 # Integer arithmetic keeps both halves of each pair inside one microsecond.

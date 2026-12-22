@@ -88,8 +88,13 @@ export function checkInstallation(html, name, { catalog = false } = {}) {
   const reloadSql = reload ? codeText(reload) : installSql.match(new RegExp(`^LOAD\\s+${name}\\s+FROM\\s+query\\.farm\\s*;`, 'im'))?.[0];
   assert.ok(reloadSql, `${name}: missing later-session LOAD command`);
   // Haybarn verifies its own signing key, so it must never get DuckDB's host.
+  // It serves its builds from its built-in community repository; the root of
+  // haybarn-extensions.query.farm has none of these extensions.
   const haybarnSql = blocks.filter(isHaybarn).map(codeText).join('\n');
-  if (haybarnSql && name !== 'vgi') assert.match(haybarnSql, /WITH\s+PREFIX\s+'https:\/\/haybarn-extensions\.query\.farm'\s*;/i, `${name}: Haybarn must use its own host`);
+  if (haybarnSql) {
+    assert.match(haybarnSql, new RegExp(`INSTALL\\s+${name}\\s+FROM\\s+community\\s*;\\s*LOAD\\s+${name}\\s*;`, 'i'), `${name}: Haybarn must install from its community repository`);
+    assert.doesNotMatch(haybarnSql, /EXTENSION\s+REPOSITORY|FROM\s+query[._]farm/i, `${name}: Haybarn must not use DuckDB's repository`);
+  }
   const legacySql = blocks.filter(isLegacy).map(codeText).join('\n');
   if (name !== 'vgi') assert.match(legacySql, new RegExp(`INSTALL\\s+${name}\\s+FROM\\s+community\\s*;`, 'i'));
   if (name !== 'vgi') assert.match(legacySql, new RegExp(`LOAD\\s+${name}\\s*;`, 'i'));

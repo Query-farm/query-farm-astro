@@ -49,24 +49,15 @@ export function hasLegacyCommunityBuild(name: string): boolean {
   return !noLegacyCommunityBuild.has(name);
 }
 
-// Extensions Haybarn ships through its own community channel rather than its
-// copy of the Query.Farm repository (haybarn-extensions.query.farm).
-const haybarnCommunityExtensions = new Set(['vgi']);
-
-// Haybarn setup, without the per-session LOAD.
+// Haybarn signs its own builds of our extensions and serves them from its
+// built-in community repository, so it needs no repository registration.
 export function haybarnInstallSql(name: string): string {
-  if (haybarnCommunityExtensions.has(name)) return `INSTALL ${name} FROM community;`;
-  return [
-    "SET allow_extension_repositories = 'allowed';",
-    'CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm',
-    "  WITH PREFIX 'https://haybarn-extensions.query.farm';",
-    `INSTALL ${name} FROM query_farm;`,
-  ].join('\n');
+  return `INSTALL ${name} FROM community;`;
 }
 
 // Haybarn's per-session LOAD.
 export function haybarnLoadSql(name: string): string {
-  return haybarnCommunityExtensions.has(name) ? `LOAD ${name};` : `LOAD ${name} FROM query_farm;`;
+  return `LOAD ${name};`;
 }
 
 export function queryFarmRepositoryName(slug: string): string | undefined {

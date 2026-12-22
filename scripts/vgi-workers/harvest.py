@@ -291,7 +291,21 @@ def readme_h1(md: str | None) -> str | None:
 
 def readme_first_sql(md: str | None) -> str | None:
     m = re.search(r"^```sql[^\n]*\n(.*?)^```", md or "", re.S | re.M)
-    return m.group(1).rstrip("\n") if m else None
+    return query_farm_setup(m.group(1).rstrip("\n")) if m else None
+
+
+def query_farm_setup(sql: str) -> str:
+    """Rewrite the DuckDB 2.0.0 repository setup some READMEs still carry.
+
+    DuckDB 2.0.1 registers a repository by its host, so the site shows one name,
+    ``query.farm``, with no PREFIX or ``allow_extension_repositories`` setting.
+    """
+    sql = re.sub(r"SET allow_extension_repositories = 'allowed';\s*(?=CREATE EXTENSION REPOSITORY)", "", sql)
+    sql = re.sub(
+        r"CREATE EXTENSION REPOSITORY (?:IF NOT EXISTS )?query_farm\s+"
+        r"WITH PREFIX 'https://duckdb-extensions\.query\.farm';",
+        "CREATE EXTENSION REPOSITORY IF NOT EXISTS query.farm;", sql)
+    return re.sub(r"\bFROM query_farm\b", "FROM query.farm", sql)
 
 
 def readme_location(md: str | None, catalog: str | None = None) -> str | None:

@@ -153,7 +153,7 @@ Will I still send PRs upstream? Sure, when it makes sense.
 
 But much of my extension work now happens through [VGI](https://query.farm/vgi), the Vector Gateway Interface. VGI is a DuckDB extension that hosts other extensions—CGI, but for databases. A worker runs as an ordinary process outside DuckDB and speaks [Apache Arrow IPC](https://arrow.apache.org/docs/format/Columnar.html#serialization-and-interprocess-communication-ipc) over a pipe, socket, shared memory, or HTTP.
 
-Because the worker is an ordinary service rather than a compiled extension, multiple sessions can share it, you can put a pool behind a load balancer, and you can write it in Python, TypeScript, Go, Rust, or Java rather than C++.
+Because the worker is an ordinary service rather than a compiled extension, multiple sessions can share it, you can put a pool behind a load balancer, and you can write it in C#, Go, Java, Python, Rust, or TypeScript rather than C++.
 
 And because the interface is a protocol rather than an engine ABI, the same worker can eventually serve more than one SQL engine.
 

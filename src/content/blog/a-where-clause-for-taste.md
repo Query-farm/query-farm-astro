@@ -14,7 +14,7 @@ leadVisual:
   height: 156
 nextStep:
   title: "VGI"
-  pitch: "Make APIs, services, models, and business logic available as SQL tables and functions, with workers in Python, TypeScript, Go, Rust, or Java."
+  pitch: "Make APIs, services, models, and business logic available as SQL tables and functions, with workers in C#, Go, Java, Python, Rust, or TypeScript."
   href: "/vgi/"
   cta: "Learn about VGI"
   repo: "https://github.com/Query-farm/vgi"

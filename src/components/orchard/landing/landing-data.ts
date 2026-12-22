@@ -3,6 +3,7 @@
 // parts are the curated picks and the group mapping, both kept here in one place.
 
 import { workers, categories, getWorker, workersInCategory, showcaseFor, exampleObjects, cloudflareInventory, type Worker } from '../../../data/vgi-workers';
+import { languageList } from '../../../lib/vgi-docs';
 import { hostedWorker } from '../../../lib/orchard/hostable';
 import { assembleWorkers } from '../../../data/vgi-workers/catalog-files';
 // The raw harvest: its per-worker `counts` carry aggregates and example_queries, which the
@@ -109,7 +110,7 @@ export const audiences = [
   { id: 'quants', name: 'Quants', icon: 'ph:chart-line-up', line: 'Markets, ETFs and prediction markets.', href: categoryHref('finance') },
   { id: 'security', name: 'Security teams', icon: 'ph:shield-check', line: 'Detection, forensics and threat intel.', href: categoryHref('security') },
   { id: 'data_engineers', name: 'Data engineers', icon: 'ph:flow-arrow', line: 'Pipelines, catalogs and message buses.', href: categoryHref('pipelines') },
-  { id: 'builders', name: 'Builders', icon: 'ph:code', line: 'Write a worker in Python, TypeScript, Go, Rust or Java.', href: '/vgi/docs/' },
+  { id: 'builders', name: 'Builders', icon: 'ph:code', line: `Write a worker in ${languageList()}.`, href: '/vgi/docs/' },
 ];
 
 // ── Card helpers ─────────────────────────────────────────────────────────────

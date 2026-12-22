@@ -1,0 +1,144 @@
+---
+// One schema's examples and object rows in the catalog explorer, rows grouped by kind. Rendered
+// inline by CatalogExplorer or, for the largest catalogs, as a static fragment
+// (connectors/[slug]/chunks/[chunk].astro) fetched when the schema first opens.
+import { Icon } from 'astro-icon/components';
+import { groupOverloads, objectExamples, type Worker } from '../../data/vgi-workers';
+import ObjectExamples from './ObjectExamples.astro';
+import CatalogObjectBody from './CatalogObjectBody.astro';
+import { lazyCatalog, objectAnchor as anchor, objectChunkUrl, rowName } from '../../data/vgi-workers/lazy';
+import { typeLabel } from '../../data/vgi-workers/types';
+import type { WorkerSchema } from '../../data/vgi-workers/schema';
+
+interface Props {
+  worker: Worker;
+  catalog: string;
+  schema: WorkerSchema;
+}
+const { worker: w, catalog, schema: s } = Astro.props;
+const lazy = lazyCatalog(w);
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+// Kind groups in the landing page's order, with its icon and colour class.
+const FN_GROUPS: { kinds: string[]; label: string; icon: string; cls: string }[] = [
+  { kinds: ['scalar'], label: 'Scalar functions', icon: 'ph:function-duotone', cls: 'k-scalar' },
+  { kinds: ['table'], label: 'Table functions', icon: 'ph:function-duotone', cls: 'k-tablefn' },
+  { kinds: ['aggregate'], label: 'Aggregate functions', icon: 'ph:sigma-duotone', cls: 'k-agg' },
+  { kinds: ['table_in_out'], label: 'Table in-out functions', icon: 'ph:funnel-duotone', cls: 'k-tio' },
+  { kinds: ['macro'], label: 'Scalar macros', icon: 'ph:brackets-curly-duotone', cls: 'k-macro' },
+  { kinds: ['table_macro'], label: 'Table macros', icon: 'ph:brackets-curly-duotone', cls: 'k-macro' },
+  { kinds: ['other'], label: 'Other functions', icon: 'ph:function-duotone', cls: 'k-scalar' },
+];
+
+// Alphabetical within each kind group, so a catalog reads the same way
+// whatever order the worker happens to declare its objects in.
+const byName = (a: string, b: string) => a.localeCompare(b, 'en', { sensitivity: 'base', numeric: true });
+const tables = s.tables.filter(t => t.kind !== 'view').sort((a, b) => byName(a.name, b.name));
+const views = s.tables.filter(t => t.kind === 'view').sort((a, b) => byName(a.name, b.name));
+const fnGroups = [...groupOverloads(s.functions)].sort(([a], [b]) => byName(a, b));
+const schemaExamples = objectExamples([s], { requireMention: false });
+---
+
+{schemaExamples.length > 0 && (
+  <details class="vschema-ex">
+    <summary><Icon name="ph:caret-right" class="tri" aria-hidden="true" />Schema examples ({schemaExamples.length})</summary>
+    <div class="vschema-ex-body"><ObjectExamples examples={schemaExamples} limit={4} repo={w.repo} /></div>
+  </details>
+)}
+{[
+  { list: tables, label: 'Tables', icon: 'ph:table-duotone', cls: 'k-table' },
+  { list: views, label: 'Views', icon: 'ph:eye-duotone', cls: 'k-view' },
+].filter(g => g.list.length).map(g => (
+  <div class={`vgrp ${g.cls}`}>
+    <div class="vglabel"><Icon name={g.icon} aria-hidden="true" />{g.label}</div>
+    {g.list.map(t => (
+      <details class="vrow" id={anchor(s.name, t.name)} data-name={rowName(t)}>
+        <summary>
+          <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
+          <Icon name={g.icon} class="vrow-ic" aria-hidden="true" />
+          <span class="vrow-name">{t.name}</span>
+          <span class="vrow-meta">{objectExamples([t]).length > 0 && <span class="vexn">{plural(objectExamples([t]).length, 'example')}</span>}{plural(t.columns.length, 'col')}</span>
+        </summary>
+        {lazy ? (
+          <div class="vbody vbody-lazy" data-src={objectChunkUrl(w, anchor(s.name, t.name))} data-obj={anchor(s.name, t.name)}>Loading…</div>
+        ) : (
+          <CatalogObjectBody repo={w.repo} catalog={catalog} schema={s.name} anchor={anchor(s.name, t.name)} table={t} />
+        )}
+      </details>
+    ))}
+  </div>
+))}
+
+{FN_GROUPS.map(g => {
+  const rows = fnGroups.filter(([, grp]) => g.kinds.includes(grp[0].kind));
+  if (!rows.length) return null;
+  return (
+    <div class={`vgrp ${g.cls}`}>
+      <div class="vglabel"><Icon name={g.icon} aria-hidden="true" />{g.label}</div>
+      {rows.map(([fname, group]) => {
+        const rich = group.reduce((a, b) => (b.arguments.length > a.arguments.length ? b : a));
+        const pos = rich.arguments.filter(a => !a.named);
+        const named = rich.arguments.filter(a => a.named);
+        const exs = objectExamples(group);
+        return (
+          <details class="vrow vfn" id={anchor(s.name, fname)} data-name={rowName(group)}>
+            <summary>
+              <Icon name="ph:caret-right" class="tri" aria-hidden="true" />
+              <Icon name={g.icon} class="vrow-ic" aria-hidden="true" />
+              <span class="vrow-name">{fname}</span>
+              <span class="vsig">({[...pos, ...named].map((a, i) => (<>{i > 0 && ', '}{a.name}{a.named && ' :='}{a.type && <> <span class="vsig-type">{typeLabel(a.type)}</span></>}</>))}){group.length > 1 && <span class="vover"> +{group.length - 1} overload{group.length > 2 ? 's' : ''}</span>}</span>
+              {exs.length > 0 && <span class="vrow-meta"><span class="vexn">{plural(exs.length, 'example')}</span></span>}
+            </summary>
+            {lazy ? (
+              <div class="vbody vbody-lazy" data-src={objectChunkUrl(w, anchor(s.name, fname))} data-obj={anchor(s.name, fname)}>Loading…</div>
+            ) : (
+              <CatalogObjectBody repo={w.repo} catalog={catalog} schema={s.name} anchor={anchor(s.name, fname)} group={group} />
+            )}
+          </details>
+        );
+      })}
+    </div>
+  );
+})}
+
+<style>
+  summary { list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  details[open] > summary > :global(.tri) { transform: rotate(90deg); }
+  .k-table { --kc: var(--k-table); } .k-view { --kc: var(--k-view); } .k-scalar { --kc: var(--k-scalar); }
+  .k-tablefn { --kc: var(--k-tablefn); } .k-agg { --kc: var(--k-agg); } .k-tio { --kc: var(--k-tio); } .k-macro { --kc: var(--k-macro); }
+  .vschema-ex { margin: 4px 0 8px 26px; }
+  .vschema-ex > summary { list-style: none; display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--color-soil-700); }
+  .vschema-ex > summary::-webkit-details-marker { display: none; }
+  .vschema-ex[open] > summary :global(.tri) { transform: rotate(90deg); }
+  .vschema-ex-body { margin-top: 6px; }
+  .vschema-ex-body :global(.vlabel) { display: none; }
+
+  /* level 2: kind group */
+  .vgrp { margin: 4px 8px 8px 14px; padding: 2px 10px 6px 13px; border-left: 2px solid color-mix(in srgb, var(--kc) 40%, transparent); }
+  .vglabel { display: flex; align-items: center; gap: 7px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--kc); font-weight: 700; margin: 12px 0 7px; }
+  .vglabel :global(svg) { width: 15px; height: 15px; }
+
+  /* level 3: object rows as tinted cards */
+  .vrow { border: 1px solid color-mix(in srgb, var(--kc) var(--edge), var(--line)); border-radius: 9px; background: color-mix(in srgb, var(--kc) var(--tint), white); margin: 5px 0; scroll-margin-top: 8rem; }
+  .vrow:hover { border-color: color-mix(in srgb, var(--kc) var(--edge-hover), var(--line)); background: color-mix(in srgb, var(--kc) var(--tint-hover), white); }
+  .vrow[open] { border-color: color-mix(in srgb, var(--kc) var(--edge-open), var(--line)); background: color-mix(in srgb, var(--kc) var(--tint-open), white); }
+  .vrow:target { box-shadow: 0 0 0 3px color-mix(in srgb, var(--kc) 35%, transparent); }
+  .vrow > summary { display: flex; align-items: center; gap: 8px; padding: 7px 11px; line-height: 1.3; }
+  .vfn > summary { align-items: flex-start; }
+  .vrow[open] > summary { border-bottom: 1px solid color-mix(in srgb, var(--kc) 25%, var(--line)); }
+  .vrow :global(.vrow-ic) { width: 16px; height: 16px; flex: none; color: var(--kc); }
+  .vrow-name { font-family: var(--font-mono); font-size: 12.8px; font-weight: 600; color: var(--ink); flex: none; }
+  .vexn { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, var(--color-sun-400) 22%, transparent); color: var(--color-sun-700); font-family: var(--font-sans, inherit); font-size: 11px; }
+  .vrow-meta { flex: none; margin-left: auto; white-space: nowrap; color: var(--muted); font-size: 11.5px; font-family: var(--font-mono); }
+  /* Phones: let long names, signatures and the meta badge wrap instead of widening the page. */
+  @media (max-width: 639px) {
+    .vrow > summary { flex-wrap: wrap; row-gap: 3px; }
+    .vrow-name { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+    .vsig { flex-basis: 100%; }
+    .vrow-meta { white-space: normal; }
+  }
+  .vsig { color: var(--muted); font-size: 12px; font-family: var(--font-mono); flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  .vsig-type { color: color-mix(in srgb, var(--kc) 60%, var(--muted)); }
+  .vover { color: var(--muted); font-style: italic; }
+</style>
